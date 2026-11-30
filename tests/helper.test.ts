@@ -65,6 +65,12 @@ describe("when the evidence says done", () => {
     expect(evidenceDone(e, 0).importDone).toBe(true);
   });
 
+  it("counts only the Capture One session when there is one (Josh, 2026-11-30)", () => {
+    const futures = { ...e, import_parts: [{ name: "FINAL JPEGS", images: 87 }, { name: "TEAMS", images: 41 }], session_exists: true };
+    expect(evidenceDone({ ...futures, session_images: 0 }, 1).importDone).toBe(false);
+    expect(evidenceDone({ ...futures, session_images: 179 }, 1).importDone).toBe(true);
+  });
+
   it("falls back to the session when there are no part folders", () => {
     expect(evidenceDone({ ...e, import_parts: [], session_images: 10 }, 2).importDone).toBe(true);
   });
