@@ -38,6 +38,12 @@ production board shows them on each card.
 5. `python3 snap-helper.py install` starts the 5-minute run and switches off
    the old job-folders check (its plist is renamed to `.off`). If macOS asks
    whether python3 may use the Keychain item, choose Always Allow.
+6. Give the background run access to the NAS: System Settings, Privacy &
+   Security, Full Disk Access, press +, then Cmd+Shift+G, type
+   `/usr/bin/python3`, choose Open and switch it on. Without it, macOS lets
+   the 5-minute run see that a NAS folder exists but not look inside it (a run
+   from Terminal works because Terminal has its own access). From version
+   1.0.1 the helper reports this in Settings instead of counting 0.
 
 `status` shows what it finds; `uninstall` stops it. The log is
 `~/Library/Logs/snap-helper/snap-helper.log`. To stop a computer for good,

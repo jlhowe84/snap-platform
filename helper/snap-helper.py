@@ -45,7 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 LABEL = "com.snapphoto.snap-helper"
 OLD_LABEL = "com.snapphoto.job-folders"
 KEYCHAIN_SERVICE = "snap-platform-helper"
@@ -155,11 +155,20 @@ def is_image(name):
     return os.path.splitext(name)[1].lower() in IMAGE_EXT and not name.startswith(".")
 
 
+class Unreadable(Exception):
+    """A folder exists but its contents could not be listed (on a Mac, usually
+    the privacy setting that keeps background programs out of network drives)."""
+
+
 def count_images(root, skip=()):
     total = 0
-    for dirpath, dirnames, filenames in os.walk(root):
+    errors = []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=errors.append):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in skip]
         total += sum(1 for f in filenames if is_image(f))
+    if errors:
+        # os.walk skips folders it cannot open; a silent 0 would read as "nothing there".
+        raise Unreadable("%s: %s" % (os.path.basename(root), errors[0].strerror or errors[0]))
     return total
 
 
@@ -275,10 +284,18 @@ def run(dry_run=False):
                     problem = "%s: %s" % (folder, e)
                     log("FAILED %s" % problem)
                     notify("SNAP job folder not made", problem)
-        if photo_import and (j.get("import") or entry.get("created")):
-            entry["import"] = look_at_import(job_dir)
-        if nas and j.get("upload"):
-            entry["upload"] = look_at_nas(folder)
+        try:
+            if photo_import and (j.get("import") or entry.get("created")):
+                entry["import"] = look_at_import(job_dir)
+            if nas and j.get("upload"):
+                entry["upload"] = look_at_nas(folder)
+        except (Unreadable, OSError) as e:
+            # Leave this job's counts as they were rather than report 0.
+            entry.pop("import", None)
+            entry.pop("upload", None)
+            if problem is None:
+                problem = "could not read %s; give /usr/bin/python3 Full Disk Access (System Settings, Privacy & Security)" % e
+            log("could not read %s" % e)
         out.append(entry)
 
     if dry_run:
