@@ -47,6 +47,7 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
         <Link href="/crew" className="text-muted hover:text-text">Crew</Link>
       </p>
       <PageHeader eyebrow="People" title="Crew pay">
+        <Link href="/crew/pay/rates" className={quiet}>Pay rates</Link>
         <a href={`/crew/pay/export?from=${from}&to=${to}`} className={quiet}>Download CSV</a>
       </PageHeader>
 
