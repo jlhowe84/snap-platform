@@ -597,6 +597,18 @@ day-before briefing come with the field view and the clock.
   adjustment, approve and mark paid in bulk, and `/crew/pay/export` (CSV, cells
   that look like formulas are defused). Payroll is still run where it runs
   today, from this report.
+- Pay matches StaffMate (checked 11/30 against its 11/17 to 11/28 report,
+  13 shifts, $1,641.10): hours are rounded to two decimals before the rate
+  (`basePay` in `lib/staffing/pay.ts`, the same rule in `create_pay_lines`);
+  mileage is miles at the company rate or a flat `mileage_amount`; the rate
+  can be changed on a line, and a line can be added by hand for work that is
+  not a platform shift (a Party Booths event).
+- Clarity: each line keeps `standard_rate` (the person's rate when the line
+  was made). A line off the standard (rate changed, flat mileage, or an
+  adjustment) needs a reason in `note`, enforced by a check constraint.
+  `pay_line_changes` is an append-only history written by a trigger: added,
+  each changed field from and to, status, removed, with who and the reason.
+  Owner and admin read it; nobody writes it.
 - Notices: when the office puts someone on a shift, takes them off or cancels
   their shift, a `crew.notify` draft to that person goes into the approval
   queue (`lib/staffing/notices.ts`). It is sent like any other draft, so test

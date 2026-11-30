@@ -78,3 +78,29 @@ export function defaultPeriod(today: string, days: number): { from: string; to: 
   start.setUTCDate(start.getUTCDate() - Math.max(1, days) + 1);
   return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
 }
+
+/**
+ * Base pay the way StaffMate figures it: hours rounded to two decimals, then
+ * times the rate, rounded to the cent. A per-shift rate is paid as is.
+ * The database does the same in create_pay_lines.
+ */
+export function basePay(rate: number | null, unit: string | null, hours: number | null): number {
+  if (rate == null) return 0;
+  if (unit === "shift") return Math.round(rate * 100) / 100;
+  if (hours == null) return 0;
+  const h = Math.round(hours * 100) / 100;
+  return Math.round(Math.round(rate * 100) * h) / 100;
+}
+
+/** Mileage: a flat amount when one is given, otherwise miles at the company rate. */
+export function mileagePay(miles: number, mileageAmount: number | null, centsPerMile: number): number {
+  if (mileageAmount != null) return Math.round(mileageAmount * 100) / 100;
+  return Math.round(miles * centsPerMile) / 100;
+}
+
+/** Notes the database writes on a new line. They flag a problem; they are not a reason for a change. */
+export const SYSTEM_NOTES = [
+  "No pay rate for this position yet.",
+  "Hourly rate but the shift has no times: enter the hours.",
+];
+export const isSystemNote = (note: string | null | undefined) => !!note && SYSTEM_NOTES.includes(note.trim());

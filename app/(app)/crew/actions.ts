@@ -163,3 +163,38 @@ export async function removeCrewPhoto(crewId: string) {
   await createAdminClient().storage.from(CREW_PHOTO_BUCKET).remove([c.photo_path]);
   revalidatePath(`/crew/${crew}`);
 }
+
+const RATE_POSITIONS = ["photographer", "poser", "coordinator", "photo_attendant"] as const;
+const RateCell = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+  z.coerce.number().min(0).max(1000).nullable(),
+);
+
+/** One person's hourly rates from the rates list. A blank box removes that rate. */
+export async function saveRateRow(crewId: string, _prev: PayState, form: FormData): Promise<PayState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const crew = z.uuid().safeParse(crewId);
+  if (!crew.success) return { ok: false, message: "That person is gone." };
+  const cells = RATE_POSITIONS.map((p) => ({ position: p, r: RateCell.safeParse(form.get(p)) }));
+  if (cells.some((c) => !c.r.success)) return { ok: false, message: "Rates are dollars per hour, like 20 or 25.30." };
+  const supabase = await createClient();
+  const { data: cur } = await supabase.from("pay_rates").select("position, amount, unit").eq("crew_member_id", crew.data);
+  const now = new Map((cur ?? []).map((r) => [r.position, r]));
+  for (const { position, r } of cells) {
+    const amount = r.success ? r.data : null;
+    const had = now.get(position);
+    if (amount == null) {
+      if (had) await supabase.from("pay_rates").delete().eq("crew_member_id", crew.data).eq("position", position);
+      continue;
+    }
+    const cents = Math.round(amount * 100) / 100;
+    if (had && Number(had.amount) === cents && had.unit === "hour") continue;
+    const { error } = await supabase
+      .from("pay_rates")
+      .upsert({ company_id: viewer.companyId!, crew_member_id: crew.data, position, amount: cents, unit: "hour" }, { onConflict: "crew_member_id,position" });
+    if (error) return { ok: false, message: "A rate could not be saved." };
+  }
+  revalidatePath("/crew/pay/rates");
+  revalidatePath(`/crew/${crew.data}`);
+  return { ok: true, message: "Rates saved." };
+}

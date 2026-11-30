@@ -182,6 +182,24 @@ export async function cancelShift(dayId: string, shiftId: string) {
   refresh(day);
 }
 
+/** Take a cancelled shift off the list for good. Only cancelled shifts qualify. */
+export async function removeCancelledShift(dayId: string, shiftId: string) {
+  await requireStaff(OFFICE_ROLES);
+  const day = id.parse(dayId);
+  const supabase = await createClient();
+  await supabase.from("shifts").delete().eq("id", id.parse(shiftId)).eq("photo_day_id", day).eq("status", "cancelled");
+  refresh(day);
+}
+
+/** Take every cancelled shift on a photo day off the list. */
+export async function removeAllCancelledShifts(dayId: string) {
+  await requireStaff(OFFICE_ROLES);
+  const day = id.parse(dayId);
+  const supabase = await createClient();
+  await supabase.from("shifts").delete().eq("photo_day_id", day).eq("status", "cancelled");
+  refresh(day);
+}
+
 const Direct = z.object({
   crew: id,
   position: z.enum(SHIFT_POSITIONS),

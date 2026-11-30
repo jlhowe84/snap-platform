@@ -3,7 +3,9 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { PayLine } from "@/lib/staffing/pay";
 
-export type LoadedLine = PayLine & { id: string; directions: string | null };
+export type LoadedLine = PayLine & { id: string; directions: string | null; mileage_amount: number | null; standard_rate: number | null; shift_id: string | null; history: Change[] };
+
+export type Change = { what: string; old_value: string | null; new_value: string | null; reason: string | null; changed_at: string; by: string | null };
 
 type Place = { location_name: string | null; address: string | null; city: string | null; state: string | null; zip: string | null };
 
@@ -20,7 +22,7 @@ export async function loadPayLines(from: string, to: string): Promise<{ lines: L
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("pay_lines")
-    .select("id, crew_member_id, work_date, position, description, rate, unit, hours, base, miles, mileage, adjustment, total, status, note, crew_members(full_name), shifts(photo_days(location_name, address, city, state, zip))")
+    .select("id, shift_id, crew_member_id, work_date, position, description, rate, unit, hours, base, miles, mileage, mileage_amount, standard_rate, adjustment, total, status, note, crew_members(full_name), shifts(photo_days(location_name, address, city, state, zip))")
     .gte("work_date", from)
     .lte("work_date", to)
     .order("work_date")
@@ -29,9 +31,25 @@ export async function loadPayLines(from: string, to: string): Promise<{ lines: L
   const { data: homes } = crewIds.length
     ? await supabase.from("crew_private").select("crew_member_id, address").in("crew_member_id", crewIds)
     : { data: [] };
+  const ids = (data ?? []).map((l) => l.id);
+  const { data: changes } = ids.length
+    ? await supabase
+        .from("pay_line_changes")
+        .select("pay_line_id, what, old_value, new_value, reason, changed_at, profiles:changed_by(full_name)")
+        .in("pay_line_id", ids)
+        .order("changed_at")
+    : { data: [] };
+  const historyOf = new Map<string, Change[]>();
+  for (const c of changes ?? []) {
+    if (!c.pay_line_id) continue;
+    const list = historyOf.get(c.pay_line_id) ?? [];
+    list.push({ what: c.what, old_value: c.old_value, new_value: c.new_value, reason: c.reason, changed_at: c.changed_at, by: c.profiles?.full_name ?? null });
+    historyOf.set(c.pay_line_id, list);
+  }
   const homeOf = new Map((homes ?? []).map((h) => [h.crew_member_id, h.address]));
   const lines = (data ?? []).map((l) => ({
     id: l.id,
+    shift_id: l.shift_id,
     directions: directionsHref(homeOf.get(l.crew_member_id), l.shifts?.photo_days ?? null),
     crew_member_id: l.crew_member_id,
     full_name: l.crew_members?.full_name ?? "Unknown",
@@ -44,6 +62,9 @@ export async function loadPayLines(from: string, to: string): Promise<{ lines: L
     base: Number(l.base),
     miles: Number(l.miles),
     mileage: Number(l.mileage),
+    mileage_amount: l.mileage_amount == null ? null : Number(l.mileage_amount),
+    standard_rate: l.standard_rate == null ? null : Number(l.standard_rate),
+    history: historyOf.get(l.id) ?? [],
     adjustment: Number(l.adjustment),
     total: Number(l.total),
     status: l.status,

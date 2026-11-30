@@ -3390,6 +3390,56 @@ export type Database = {
           },
         ]
       }
+      pay_line_changes: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          company_id: string
+          crew_member_id: string | null
+          id: string
+          new_value: string | null
+          old_value: string | null
+          pay_line_id: string | null
+          reason: string | null
+          what: string
+          work_date: string
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id: string
+          crew_member_id?: string | null
+          id?: string
+          new_value?: string | null
+          old_value?: string | null
+          pay_line_id?: string | null
+          reason?: string | null
+          what: string
+          work_date: string
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          company_id?: string
+          crew_member_id?: string | null
+          id?: string
+          new_value?: string | null
+          old_value?: string | null
+          pay_line_id?: string | null
+          reason?: string | null
+          what?: string
+          work_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pay_line_changes_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pay_lines: {
         Row: {
           adjustment: number
@@ -3404,12 +3454,14 @@ export type Database = {
           hours: number | null
           id: string
           mileage: number
+          mileage_amount: number | null
           miles: number
           note: string | null
           paid_at: string | null
           position: string | null
           rate: number | null
           shift_id: string | null
+          standard_rate: number | null
           status: string
           total: number | null
           unit: string | null
@@ -3429,12 +3481,14 @@ export type Database = {
           hours?: number | null
           id?: string
           mileage?: number
+          mileage_amount?: number | null
           miles?: number
           note?: string | null
           paid_at?: string | null
           position?: string | null
           rate?: number | null
           shift_id?: string | null
+          standard_rate?: number | null
           status?: string
           total?: number | null
           unit?: string | null
@@ -3454,12 +3508,14 @@ export type Database = {
           hours?: number | null
           id?: string
           mileage?: number
+          mileage_amount?: number | null
           miles?: number
           note?: string | null
           paid_at?: string | null
           position?: string | null
           rate?: number | null
           shift_id?: string | null
+          standard_rate?: number | null
           status?: string
           total?: number | null
           unit?: string | null

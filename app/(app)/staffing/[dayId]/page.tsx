@@ -15,7 +15,7 @@ import {
   type CrewChoice,
   type ShiftStatus,
 } from "@/lib/staffing/plan";
-import { assignShift, cancelShift, openNextWave, publishShifts, releaseShift } from "../actions";
+import { assignShift, cancelShift, openNextWave, publishShifts, releaseShift, removeAllCancelledShifts, removeCancelledShift } from "../actions";
 import { AddShifts } from "./add-shifts";
 import { AssignDirect } from "./assign-direct";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -132,6 +132,12 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
         {!list.length ? (
           <Empty>No shifts yet. Add them above, then publish them so crew can take them.</Empty>
         ) : (
+          <>
+          {list.filter((s) => s.status === "cancelled").length > 1 && (
+            <form action={removeAllCancelledShifts.bind(null, day.id)} className="mb-2 flex justify-end">
+              <SubmitButton className={quiet}>Remove all {list.filter((s) => s.status === "cancelled").length} cancelled</SubmitButton>
+            </form>
+          )}
           <ul className="divide-y divide-line">
             {list.map((s) => {
               const declines = (s.shift_responses ?? []).filter((r) => r.response === "declined").length;
@@ -175,6 +181,11 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
                         <ConfirmButton ask={`Take ${s.crew_members?.full_name ?? "this person"} off this shift and reopen it?`} className={quiet}>Take off and reopen</ConfirmButton>
                       </form>
                     )}
+                    {status === "cancelled" && (
+                      <form action={removeCancelledShift.bind(null, day.id, s.id)}>
+                        <SubmitButton className={quiet}>Remove</SubmitButton>
+                      </form>
+                    )}
                     {status !== "cancelled" && (
                       <form action={cancelShift.bind(null, day.id, s.id)}>
                         {status === "draft" ? (
@@ -189,6 +200,7 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
               );
             })}
           </ul>
+          </>
         )}
       </Card>
 
