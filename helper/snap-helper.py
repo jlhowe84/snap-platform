@@ -45,7 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 LABEL = "com.snapphoto.snap-helper"
 OLD_LABEL = "com.snapphoto.job-folders"
 KEYCHAIN_SERVICE = "snap-platform-helper"
@@ -155,11 +155,20 @@ def is_image(name):
     return os.path.splitext(name)[1].lower() in IMAGE_EXT and not name.startswith(".")
 
 
+class Unreadable(Exception):
+    """A folder exists but its contents could not be listed (on a Mac, usually
+    the privacy setting that keeps background programs out of network drives)."""
+
+
 def count_images(root, skip=()):
     total = 0
-    for dirpath, dirnames, filenames in os.walk(root):
+    errors = []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=errors.append):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in skip]
         total += sum(1 for f in filenames if is_image(f))
+    if errors:
+        # os.walk skips folders it cannot open; a silent 0 would read as "nothing there".
+        raise Unreadable("%s: %s" % (os.path.basename(root), errors[0].strerror or errors[0]))
     return total
 
 
@@ -193,17 +202,41 @@ def look_at_import(job_dir):
     }
 
 
+def find_child(parent, wanted_lower):
+    """The first sub-folder whose name, lowercased, is wanted_lower (or starts with it when it ends in a space)."""
+    try:
+        names = sorted(os.listdir(parent))
+    except OSError as e:
+        raise Unreadable("%s: %s" % (os.path.basename(parent), e.strerror or e))
+    for n in names:
+        low = n.lower()
+        if (low == wanted_lower or (wanted_lower.endswith(" ") and low.startswith(wanted_lower))) and os.path.isdir(os.path.join(parent, n)):
+            return os.path.join(parent, n)
+    return None
+
+
 def look_at_nas(folder):
     d = os.path.join(NAS_PHOTOS, folder)
     if not os.path.isdir(d):
         return {"exists": False, "images": 0, "receipt": False}
+    # Josh, 2026-11-30: show the session's originals (what PHOTO IMPORT held)
+    # and FINAL JPEGS separately; the total also counts TEAMS, MAKEUPS and so on.
+    ses = find_child(d, "session ")
+    finals = find_child(d, "final jpegs")
     receipt = False
     for dirpath, dirnames, filenames in os.walk(d):
         dirnames[:] = [x for x in dirnames if not x.startswith(".")]
         if any("receipt" in f.lower() for f in filenames):
             receipt = True
             break
-    return {"exists": True, "images": count_images(d), "receipt": receipt}
+    return {
+        "exists": True,
+        "images": count_images(d),
+        "receipt": receipt,
+        "session_exists": ses is not None,
+        "session_images": count_images(ses, SESSION_SKIP) if ses else 0,
+        "final_images": count_images(finals) if finals else 0,
+    }
 
 
 def create_job(root, folder):
@@ -275,10 +308,18 @@ def run(dry_run=False):
                     problem = "%s: %s" % (folder, e)
                     log("FAILED %s" % problem)
                     notify("SNAP job folder not made", problem)
-        if photo_import and (j.get("import") or entry.get("created")):
-            entry["import"] = look_at_import(job_dir)
-        if nas and j.get("upload"):
-            entry["upload"] = look_at_nas(folder)
+        try:
+            if photo_import and (j.get("import") or entry.get("created")):
+                entry["import"] = look_at_import(job_dir)
+            if nas and j.get("upload"):
+                entry["upload"] = look_at_nas(folder)
+        except (Unreadable, OSError) as e:
+            # Leave this job's counts as they were rather than report 0.
+            entry.pop("import", None)
+            entry.pop("upload", None)
+            if problem is None:
+                problem = "could not read %s; give /usr/bin/python3 Full Disk Access (System Settings, Privacy & Security)" % e
+            log("could not read %s" % e)
         out.append(entry)
 
     if dry_run:

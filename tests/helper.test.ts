@@ -73,6 +73,12 @@ describe("when the evidence says done", () => {
     expect(evidenceDone({ ...e, upload_exists: true, upload_images: 299 }, 1).uploadDone).toBe(false);
     expect(evidenceDone({ ...e, import_images: 0, upload_exists: true, upload_images: 300 }, 1).uploadDone).toBe(true);
     expect(evidenceDone({ ...e, upload_exists: null, upload_images: null }, 1).uploadDone).toBe(false);
+    // From helper 1.1.0 the NAS session's originals decide, not the whole folder (Josh, 2026-11-30).
+    expect(evidenceDone({ ...e, upload_exists: true, upload_images: 900, nas_session_exists: true, nas_session_images: 250 }, 1).uploadDone).toBe(false);
+    expect(evidenceDone({ ...e, upload_exists: true, upload_images: 900, nas_session_exists: true, nas_session_images: 300 }, 1).uploadDone).toBe(true);
+    expect(evidenceDone({ ...e, import_images_max: 0, upload_exists: true, upload_images: 900, nas_session_exists: true, nas_session_images: 0 }, 1).uploadDone).toBe(false);
+    // No session on the NAS: the whole folder decides, as before.
+    expect(evidenceDone({ ...e, upload_exists: true, upload_images: 300, nas_session_exists: false, nas_session_images: 0 }, 1).uploadDone).toBe(true);
   });
 });
 

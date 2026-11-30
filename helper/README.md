@@ -22,8 +22,11 @@ Every 5 minutes it:
 
 The platform marks the **import done** when as many part folders hold images
 as photographers were booked on the job (at least one; the session when the
-folder has no parts), and **on the NAS** when the NAS copy holds at least as
-many images as were ever seen in PHOTO IMPORT. The job page shows both, and the
+folder has no parts), and **on the NAS** when the Capture One session in the
+NAS copy (`Session ...`, leaving out Output, Trash and the cache) holds at least
+as many originals as were ever seen in PHOTO IMPORT. From version 1.1.0 the job
+page shows the NAS session's originals and `FINAL JPEGS` separately (Josh,
+2026-11-30); older versions sent one total for the whole folder. The job page shows both, and the
 production board shows them on each card.
 
 ## Setup on the iMac
@@ -38,6 +41,12 @@ production board shows them on each card.
 5. `python3 snap-helper.py install` starts the 5-minute run and switches off
    the old job-folders check (its plist is renamed to `.off`). If macOS asks
    whether python3 may use the Keychain item, choose Always Allow.
+6. Give the background run access to the NAS: System Settings, Privacy &
+   Security, Full Disk Access, press +, then Cmd+Shift+G, type
+   `/usr/bin/python3`, choose Open and switch it on. Without it, macOS lets
+   the 5-minute run see that a NAS folder exists but not look inside it (a run
+   from Terminal works because Terminal has its own access). From version
+   1.0.1 the helper reports this in Settings instead of counting 0.
 
 `status` shows what it finds; `uninstall` stops it. The log is
 `~/Library/Logs/snap-helper/snap-helper.log`. To stop a computer for good,
