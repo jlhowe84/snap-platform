@@ -61,8 +61,8 @@ export async function FoldersCard({
                   <span className="text-muted">NAS, PHOTOS</span>
                   <span>Not there</span>
                 </li>
-              ) : e.nas_session_images === null ? (
-                // Reported by a helper before 1.1.0: one total for the whole folder.
+              ) : !e.nas_session_exists ? (
+                // No session in the NAS copy (or a helper before 1.1.0): one total for the whole folder.
                 <li className="flex justify-between gap-3">
                   <span className="text-muted">NAS, PHOTOS</span>
                   <span>{`${n(e.upload_images)} images${e.upload_receipt ? ", receipt" : ""}`}</span>
@@ -71,7 +71,7 @@ export async function FoldersCard({
                 <>
                   <li className="flex justify-between gap-3">
                     <span className="text-muted">NAS, session originals</span>
-                    <span>{e.nas_session_exists ? `${n(e.nas_session_images)} images` : "No session"}</span>
+                    <span>{`${n(e.nas_session_images)} images`}</span>
                   </li>
                   <li className="flex justify-between gap-3">
                     <span className="text-muted">NAS, FINAL JPEGS</span>
