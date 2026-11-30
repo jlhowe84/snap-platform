@@ -3193,6 +3193,117 @@ export type Database = {
           },
         ]
       }
+      notion_changes: {
+        Row: {
+          company_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          field: string
+          id: string
+          job_id: string | null
+          new_value: string | null
+          notion_page_id: string
+          old_value: string | null
+          photo_day_id: string | null
+          status: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          field: string
+          id?: string
+          job_id?: string | null
+          new_value?: string | null
+          notion_page_id: string
+          old_value?: string | null
+          photo_day_id?: string | null
+          status?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          field?: string
+          id?: string
+          job_id?: string | null
+          new_value?: string | null
+          notion_page_id?: string
+          old_value?: string | null
+          photo_day_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notion_changes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notion_changes_photo_day_id_fkey"
+            columns: ["photo_day_id"]
+            isOneToOne: false
+            referencedRelation: "photo_days"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notion_job_rows: {
+        Row: {
+          company_id: string
+          first_seen_at: string
+          job_id: string | null
+          last_seen_at: string
+          missing_since: string | null
+          note: string | null
+          notion_page_id: string
+          photo_day_id: string | null
+          seen: Json | null
+        }
+        Insert: {
+          company_id: string
+          first_seen_at?: string
+          job_id?: string | null
+          last_seen_at?: string
+          missing_since?: string | null
+          note?: string | null
+          notion_page_id: string
+          photo_day_id?: string | null
+          seen?: Json | null
+        }
+        Update: {
+          company_id?: string
+          first_seen_at?: string
+          job_id?: string | null
+          last_seen_at?: string
+          missing_since?: string | null
+          note?: string | null
+          notion_page_id?: string
+          photo_day_id?: string | null
+          seen?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notion_job_rows_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notion_job_rows_photo_day_id_fkey"
+            columns: ["photo_day_id"]
+            isOneToOne: false
+            referencedRelation: "photo_days"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_contacts: {
         Row: {
           company_id: string
@@ -5741,6 +5852,14 @@ export type Database = {
       my_crew_details: { Args: never; Returns: Json }
       my_text_consent: { Args: never; Returns: Json }
       open_schedule: { Args: { p_photo_day_id: string }; Returns: string }
+      notion_add_row: {
+        Args: { p_company: string; p_job?: string; p_row: Json }
+        Returns: string
+      }
+      notion_change_decide: {
+        Args: { p_accept: boolean; p_change: string }
+        Returns: undefined
+      }
       order_daily_totals: {
         Args: { p_from: string; p_to: string }
         Returns: {

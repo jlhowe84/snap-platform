@@ -123,6 +123,28 @@ converts Notion's UTC datetimes to the company time zone first, as
 `YYYY-MM-DD HH24:MI:SS`, because `import_notion` reads the local date and time
 from that text.
 
+## Notion sync (until cutover)
+
+The team still adds jobs to the Notion Jobs database, one row per photo day.
+`lib/notion/sync.ts` reads that database (read-only key in Vault, integration
+`notion`) on a schedule (`/api/cron/notion`) and from the Sync now button on
+`/jobs/notion`. It runs only while setting `notion.sync_enabled` is true; the
+database id is setting `notion.jobs_database_id`.
+
+- `notion_job_rows` ties every Notion row to the photo day it became. A row
+  listed there never comes in twice, so combining jobs or deleting a photo
+  day here is not undone by the next sync. Do not re-run
+  `private.import_notion` for jobs: combined jobs lost their own Notion id
+  and would come back as duplicates.
+- A new row becomes a photo day on the job of the same league, name and
+  season, otherwise a new job (`public.notion_add_row`, all or nothing).
+- Rows already here are never overwritten. A value that changed in Notion
+  since the last run goes to `notion_changes`; a person accepts or dismisses
+  it. A new date, a cancellation or a removed row is only flagged: it goes
+  through Change date on the job page.
+- At cutover, set `notion.sync_enabled` to false. The schedule does nothing
+  and the link on Jobs goes away.
+
 ## Seasons
 
 Season is never stored. It is derived from a job's earliest photo day by

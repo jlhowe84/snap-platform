@@ -31,6 +31,15 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   if (q) query = query.or(`name.ilike.%${q.replace(/[%,()]/g, "")}%,org_name.ilike.%${q.replace(/[%,()]/g, "")}%`);
   const { data: jobs, error } = await query;
 
+  // Until cutover the team still adds jobs in Notion; the link goes away with the setting.
+  const [{ data: notionSetting }, { count: notionWaiting }] = office
+    ? await Promise.all([
+        supabase.from("settings").select("value").eq("key", "notion.sync_enabled").maybeSingle(),
+        supabase.from("notion_changes").select("id", { count: "exact", head: true }).eq("status", "pending"),
+      ])
+    : [{ data: null }, { count: 0 }];
+  const notionOn = notionSetting?.value === true;
+
   return (
     <>
       <PageHeader eyebrow="Jobs" title={season ?? "All jobs"}>
@@ -43,6 +52,11 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
             className="w-56 rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-muted focus:border-accent focus:outline-none"
           />
         </form>
+        {office && notionOn && (
+          <ButtonLink href="/jobs/notion" variant="ghost">
+            Notion sync{notionWaiting ? ` (${notionWaiting})` : ""}
+          </ButtonLink>
+        )}
         {office && <ButtonLink href="/jobs/new">New job</ButtonLink>}
       </PageHeader>
 
