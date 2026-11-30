@@ -22,8 +22,11 @@ Every 5 minutes it:
 
 The platform marks the **import done** when as many part folders hold images
 as photographers were booked on the job (at least one; the session when the
-folder has no parts), and **on the NAS** when the NAS copy holds at least as
-many images as were ever seen in PHOTO IMPORT. The job page shows both, and the
+folder has no parts), and **on the NAS** when the Capture One session in the
+NAS copy (`Session ...`, leaving out Output, Trash and the cache) holds at least
+as many originals as were ever seen in PHOTO IMPORT. From version 1.1.0 the job
+page shows the NAS session's originals and `FINAL JPEGS` separately (Josh,
+2026-11-30); older versions sent one total for the whole folder. The job page shows both, and the
 production board shows them on each card.
 
 ## Setup on the iMac

@@ -45,16 +45,40 @@ export async function FoldersCard({
                   <span className="tabular-nums">{n(p.images)} images</span>
                 </li>
               ))}
-              <li className="flex justify-between gap-3">
-                <span className="text-muted">Capture One session</span>
-                <span>{e.session_exists ? `${n(e.session_images)} images` : "Not found"}</span>
-              </li>
-              <li className="flex justify-between gap-3">
-                <span className="text-muted">NAS, PHOTOS</span>
-                <span>
-                  {e.upload_exists === null ? "NAS not mounted" : e.upload_exists ? `${n(e.upload_images)} images${e.upload_receipt ? ", receipt" : ""}` : "Not there"}
-                </span>
-              </li>
+              {(e.import_exists || !e.nas_session_exists) && (
+                <li className="flex justify-between gap-3">
+                  <span className="text-muted">Capture One session, PHOTO IMPORT</span>
+                  <span>{e.session_exists ? `${n(e.session_images)} images` : "Not found"}</span>
+                </li>
+              )}
+              {e.upload_exists === null ? (
+                <li className="flex justify-between gap-3">
+                  <span className="text-muted">NAS, PHOTOS</span>
+                  <span>NAS not mounted</span>
+                </li>
+              ) : !e.upload_exists ? (
+                <li className="flex justify-between gap-3">
+                  <span className="text-muted">NAS, PHOTOS</span>
+                  <span>Not there</span>
+                </li>
+              ) : e.nas_session_images === null ? (
+                // Reported by a helper before 1.1.0: one total for the whole folder.
+                <li className="flex justify-between gap-3">
+                  <span className="text-muted">NAS, PHOTOS</span>
+                  <span>{`${n(e.upload_images)} images${e.upload_receipt ? ", receipt" : ""}`}</span>
+                </li>
+              ) : (
+                <>
+                  <li className="flex justify-between gap-3">
+                    <span className="text-muted">NAS, session originals</span>
+                    <span>{e.nas_session_exists ? `${n(e.nas_session_images)} images` : "No session"}</span>
+                  </li>
+                  <li className="flex justify-between gap-3">
+                    <span className="text-muted">NAS, FINAL JPEGS</span>
+                    <span>{`${n(e.nas_final_images)} images${e.upload_receipt ? ", receipt" : ""}`}</span>
+                  </li>
+                </>
+              )}
             </ul>
             <p className="text-xs text-muted">Last report {stamp.format(new Date(e.reported_at))}. Most seen in PHOTO IMPORT: {n(e.import_images_max)}.</p>
           </>

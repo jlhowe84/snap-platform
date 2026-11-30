@@ -53,6 +53,9 @@ export async function POST(request: NextRequest) {
       upload_exists: up ? up.exists : (prev?.upload_exists ?? null),
       upload_images: up ? up.images : (prev?.upload_images ?? null),
       upload_receipt: up ? up.receipt : (prev?.upload_receipt ?? null),
+      nas_session_exists: up?.session_exists ?? prev?.nas_session_exists ?? null,
+      nas_session_images: up?.session_images ?? prev?.nas_session_images ?? null,
+      nas_final_images: up?.final_images ?? prev?.nas_final_images ?? null,
       folder_created_at: j.created ? now : (prev?.folder_created_at ?? null),
       reported_at: now,
     };

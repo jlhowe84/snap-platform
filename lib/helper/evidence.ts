@@ -110,7 +110,18 @@ export const HelperReport = z.object({
           })
           .nullable()
           .optional(),
-        upload: z.object({ exists: z.boolean(), images: Count, receipt: z.boolean() }).nullable().optional(),
+        upload: z
+          .object({
+            exists: z.boolean(),
+            images: Count,
+            receipt: z.boolean(),
+            // From helper 1.1.0: the NAS session's originals and FINAL JPEGS.
+            session_exists: z.boolean().optional(),
+            session_images: Count.optional(),
+            final_images: Count.optional(),
+          })
+          .nullable()
+          .optional(),
       }),
     )
     .max(500),
@@ -124,18 +135,23 @@ export type Evidence = {
   session_images: number;
   upload_exists: boolean | null;
   upload_images: number | null;
+  /** Originals in the NAS copy's Capture One session; null from helpers before 1.1.0. */
+  nas_session_images?: number | null;
 };
 
 /**
  * Import is done when as many part folders hold images as photographers were
  * booked (at least one). A job folder with no part folders counts the session
- * instead. Upload is done when the NAS holds at least as many images as were
- * ever seen in PHOTO IMPORT, and some.
+ * instead. Upload is done when the NAS copy's session holds at least as many
+ * originals as were ever seen in PHOTO IMPORT, and some (Josh, 2026-11-30).
+ * Reports from helpers before 1.1.0 have no session count; the whole NAS
+ * folder is compared instead.
  */
 export function evidenceDone(e: Evidence, photographers: number): { importDone: boolean; uploadDone: boolean } {
   const filled = e.import_parts.filter((p) => p.images > 0).length;
   const importDone = e.import_parts.length ? filled >= Math.max(1, photographers) : e.session_images > 0;
-  const uploadDone = !!e.upload_exists && (e.upload_images ?? 0) > 0 && (e.upload_images ?? 0) >= e.import_images_max;
+  const onNas = e.nas_session_images ?? e.upload_images ?? 0;
+  const uploadDone = !!e.upload_exists && onNas > 0 && onNas >= e.import_images_max;
   return { importDone, uploadDone };
 }
 
