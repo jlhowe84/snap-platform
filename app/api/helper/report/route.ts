@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
       import_images_max: Math.max(prev?.import_images_max ?? 0, importImages),
       session_exists: imp ? imp.session_exists : (prev?.session_exists ?? false),
       session_images: imp ? imp.session_images : (prev?.session_images ?? 0),
+      session_images_max: Math.max(prev?.session_images_max ?? 0, imp ? imp.session_images : 0),
       upload_exists: up ? up.exists : (prev?.upload_exists ?? null),
       upload_images: up ? up.images : (prev?.upload_images ?? null),
       upload_receipt: up ? up.receipt : (prev?.upload_receipt ?? null),

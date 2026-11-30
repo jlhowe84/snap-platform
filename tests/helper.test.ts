@@ -79,6 +79,10 @@ describe("when the evidence says done", () => {
     expect(evidenceDone({ ...e, import_images_max: 0, upload_exists: true, upload_images: 900, nas_session_exists: true, nas_session_images: 0 }, 1).uploadDone).toBe(false);
     // No session on the NAS: the whole folder decides, as before.
     expect(evidenceDone({ ...e, upload_exists: true, upload_images: 300, nas_session_exists: false, nas_session_images: 0 }, 1).uploadDone).toBe(true);
+    // Session to session: FINAL JPEGS and TEAMS beside the PHOTO IMPORT session do not raise the bar (Futures, 2026-11-30).
+    const futures = { ...e, import_images_max: 307, session_images: 179, session_images_max: 179, upload_exists: true, upload_images: 312, nas_session_exists: true };
+    expect(evidenceDone({ ...futures, nas_session_images: 179 }, 1).uploadDone).toBe(true);
+    expect(evidenceDone({ ...futures, nas_session_images: 150 }, 1).uploadDone).toBe(false);
   });
 });
 

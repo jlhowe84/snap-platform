@@ -133,6 +133,8 @@ export type Evidence = {
   import_images: number;
   import_images_max: number;
   session_images: number;
+  /** The most originals ever seen in the PHOTO IMPORT session (0 until one is seen). */
+  session_images_max?: number;
   upload_exists: boolean | null;
   upload_images: number | null;
   /** The NAS copy's Capture One session and its originals; null from helpers before 1.1.0. */
@@ -144,15 +146,21 @@ export type Evidence = {
  * Import is done when as many part folders hold images as photographers were
  * booked (at least one). A job folder with no part folders counts the session
  * instead. Upload is done when the NAS copy's session holds at least as many
- * originals as were ever seen in PHOTO IMPORT, and some (Josh, 2026-11-30).
+ * originals as were ever seen in the PHOTO IMPORT session, and some (Josh,
+ * 2026-11-30: session to session, since FINAL JPEGS and TEAMS sit beside the
+ * session in both places). When no PHOTO IMPORT session was ever seen with
+ * images, the most images seen in the whole PHOTO IMPORT folder is the bar.
  * When the NAS copy has no session (or the helper is older than 1.1.0), the
  * whole NAS folder is compared instead.
  */
 export function evidenceDone(e: Evidence, photographers: number): { importDone: boolean; uploadDone: boolean } {
   const filled = e.import_parts.filter((p) => p.images > 0).length;
   const importDone = e.import_parts.length ? filled >= Math.max(1, photographers) : e.session_images > 0;
-  const onNas = e.nas_session_exists ? (e.nas_session_images ?? 0) : (e.upload_images ?? 0);
-  const uploadDone = !!e.upload_exists && onNas > 0 && onNas >= e.import_images_max;
+  const sessionBar = e.session_images_max ?? 0;
+  const [onNas, bar] = e.nas_session_exists
+    ? [e.nas_session_images ?? 0, sessionBar > 0 ? sessionBar : e.import_images_max]
+    : [e.upload_images ?? 0, e.import_images_max];
+  const uploadDone = !!e.upload_exists && onNas > 0 && onNas >= bar;
   return { importDone, uploadDone };
 }
 

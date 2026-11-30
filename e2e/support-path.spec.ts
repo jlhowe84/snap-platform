@@ -57,6 +57,8 @@ test("a drafted offer is approved in the queue and sent to the test address", as
   const [mail] = (await sentMail()).slice(before);
   expect(mail.to).toBe("josh-test@e2e.test");
   expect(mail.subject).toContain("robin@ridge.e2e.test");
-  const { data: action } = await admin().from("agent_actions").select("status").eq("action_type_key", "offers.send").single();
-  expect(action?.status).toBe("sent");
+  // The mail reaches the stand-in Gmail before the action row is marked sent, so wait for the row.
+  await expect
+    .poll(async () => (await admin().from("agent_actions").select("status").eq("action_type_key", "offers.send").single()).data?.status)
+    .toBe("sent");
 });
