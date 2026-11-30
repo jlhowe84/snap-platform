@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill, Table } from "@/components/ui";
 import { formatDate, todayIn } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/staffing/plan";
-import { defaultPeriod, payTotals } from "@/lib/staffing/pay";
+import { defaultPeriod, isSystemNote, payTotals } from "@/lib/staffing/pay";
 import { removePayLine, savePayLine, setPayStatus } from "./actions";
 import { AddManualPay, AddPay, LineEditor } from "./add-pay";
 import { loadPayLines } from "./load";
@@ -127,13 +127,14 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
                       {l.mileage_amount != null ? " flat" : mileCents && l.miles ? ` (${l.miles} mi)` : ""}
                       {l.adjustment !== 0 && ` · adjustment ${money.format(l.adjustment)}`}
                     </p>
+                    {isSystemNote(l.note) && <p className="mt-1 text-sm"><Pill tone="warn">{l.note}</Pill></p>}
                     {(offRate(l) || l.mileage_amount != null || l.adjustment !== 0 || !l.shift_id) && (
                       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
                         {!l.shift_id && <Pill tone="info">Added by hand</Pill>}
                         {offRate(l) && <Pill tone="warn">Rate changed</Pill>}
                         {l.mileage_amount != null && <Pill tone="warn">Flat mileage</Pill>}
                         {l.adjustment !== 0 && <Pill tone="warn">Adjusted</Pill>}
-                        {l.note && <span className="text-muted">Reason: {l.note}</span>}
+                        {l.note && !isSystemNote(l.note) && <span className="text-muted">Reason: {l.note}</span>}
                       </p>
                     )}
                     {l.history.length > 1 && (

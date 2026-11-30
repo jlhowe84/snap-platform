@@ -97,3 +97,10 @@ export function mileagePay(miles: number, mileageAmount: number | null, centsPer
   if (mileageAmount != null) return Math.round(mileageAmount * 100) / 100;
   return Math.round(miles * centsPerMile) / 100;
 }
+
+/** Notes the database writes on a new line. They flag a problem; they are not a reason for a change. */
+export const SYSTEM_NOTES = [
+  "No pay rate for this position yet.",
+  "Hourly rate but the shift has no times: enter the hours.",
+];
+export const isSystemNote = (note: string | null | undefined) => !!note && SYSTEM_NOTES.includes(note.trim());

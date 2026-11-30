@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useToast } from "@/components/toast";
 import { addManualPayLine, addPayLines, type PayRunState } from "./actions";
+import { isSystemNote } from "@/lib/staffing/pay";
 
 export function AddPay({ from, to }: { from: string; to: string }) {
   const [state, action, pending] = useActionState<PayRunState, FormData>(addPayLines, null);
@@ -79,7 +80,7 @@ export function LineEditor({ line, save }: { line: Line; save: (prev: PayRunStat
       <label className="text-muted" title="Round trip: home to the photo day and back">Miles <input name="miles" type="number" step="0.1" min={0} defaultValue={line.miles} className={cell} /></label>
       <label className="text-muted" title="A flat mileage amount. When filled in, it is paid instead of the miles.">or mileage $ <input name="mileage_amount" type="number" step="0.01" min={0} defaultValue={line.mileage_amount ?? ""} className={cell} /></label>
       <label className="text-muted">Adjust $ <input name="adjustment" type="number" step="0.01" defaultValue={line.adjustment} className={cell} /></label>
-      <input name="note" defaultValue={line.note ?? ""} placeholder="Reason for any change" maxLength={500} className="w-48 rounded-md border border-line bg-surface-2 px-2 py-1 text-sm" />
+      <input name="note" defaultValue={isSystemNote(line.note) ? "" : (line.note ?? "")} placeholder="Reason for any change" maxLength={500} className="w-48 rounded-md border border-line bg-surface-2 px-2 py-1 text-sm" />
       <button disabled={pending} className="rounded-lg border border-line px-2.5 py-1 text-sm hover:border-accent hover:text-accent disabled:opacity-60">
         {pending ? "Saving…" : "Save"}
       </button>

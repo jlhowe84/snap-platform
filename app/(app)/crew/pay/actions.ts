@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { basePay } from "@/lib/staffing/pay";
+import { basePay, isSystemNote } from "@/lib/staffing/pay";
 
 // Payroll. Owner and admin only, and RLS says the same. A paid line is final.
 
@@ -68,7 +68,8 @@ export async function savePayLine(lineId: string, _prev: PayRunState, form: Form
   const mileageAmount = l.data.mileageAmount == null ? null : cents(l.data.mileageAmount);
   const adjustment = cents(l.data.adjustment);
   const standard = cur.standard_rate == null ? null : Number(cur.standard_rate);
-  if (offStandard(rate == null ? null : cents(rate), standard, mileageAmount, adjustment) && !l.data.note) {
+  const note = isSystemNote(l.data.note) ? "" : l.data.note;
+  if (offStandard(rate == null ? null : cents(rate), standard, mileageAmount, adjustment) && !note) {
     return { ok: false, message: "Add a reason: this line is off the standard rate or mileage." };
   }
   const { error } = await supabase
@@ -81,7 +82,7 @@ export async function savePayLine(lineId: string, _prev: PayRunState, form: Form
       miles: l.data.miles,
       mileage_amount: mileageAmount,
       adjustment,
-      note: l.data.note || null,
+      note: note || null,
     })
     .eq("id", id)
     .neq("status", "paid");
