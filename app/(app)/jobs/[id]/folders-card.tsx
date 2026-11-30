@@ -80,7 +80,7 @@ export async function FoldersCard({
                 </>
               )}
             </ul>
-            <p className="text-xs text-muted">Last report {stamp.format(new Date(e.reported_at))}. Most seen in PHOTO IMPORT: {n(e.import_images_max)}.</p>
+            <p className="text-xs text-muted">Last report {stamp.format(new Date(e.reported_at))}. Most originals seen in the PHOTO IMPORT session: {n(e.session_images_max ?? 0)}.</p>
           </>
         ) : (
           <p className="text-muted">No report from the iMac helper for this job yet.</p>

@@ -1631,6 +1631,7 @@ export type Database = {
           reported_at: string
           session_exists: boolean
           session_images: number
+          session_images_max: number
           upload_done_at: string | null
           upload_exists: boolean | null
           upload_images: number | null
@@ -1653,6 +1654,7 @@ export type Database = {
           reported_at?: string
           session_exists?: boolean
           session_images?: number
+          session_images_max?: number
           upload_done_at?: string | null
           upload_exists?: boolean | null
           upload_images?: number | null
@@ -1675,6 +1677,7 @@ export type Database = {
           reported_at?: string
           session_exists?: boolean
           session_images?: number
+          session_images_max?: number
           upload_done_at?: string | null
           upload_exists?: boolean | null
           upload_images?: number | null
