@@ -1698,6 +1698,59 @@ select t.count_is($$select count(*) from public.helper_devices$$, 0, 'another co
 select t.login('anon');
 select t.fails($$select count(*) from public.helper_devices$$, 'anonymous visitors cannot read helpers');
 select t.fails($$select count(*) from public.job_folder_evidence$$, 'anonymous visitors cannot read folder evidence');
+-- ---------------------------------------------------------------------------
+-- Notion sync: the server job adds rows; office reads and decides changes.
+-- ---------------------------------------------------------------------------
+reset role;
+select t.works($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1","name":"Notion League","date":"2027-05-08","start_time":"09:00","status":"Alkit","sports":["Soccer"],"seen":{"date":"2027-05-08"}}'::jsonb)$$, 'a new Notion row becomes a job');
+select t.count_is($$select count(*) from public.jobs where notion_page_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1' and status = 'at_lab' and lab = 'alkit' and sports = '{Soccer}'$$, 1, 'with its status, lab and sport');
+select t.works($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1","name":"Notion League","date":"2027-05-08"}'::jsonb)$$, 'the same row can be sent again');
+select t.count_is($$select count(*) from public.photo_days d join public.jobs j on j.id = d.job_id where j.notion_page_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'$$, 1, 'and still makes one photo day');
+select t.works($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2","name":"Job A1","date":"2027-05-09","start_time":"09:00"}'::jsonb, '40000000-0000-0000-0000-0000000000a1')$$, 'a row for a job already here becomes a photo day on it');
+select t.count_is($$select count(*) from public.photo_days where job_id = '40000000-0000-0000-0000-0000000000a1' and date = '2027-05-09'$$, 1, 'the photo day is on that job');
+select t.count_is($$select count(*) from public.jobs where notion_page_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2'$$, 0, 'and no second job is made');
+select t.fails($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3","name":"No date"}'::jsonb)$$, 'a row with no date does not come in');
+select t.fails($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4","name":"Wrong company","date":"2027-05-09"}'::jsonb, '40000000-0000-0000-0000-0000000000b1')$$, 'a row cannot land on another company''s job');
+insert into public.notion_changes (id, company_id, notion_page_id, job_id, photo_day_id, field, old_value, new_value)
+select v.id::uuid, r.company_id, r.notion_page_id, r.job_id, r.photo_day_id, v.field, v.old_value, v.new_value
+from public.notion_job_rows r,
+     (values ('94000000-0000-0000-0000-0000000000a1', 'start_time', '09:00', '10:30'),
+             ('94000000-0000-0000-0000-0000000000a2', 'date', '2027-05-09', '2027-05-16'),
+             ('94000000-0000-0000-0000-0000000000a3', 'status', 'Planning', 'Marco'),
+             ('94000000-0000-0000-0000-0000000000a4', 'city', null, 'Harleysville')) v(id, field, old_value, new_value)
+where r.notion_page_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2';
+
+select t.login('office');
+select t.count_is($$select count(*) from public.notion_job_rows$$, 2, 'office reads the Notion rows');
+select t.count_is($$select count(*) from public.notion_changes where status = 'pending'$$, 4, 'office reads the changes waiting');
+select t.fails($$insert into public.notion_job_rows (company_id, notion_page_id) values ('a0000000-0000-0000-0000-00000000000a', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa9')$$, 'office cannot write Notion rows');
+select t.fails($$update public.notion_changes set status = 'accepted'$$, 'a change is decided only through its function');
+select t.fails($$select public.notion_add_row('a0000000-0000-0000-0000-00000000000a', '{"page_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5","name":"By hand","date":"2027-05-09"}'::jsonb)$$, 'a signed-in person cannot run the server''s add');
+select t.works($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a1', true)$$, 'office accepts a new start time');
+select t.count_is($$select count(*) from public.photo_days where job_id = '40000000-0000-0000-0000-0000000000a1' and date = '2027-05-09' and start_time = '10:30'$$, 1, 'the photo day takes the new time');
+select t.fails($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a1', true)$$, 'a change is decided once');
+select t.fails($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a2', true)$$, 'a new date is not written from this list');
+select t.count_is($$select count(*) from public.photo_days where job_id = '40000000-0000-0000-0000-0000000000a1' and date = '2027-05-16'$$, 0, 'the date did not move');
+select t.works($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a2', false)$$, 'office dismisses the date change');
+select t.works($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a3', true)$$, 'office accepts a new status');
+select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and status = 'at_lab' and lab = 'marco'$$, 1, 'the job takes the status and lab');
+select t.count_is($$select count(*) from public.notion_changes where decided_by = '10000000-0000-0000-0000-000000000003'$$, 3, 'each decision carries who made it');
+select t.login('support');
+select t.count_is($$select count(*) from public.notion_job_rows$$, 0, 'support does not read Notion rows');
+select t.count_is($$select count(*) from public.notion_changes$$, 0, 'support does not read Notion changes');
+select t.fails($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a4', true)$$, 'support cannot decide a change');
+select t.login('crew');
+select t.count_is($$select count(*) from public.notion_changes$$, 0, 'crew do not read Notion changes');
+select t.login('coord');
+select t.count_is($$select count(*) from public.notion_job_rows$$, 0, 'coordinators do not read Notion rows');
+select t.count_is($$select count(*) from public.notion_changes$$, 0, 'coordinators do not read Notion changes');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.notion_job_rows$$, 0, 'another company sees no Notion rows');
+select t.count_is($$select count(*) from public.notion_changes$$, 0, 'another company sees no Notion changes');
+select t.fails($$select public.notion_change_decide('94000000-0000-0000-0000-0000000000a4', true)$$, 'another company cannot decide a change');
+select t.login('anon');
+select t.fails($$select count(*) from public.notion_job_rows$$, 'anonymous visitors cannot read Notion rows');
+select t.fails($$select count(*) from public.notion_changes$$, 'anonymous visitors cannot read Notion changes');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;
