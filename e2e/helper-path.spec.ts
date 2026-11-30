@@ -49,7 +49,8 @@ test("helper makes the job folder, counts images, and the job shows import and N
   expect(job?.nas_folder).toBe("26 Test Creek Softball Fall");
 
   // 2. Images are imported, then copied to the NAS with a receipt.
-  for (let i = 0; i < 3; i++) writeFileSync(join(folder, "Photographer 1", `DSC_000${i}.NEF`), "x");
+  // Imports land in the Capture One session (Josh, 2026-11-30).
+  for (let i = 0; i < 3; i++) writeFileSync(join(folder, "Session Test Creek Softball Fall", "Capture", `DSC_000${i}.NEF`), "x");
   writeFileSync(join(folder, "Photographer 1", "notes.txt"), "not an image");
   expect(helper("run")).toContain("reported 1 jobs");
   const nasJob = join(nas, "26 Test Creek Softball Fall", "Photographer 1");

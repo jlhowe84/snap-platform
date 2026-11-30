@@ -132,6 +132,7 @@ export type Evidence = {
   import_parts: { name: string; images: number }[];
   import_images: number;
   import_images_max: number;
+  session_exists?: boolean;
   session_images: number;
   /** The most originals ever seen in the PHOTO IMPORT session (0 until one is seen). */
   session_images_max?: number;
@@ -143,9 +144,12 @@ export type Evidence = {
 };
 
 /**
- * Import is done when as many part folders hold images as photographers were
- * booked (at least one). A job folder with no part folders counts the session
- * instead. Upload is done when the NAS copy's session holds at least as many
+ * Import is done when the job's Capture One session in PHOTO IMPORT holds
+ * images: imports land straight in the session through Capture One's import
+ * tool (Josh, 2026-11-30). The folders beside it (FINAL JPEGS, TEAMS and so
+ * on) do not count. A job folder with no session falls back to part folders:
+ * as many holding images as photographers were booked (at least one). Upload
+ * is done when the NAS copy's session holds at least as many
  * originals as were ever seen in the PHOTO IMPORT session, and some (Josh,
  * 2026-11-30: session to session, since FINAL JPEGS and TEAMS sit beside the
  * session in both places). When no PHOTO IMPORT session was ever seen with
@@ -155,7 +159,11 @@ export type Evidence = {
  */
 export function evidenceDone(e: Evidence, photographers: number): { importDone: boolean; uploadDone: boolean } {
   const filled = e.import_parts.filter((p) => p.images > 0).length;
-  const importDone = e.import_parts.length ? filled >= Math.max(1, photographers) : e.session_images > 0;
+  const importDone = e.session_exists
+    ? e.session_images > 0
+    : e.import_parts.length
+      ? filled >= Math.max(1, photographers)
+      : e.session_images > 0;
   const sessionBar = e.session_images_max ?? 0;
   const [onNas, bar] = e.nas_session_exists
     ? [e.nas_session_images ?? 0, sessionBar > 0 ? sessionBar : e.import_images_max]
