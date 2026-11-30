@@ -8,7 +8,7 @@ import { formatDate, todayIn } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/staffing/plan";
 import { defaultPeriod, payTotals } from "@/lib/staffing/pay";
 import { removePayLine, savePayLine, setPayStatus } from "./actions";
-import { AddPay } from "./add-pay";
+import { AddManualPay, AddPay, LineEditor } from "./add-pay";
 import { loadPayLines } from "./load";
 import { SubmitButton } from "@/components/submit-button";
 
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Crew pay" };
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const quiet = "rounded-lg border border-line px-2.5 py-1 text-sm hover:border-accent hover:text-accent";
-const cell = "w-20 rounded-md border border-line bg-surface-2 px-2 py-1 text-sm";
+const offRate = (l: { rate: number | null; standard_rate: number | null }) => l.rate !== l.standard_rate;
 const STATUS_TONE = { pending: "warn", approved: "info", paid: "ok" } as const;
 
 export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay">) {
@@ -33,6 +33,9 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
   const to = date.safeParse(sp.to).success && String(sp.to) >= from ? String(sp.to) : fallback.to;
 
   const { lines, error } = await loadPayLines(from, to);
+  const when = new Intl.DateTimeFormat("en-US", { timeZone: viewer.timeZone, month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const flagged = lines.filter((l) => offRate(l) || l.mileage_amount != null || l.adjustment !== 0 || !l.shift_id).length;
+  const { data: crew } = await supabase.from("crew_members").select("id, full_name").eq("active", true).order("full_name");
   const totals = payTotals(lines);
   const grand = totals.reduce((s, t) => s + Math.round(t.total * 100), 0) / 100;
   const pending = lines.filter((l) => l.status === "pending").length;
@@ -73,7 +76,8 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
           )}
         </div>
         <p className="mt-3 text-xs text-muted">
-          Pay comes from each person&apos;s rate for the position they worked. Mileage is {mileCents ? `${mileCents} cents a mile` : "not paid yet (set the rate in Settings)"}.
+          Pay comes from each person&apos;s rate for the position they worked, and the rate can be changed on any line. Hours are rounded to two decimals before the rate, as StaffMate does.
+          Mileage is {mileCents ? `${mileCents} cents a mile` : "not paid yet (set the rate in Settings)"}, or a flat amount typed on the line.
           Payroll is still run where it is today; this report is what it runs from. A paid line cannot be changed.
         </p>
       </Card>
@@ -84,6 +88,11 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
         <Empty>No pay in these dates yet. Add pay for the shifts worked, then check miles and adjustments.</Empty>
       ) : (
         <>
+          {flagged > 0 && (
+            <p className="mb-3 text-sm text-muted">
+              {flagged} of {lines.length} line{lines.length === 1 ? "" : "s"} differ from the standard rate or mileage, or were added by hand. Each shows its reason and history below.
+            </p>
+          )}
           <Card title={`By person · ${money.format(grand)}`} className="mb-6">
             <Table head={["Name", "Shifts", "Base", "Miles", "Mileage", "Adjustments", "Total"]}>
               {totals.map((t) => (
@@ -113,28 +122,46 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
                     </p>
                     <p className="text-sm text-muted">
                       {l.rate == null ? "No rate" : `${money.format(l.rate)} per ${l.unit}${l.hours != null ? `, ${l.hours} h` : ""}`}
-                      {l.note && ` · ${l.note}`}
+                      {offRate(l) && ` (standard ${l.standard_rate == null ? "none" : money.format(l.standard_rate)})`}
+                      {" · "}base {money.format(l.base)} · mileage {money.format(l.mileage)}
+                      {l.mileage_amount != null ? " flat" : mileCents && l.miles ? ` (${l.miles} mi)` : ""}
+                      {l.adjustment !== 0 && ` · adjustment ${money.format(l.adjustment)}`}
                     </p>
+                    {(offRate(l) || l.mileage_amount != null || l.adjustment !== 0 || !l.shift_id) && (
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
+                        {!l.shift_id && <Pill tone="info">Added by hand</Pill>}
+                        {offRate(l) && <Pill tone="warn">Rate changed</Pill>}
+                        {l.mileage_amount != null && <Pill tone="warn">Flat mileage</Pill>}
+                        {l.adjustment !== 0 && <Pill tone="warn">Adjusted</Pill>}
+                        {l.note && <span className="text-muted">Reason: {l.note}</span>}
+                      </p>
+                    )}
+                    {l.history.length > 1 && (
+                      <details className="mt-1 text-xs text-muted">
+                        <summary className="cursor-pointer hover:text-text">History ({l.history.length})</summary>
+                        <ul className="mt-1 space-y-0.5">
+                          {l.history.map((h, i) => (
+                            <li key={i}>
+                              {when.format(new Date(h.changed_at))} · {h.by ?? "System"} · {h.what}
+                              {h.old_value != null || h.new_value != null ? `: ${h.old_value ?? "none"} to ${h.new_value ?? "none"}` : ""}
+                              {h.reason && ` · ${h.reason}`}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                   </div>
                   {l.status === "paid" ? (
                     <p className="text-sm text-muted">
-                      {l.miles} mi · adjustment {money.format(l.adjustment)}
+                      {l.mileage_amount != null ? `mileage ${money.format(l.mileage)}` : `${l.miles} mi`} · adjustment {money.format(l.adjustment)}
                     </p>
                   ) : (
-                    <form action={savePayLine.bind(null, l.id)} className="flex flex-wrap items-center gap-2 text-sm">
-                      {l.unit === "hour" && (
-                        <label className="text-muted">Hours <input name="hours" type="number" step="0.25" min={0} max={24} defaultValue={l.hours ?? ""} className={cell} /></label>
+                    <div>
+                      <LineEditor line={l} save={savePayLine.bind(null, l.id)} />
+                      {l.directions && (
+                        <a href={l.directions} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">Route from home (one way, double it)</a>
                       )}
-                      <label className="text-muted" title="Round trip: home to the photo day and back">Miles, round trip <input name="miles" type="number" step="0.1" min={0} defaultValue={l.miles} className={cell} /></label>
-                      {l.directions ? (
-                        <a href={l.directions} target="_blank" rel="noreferrer" className="text-accent hover:underline">Route from home (one way, double it)</a>
-                      ) : (
-                        <span className="text-xs text-muted">No home address</span>
-                      )}
-                      <label className="text-muted">Adjust $ <input name="adjustment" type="number" step="0.01" defaultValue={l.adjustment} className={cell} /></label>
-                      <input name="note" defaultValue={l.note ?? ""} placeholder="Note" maxLength={500} className="w-40 rounded-md border border-line bg-surface-2 px-2 py-1 text-sm" />
-                      <SubmitButton className={quiet}>Save</SubmitButton>
-                    </form>
+                    </div>
                   )}
                   <div className="flex items-center gap-2 lg:justify-end">
                     <span className="font-semibold">{money.format(l.total)}</span>
@@ -151,6 +178,10 @@ export default async function CrewPayPage({ searchParams }: PageProps<"/crew/pay
           </Card>
         </>
       )}
+      <Card title="Add a pay line by hand" className="mt-6">
+        <p className="mb-3 text-sm text-muted">For work that is not a shift in the platform, such as a Party Booths event.</p>
+        <AddManualPay crew={crew ?? []} defaultDate={to} />
+      </Card>
     </>
   );
 }

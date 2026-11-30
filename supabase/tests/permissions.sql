@@ -334,6 +334,7 @@ declare
     array['shift_responses',       '0','0','0','0','0','0','0','0'],
     array['pay_rates',             '2','2','0','0','1','0','0','0'],
     array['pay_lines',             '0','0','0','0','0','0','0','0'],
+    array['pay_line_changes',      '0','0','0','0','0','0','0','0'],
     array['kits',                  '2','2','2','2','0','0','0','1'],
     array['kit_checklist_items',   '2','2','2','2','0','0','0','0'],
     array['camera_bodies',         '1','1','1','1','0','0','0','0'],
@@ -1281,13 +1282,31 @@ select t.works($$update public.pay_lines set status = 'paid' where position = 'p
 select t.count_is($$select count(*) from public.pay_lines where status = 'paid' and approved_by is not null and paid_at is not null$$, 1, 'payment is stamped');
 select t.count_is($$with u as (update public.pay_lines set adjustment = 5 where status = 'paid' returning 1) select count(*) from u$$, 0, 'a paid line cannot change');
 select t.count_is($$with u as (delete from public.pay_lines where status = 'paid' returning 1) select count(*) from u$$, 0, 'a paid line cannot be removed');
+select t.fails($$update public.pay_lines set mileage_amount = 22.78, miles = 0 where status = 'pending'$$, 'a flat mileage amount needs a reason');
+select t.fails($$update public.pay_lines set rate = 80 where status = 'pending'$$, 'a rate off the standard needs a reason');
+select t.works($$update public.pay_lines set mileage_amount = 22.78, miles = 0, note = 'Parking' where status = 'pending'$$, 'admin enters a flat mileage amount with a reason');
+select t.count_is($$select count(*) from public.pay_lines where status = 'pending' and mileage = 22.78 and total = 122.78$$, 1, 'a flat amount is paid instead of miles');
+select t.works($$update public.pay_lines set mileage = 999 where status = 'pending'$$, 'mileage itself cannot be typed over');
+select t.count_is($$select count(*) from public.pay_lines where status = 'pending' and mileage = 22.78$$, 1, 'mileage stays as figured');
+select t.works($$update public.pay_lines set mileage_amount = null, miles = 10 where status = 'pending'$$, 'admin goes back to miles');
+select t.count_is($$select count(*) from public.pay_lines where status = 'pending' and mileage = 5.00$$, 1, 'mileage is miles at the company rate again');
+select t.works($$insert into public.pay_lines (company_id, crew_member_id, work_date, description, position, rate, standard_rate, unit, hours, base, mileage_amount, note) select company_id, id, '2027-02-01', 'Booth event', 'Photo Booth Attendant', 35, 35, 'hour', 3.5, 122.50, 100, 'Booth mileage' from public.crew_members where full_name = 'Crew A two'$$, 'admin adds a pay line by hand');
+select t.count_is($$select count(*) from public.pay_lines where shift_id is null and total = 222.50 and company_id = 'a0000000-0000-0000-0000-00000000000a'$$, 1, 'a hand-added line counts toward pay');
+select t.works($$delete from public.pay_lines where shift_id is null$$, 'and can be removed while pending');
+select t.count_is($$select count(*) from public.pay_line_changes where what = 'mileage amount' and new_value = '22.78' and reason = 'Parking' and changed_by is not null$$, 1, 'each change is in the history with its reason and who made it');
+select t.count_is($$select count(*) from public.pay_line_changes where what in ('added by hand', 'removed', 'added from shift')$$, 4, 'lines added and removed are in the history');
+select t.count_is($$select count(*) from public.pay_line_changes where what = 'status' and new_value = 'paid'$$, 1, 'payment is in the history');
+select t.fails($$update public.pay_line_changes set reason = 'x'$$, 'nobody edits the history');
+select t.fails($$delete from public.pay_line_changes$$, 'nobody removes the history');
 select t.login('office');
 select t.count_is($$select count(*) from public.pay_lines$$, 0, 'office sees no pay');
+select t.count_is($$select count(*) from public.pay_line_changes$$, 0, 'office sees no pay history');
 select t.login('crew');
 select t.count_is($$select count(*) from public.pay_lines$$, 1, 'crew see their own pay');
 select t.count_is($$with u as (update public.pay_lines set adjustment = 500 returning 1) select count(*) from u$$, 0, 'crew cannot change their pay');
 select t.login('owner_b');
 select t.count_is($$select count(*) from public.pay_lines$$, 0, 'another company sees no pay');
+select t.count_is($$select count(*) from public.pay_line_changes$$, 0, 'another company sees no pay history');
 select t.login('coord');
 select t.count_is($$select count(*) from public.crew_shift_board()$$, 0, 'a coordinator has no shift board');
 select t.fails($$select public.respond_to_shift('90000000-0000-0000-0000-0000000000a4', true)$$, 'a coordinator cannot answer a shift');
