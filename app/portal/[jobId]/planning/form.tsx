@@ -115,6 +115,17 @@ export function PlanningForm({
           />
           <span className={hint}>This goes to the crew on photo day.</span>
         </label>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className={label}>
+            Who will be there on the day?
+            <input name="day_of_contact_name" defaultValue={answers.day_of_contact_name ?? ""} maxLength={200} disabled={off} placeholder="Name" className={field} />
+          </label>
+          <label className={label}>
+            Their cell phone
+            <input name="day_of_contact_phone" type="tel" defaultValue={answers.day_of_contact_phone ?? ""} maxLength={40} disabled={off} className={field} />
+            <span className={hint}>Only used on photo day if the crew needs to reach someone.</span>
+          </label>
+        </div>
       </section>
 
       <section className={group}>

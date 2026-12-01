@@ -19,7 +19,7 @@ export async function savePlanning(jobId: string, _prev: PlanningState, form: Fo
   }
   const parsed = PlanningAnswers.safeParse(raw);
   if (!parsed.success) {
-    return { ok: false, message: "One of the answers is not in a form we can read. Check the numbers and try again." };
+    return { ok: false, message: "One of the answers is not in a form we can read. Check the numbers and the phone number, then try again." };
   }
   const submit = form.get("intent") === "send";
   const { error } = await ctx.supabase.rpc("save_planning_form", {
