@@ -173,7 +173,8 @@ export async function runClockNow(): Promise<QueueState> {
     if (!r) return { ok: false, message: "Nothing ran." };
     revalidatePath("/queue");
     if (r.errors.length) return { ok: false, message: `Queued ${r.queued} of ${r.due}. ${r.errors.length} could not be drafted.` };
-    return { ok: true, message: r.queued ? `Queued ${r.queued} draft${r.queued === 1 ? "" : "s"}.` : "Nothing new is due today." };
+    const held = r.paused ? ` ${r.paused} due but not drafted because of the pause.` : "";
+    return { ok: true, message: (r.queued ? `Queued ${r.queued} draft${r.queued === 1 ? "" : "s"}.` : r.paused ? "Nothing was drafted." : "Nothing new is due today.") + held };
   } catch {
     return { ok: false, message: "The clock could not run. Check the server key in Vercel." };
   }

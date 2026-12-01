@@ -41,7 +41,7 @@ export default async function QueuePage() {
   const when = whenIn(viewer.timeZone);
   const supabase = await createClient();
 
-  const [{ data: waiting }, { data: decided }, { data: settings }] = await Promise.all([
+  const [{ data: waiting }, { data: decided }, { data: settings }, { data: openPauses }] = await Promise.all([
     supabase
       .from("agent_actions")
       .select("id, action_type_key, draft, record_refs, created_at")
@@ -55,7 +55,10 @@ export default async function QueuePage() {
       .order("decided_at", { ascending: false })
       .limit(15),
     supabase.from("settings").select("key, value").in("key", ["clock.enabled", "mail.test_mode", "mail.test_recipient"]),
+    supabase.from("agent_pauses").select("action_type_key").is("lifted_at", null),
   ]);
+  const pausedAll = (openPauses ?? []).some((p) => p.action_type_key === null);
+  const pausedKinds = [...new Set((openPauses ?? []).map((p) => p.action_type_key).filter((k): k is string => !!k))];
 
   const list = waiting ?? [];
   const jobIds = [...new Set(list.map((a) => (a.record_refs as Refs | null)?.job_id).filter((x): x is string => !!x))];
@@ -91,6 +94,14 @@ export default async function QueuePage() {
       <PageHeader eyebrow="Customers · Approval queue" title={list.length ? `${list.length} waiting` : "All clear"}>
         {admin && <RunClockButton />}
       </PageHeader>
+      {(pausedAll || pausedKinds.length > 0) && (
+        <p className="mb-4 max-w-2xl rounded-lg border border-risk/40 p-3 text-sm text-risk">
+          {pausedAll
+            ? "Everything is paused. You can still read, edit and approve drafts, but nothing sends and nothing new is drafted until the owner resumes."
+            : `Paused: ${pausedKinds.map(label).join(", ")}. Those drafts will not send and no new ones are drafted until the owner resumes.`}{" "}
+          <Link href="/settings?tab=assistant" className="underline">Pause switch</Link>
+        </p>
+      )}
       <p className="mb-6 max-w-2xl text-sm text-muted">
         Drafts wait here until a person approves them. Tap a line to read or change it. Approving saves the final wording and sends the message.
         {testMode

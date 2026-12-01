@@ -23,6 +23,8 @@ import Link from "next/link";
 import { ConnectHelper } from "./helper";
 import { ConfirmButton } from "@/components/confirm-button";
 import { disconnectHelper } from "./helper-actions";
+import { CLEAN_RUN_FOR_AUTO, isPaused, levelName, pauseState } from "@/lib/settings/assistant";
+import { LevelSelect, PauseAllForm, PauseOneButton, ResumeButton } from "./assistant-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -48,7 +50,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const [{ data: integrations }, { data: actionTypes }, { data: people }, { data: invites }, { data: settings }] =
     await Promise.all([
       supabase.from("integration_status").select("*").order("integration"),
-      supabase.from("action_types").select("key, description, kind, autonomy_level").order("kind").order("key"),
+      supabase.from("action_types").select("key, description, kind, autonomy_level, clean_streak").order("kind").order("key"),
       supabase.from("profiles").select("id, email, full_name, active, profile_roles(role)").order("email"),
       supabase.from("staff_invites").select("id, email, roles, used_at, created_at").is("used_at", null),
       supabase.from("settings").select("key, value").order("key"),
@@ -74,6 +76,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   };
 
   const editable = editableRoles(viewer.roles);
+  const { data: pauseRows } = tab === "assistant"
+    ? await supabase.from("agent_pauses").select("id, action_type_key, reason, paused_at, lifted_at, profiles!agent_pauses_paused_by_fkey(full_name)").is("lifted_at", null)
+    : { data: null };
+  const pauses = pauseState(pauseRows ?? []);
+  const isOwner = viewer.roles.includes("owner");
+  const pausedAll = (pauseRows ?? []).find((r) => r.id === pauses.all?.id);
+  const pauseStamp = new Intl.DateTimeFormat("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const never =(actionTypes ?? []).filter((a) => a.kind === "never");
   const earned = (actionTypes ?? []).filter((a) => a.kind !== "never");
 
@@ -229,14 +238,60 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         )}
 
         {tab === "assistant" && (
+        <Card title="Pause switch" action={pauses.all ? <Pill tone="risk">Everything is paused</Pill> : <Pill tone="ok">Running</Pill>}>
+          {pauses.all ? (
+            <div className="space-y-3 text-sm">
+              <p>
+                Paused {pauseStamp.format(new Date(pauses.all.paused_at))}
+                {pausedAll?.profiles?.full_name ? ` by ${pausedAll.profiles.full_name}` : ""}
+                {pauses.all.reason ? `: ${pauses.all.reason}` : "."}
+              </p>
+              <p className="text-muted">
+                No draft can be sent and the daily clock drafts nothing. Drafts already waiting stay in the queue and can still be read, edited and approved; they send after the pause is lifted.
+              </p>
+              {isOwner ? <ResumeButton actionKey={null} label="Resume everything" /> : <p className="text-muted">Only the owner can resume.</p>}
+            </div>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <p className="text-muted">
+                One switch stops every send and every new draft at once. Owners and admins can pause. Only the owner can resume. To stop one kind of message, use Pause beside it below.
+              </p>
+              <PauseAllForm />
+            </div>
+          )}
+        </Card>
+        )}
+
+        {tab === "assistant" && (
         <Card title="Agent actions and autonomy">
+          <p className="mb-3 text-sm text-muted">
+            Each kind of action has its own level, and only the owner changes it. Auto-send (levels 3 and 4) is not switched on yet: every send still goes
+            through a person. The count is approvals in a row with no edits; the plan asks for {CLEAN_RUN_FOR_AUTO} before a kind can earn auto-send.
+          </p>
           <ul className="divide-y divide-line text-sm">
-            {earned.map((a) => (
-              <li key={a.key} className="flex items-center justify-between gap-3 py-2">
-                <span>{a.description}</span>
-                <Pill tone={a.autonomy_level >= 3 ? "accent" : "muted"}>{a.kind === "read" ? "Always allowed" : `Level ${a.autonomy_level} of 4`}</Pill>
-              </li>
-            ))}
+            {earned.map((a) => {
+              const paused = isPaused(pauses, a.key);
+              const ownPause = pauses.byKey.has(a.key);
+              return (
+                <li key={a.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                  <span className="min-w-0 flex-1 basis-56">
+                    {a.description}
+                    {a.kind !== "read" && a.clean_streak > 0 && <span className="text-muted"> · {a.clean_streak} clean in a row</span>}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-3">
+                    {paused && <Pill tone="risk">Paused</Pill>}
+                    {a.kind === "read" ? (
+                      <Pill>Always allowed</Pill>
+                    ) : isOwner ? (
+                      <LevelSelect actionKey={a.key} level={a.autonomy_level} name={a.description} />
+                    ) : (
+                      <Pill tone={a.autonomy_level >= 3 ? "accent" : "muted"}>{a.autonomy_level} {levelName(a.autonomy_level)}</Pill>
+                    )}
+                    {a.kind !== "read" && (ownPause ? (isOwner ? <ResumeButton actionKey={a.key} /> : null) : !pauses.all ? <PauseOneButton actionKey={a.key} /> : null)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </Card>
         )}
