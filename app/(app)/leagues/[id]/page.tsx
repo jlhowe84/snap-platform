@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireStaff, hasAnyRole, OFFICE_ROLES } from "@/lib/auth";
 import { MoneyTermsForm } from "./terms-form";
+import { CallForm } from "./call-form";
 import { MoneyTermsList } from "@/components/money-terms";
 import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill, StatusDot } from "@/components/ui";
@@ -41,7 +42,7 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
       .limit(6),
     supabase
       .from("touchpoints")
-      .select("id, channel, direction, summary, actor_kind, occurred_at, profiles(full_name), contacts(full_name)")
+      .select("id, channel, direction, summary, outcome, actor_kind, occurred_at, profiles(full_name), contacts(full_name)")
       .eq("org_id", id)
       .order("occurred_at", { ascending: false })
       .limit(25),
@@ -84,6 +85,9 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
           )}
         </Card>
         <Card title="Timeline">
+          <div className="mb-4">
+            <CallForm orgId={id} people={(people ?? []).map((p) => (p.contacts as { full_name: string } | null)?.full_name).filter((n): n is string => !!n)} />
+          </div>
           {timeline?.length ? (
             <ol className="space-y-3 text-sm">
               {timeline.map((t) => {
@@ -101,6 +105,7 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
                     <span>
                       {t.summary}
                       <span className="text-xs text-muted"> · {who}, {CHANNEL_LABEL[t.channel] ?? t.channel}</span>
+                      {t.outcome && <span className="block text-xs text-muted">Outcome: {t.outcome}</span>}
                     </span>
                   </li>
                 );

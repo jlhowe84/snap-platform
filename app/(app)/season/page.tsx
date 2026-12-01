@@ -7,6 +7,9 @@ import { equivalentDate, isSeasonLabel, outreachSeason, seasonRange, shiftSeason
 import { extendHold, setOfferStage } from "./actions";
 import { BuildBoardButton, DraftOffersButton, HoldForm, ReleaseForm } from "./forms";
 import { SubmitButton } from "@/components/submit-button";
+import { LEAD_SOURCE_LABEL, LEAD_STATUS_LABEL, isOpenLead, leadGaps } from "@/lib/leads/shape";
+import { setLeadStatus } from "./lead-actions";
+import { LeadForm } from "./lead-form";
 
 type Basis = { subjects?: number | null; teams?: number | null; last_date?: string | null; from_season?: string };
 
@@ -28,7 +31,7 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
   const range = seasonRange(season);
   const supabase = await createClient();
 
-  const [{ data: offers }, { data: holds }, { data: capacity }, { data: setting }, { data: minSetting }] = await Promise.all([
+  const [{ data: offers }, { data: holds }, { data: capacity }, { data: setting }, { data: minSetting }, { data: leadRows }] = await Promise.all([
     supabase
       .from("season_offers")
       .select("id, org_id, stage, tier, priority_rank, priority_basis, offered_at, responded_at, organizations(name)")
@@ -46,7 +49,15 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
       .order("date"),
     supabase.from("settings").select("value").eq("key", "capacity.stations_per_date").maybeSingle(),
     supabase.from("settings").select("value").eq("key", "photo_day.min_players").maybeSingle(),
+    // New leagues are not tied to a season until they are offered a date.
+    supabase
+      .from("leads")
+      .select("id, org_id, org_name, contact_name, contact_email, contact_phone, teams, participants, sports, preferred_dates, heard_from, source, status, notes, created_at")
+      .in("status", ["new", "qualified", "offered"])
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
+  const leads = (leadRows ?? []).filter((l) => isOpenLead(l.status));
   const minPlayers = typeof minSetting?.value === "number" ? minSetting.value : 50;
 
   const perDate = typeof setting?.value === "number" ? setting.value : 10;
@@ -104,6 +115,80 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
         ) : (
           <Empty>No dates taken in {season} yet.</Empty>
         )}
+      </Card>
+
+      <Card title={`New leagues (${leads.length})`} className="mb-6">
+        <p className="mb-3 text-xs text-muted">
+          Inquiries from leagues we have not photographed before. Each one is asked the same questions: teams, players,
+          sport, preferred dates and how they heard of us.
+        </p>
+        {leads.length ? (
+          <ul className="mb-4 divide-y divide-line">
+            {leads.map((l) => {
+              const gaps = leadGaps(l);
+              return (
+                <li key={l.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      {l.org_id ? (
+                        <Link href={`/leagues/${l.org_id}`} className="hover:text-accent">
+                          {l.org_name}
+                        </Link>
+                      ) : (
+                        l.org_name
+                      )}
+                      <Pill tone={l.status === "new" ? "warn" : undefined}>{LEAD_STATUS_LABEL[l.status as keyof typeof LEAD_STATUS_LABEL]}</Pill>
+                      <Pill>{LEAD_SOURCE_LABEL[l.source as keyof typeof LEAD_SOURCE_LABEL] ?? l.source}</Pill>
+                    </p>
+                    <p className="text-muted">
+                      {[l.contact_name, l.contact_email, l.contact_phone].filter(Boolean).join(" · ") || "No contact details yet"}
+                    </p>
+                    <p className="text-muted">
+                      {[
+                        l.teams != null ? `${l.teams} teams` : null,
+                        l.participants != null ? `${l.participants} players` : null,
+                        l.sports.join(", ") || null,
+                        l.preferred_dates ? `wants ${l.preferred_dates}` : null,
+                        l.heard_from ? `heard from ${l.heard_from}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {l.participants != null && l.participants < minPlayers && (
+                      <p className="mt-1"><Pill tone="warn">Under {minPlayers} players</Pill></p>
+                    )}
+                    {gaps.length > 0 && <p className="mt-1 text-xs text-warn">Still to ask: {gaps.join(", ")}</p>}
+                    {l.notes && <p className="mt-1 text-xs text-muted">{l.notes}</p>}
+                    <p className="mt-1 text-xs text-muted">Came in {formatDate(l.created_at.slice(0, 10))}</p>
+                  </div>
+                  {office && (
+                    <div className="flex flex-wrap gap-3 text-xs text-muted">
+                      {l.status === "new" && (
+                        <form action={setLeadStatus.bind(null, l.id, "qualified")}>
+                          <SubmitButton className="hover:text-text">Qualified</SubmitButton>
+                        </form>
+                      )}
+                      {l.status !== "offered" && (
+                        <form action={setLeadStatus.bind(null, l.id, "offered")}>
+                          <SubmitButton className="hover:text-text">Offered a date</SubmitButton>
+                        </form>
+                      )}
+                      <form action={setLeadStatus.bind(null, l.id, "won")}>
+                        <SubmitButton className="hover:text-text">Won</SubmitButton>
+                      </form>
+                      <form action={setLeadStatus.bind(null, l.id, "lost")}>
+                        <SubmitButton className="hover:text-text">Lost</SubmitButton>
+                      </form>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="mb-4 text-sm text-muted">No open leads.</p>
+        )}
+        <LeadForm />
       </Card>
 
       {list.length === 0 ? (
