@@ -384,6 +384,7 @@ select t.count_is($$with d as (delete from public.organizations where name = 'Ne
 select t.count_is($$with u as (update public.settings set value = '5' where key = 'capacity.stations_per_date' returning 1) select count(*) from u$$, 0, 'office cannot change settings');
 select t.fails($$insert into public.staff_invites (company_id, email, roles) values ('a0000000-0000-0000-0000-00000000000a', 'x@test.invalid', '{office}')$$, 'office cannot invite');
 select t.count_is($$with u as (update public.action_types set autonomy_level = 3 where key = 'messages.send' returning 1) select count(*) from u$$, 0, 'office cannot change autonomy');
+select t.fails($$insert into public.agent_pauses (company_id, reason) values ('a0000000-0000-0000-0000-00000000000a', 'office pause')$$, 'office cannot pause the agent');
 
 select t.login('support');
 select t.fails($$insert into public.organizations (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', 'Support league')$$, 'support cannot add a league');
@@ -404,10 +405,16 @@ select t.fails($$insert into public.profile_roles (profile_id, company_id, role)
 select t.fails($$insert into public.staff_invites (company_id, email, roles) values ('a0000000-0000-0000-0000-00000000000a', 'y@test.invalid', '{admin}')$$, 'admin cannot invite an admin');
 select t.works($$insert into public.profile_roles (profile_id, company_id, role) values ('10000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-00000000000a', 'support')$$, 'admin grants support');
 select t.count_is($$with u as (update public.action_types set autonomy_level = 2 where key = 'messages.send' returning 1) select count(*) from u$$, 0, 'admin cannot change autonomy');
+select t.works($$insert into public.agent_pauses (company_id, action_type_key, reason) values ('a0000000-0000-0000-0000-00000000000a', 'messages.send', 'admin pause')$$, 'admin pauses one action type');
+select t.count_is($$select public.agent_is_paused('a0000000-0000-0000-0000-00000000000a', 'messages.send')::int$$, 1, 'the pause covers that action type');
+select t.count_is($$select public.agent_is_paused('a0000000-0000-0000-0000-00000000000a', 'chase.request')::int$$, 0, 'and no other type');
+select t.count_is($$with u as (update public.agent_pauses set lifted_at = now() where reason = 'admin pause' returning 1) select count(*) from u$$, 0, 'admin cannot lift a pause');
 
 select t.login('owner');
 select t.works($$insert into public.profile_roles (profile_id, company_id, role) values ('10000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000a', 'office')$$, 'owner grants a role');
 select t.works($$update public.action_types set autonomy_level = 2 where key = 'messages.send'$$, 'owner changes autonomy');
+select t.count_is($$with u as (update public.agent_pauses set lifted_at = now() where reason = 'admin pause' returning 1) select count(*) from u$$, 1, 'owner lifts a pause');
+select t.count_is($$select public.agent_is_paused('a0000000-0000-0000-0000-00000000000a', 'messages.send')::int$$, 0, 'a lifted pause no longer applies');
 select t.fails($$update public.profiles set company_id = 'b0000000-0000-0000-0000-00000000000b' where id = '10000000-0000-0000-0000-000000000001'$$, 'nobody moves themselves to another company');
 select t.fails($$insert into public.activity_log (company_id, actor_kind, action, table_name) values ('a0000000-0000-0000-0000-00000000000a', 'person', 'x', 'x')$$, 'the activity log cannot be written directly');
 select t.fails($$update public.activity_log set action = 'x'$$, 'the activity log cannot be edited');

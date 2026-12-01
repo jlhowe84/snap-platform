@@ -28,7 +28,7 @@ const Item = z.object({
   missing: z.array(z.string()).optional(),
 });
 
-export type ClockResult = { company: string; today: string; due: number; queued: number; errors: string[] };
+export type ClockResult = { company: string; today: string; due: number; queued: number; paused: number; errors: string[] };
 
 /**
  * The scheduled run only touches companies whose clock.enabled setting is
@@ -53,7 +53,7 @@ export async function runClock(onlyCompanyId?: string): Promise<ClockResult[]> {
   for (const company of companies ?? []) {
     if (!onlyCompanyId && !enabled.has(company.id)) continue;
     const today = todayIn(company.time_zone);
-    const result: ClockResult = { company: company.id, today, due: 0, queued: 0, errors: [] };
+    const result: ClockResult = { company: company.id, today, due: 0, queued: 0, paused: 0, errors: [] };
     results.push(result);
 
     const { data: due, error: dueError } = await admin.rpc("clock_due", { p_company: company.id, p_today: today });
@@ -69,9 +69,24 @@ export async function runClock(onlyCompanyId?: string): Promise<ClockResult[]> {
     result.due = items.data.length;
     const saved = items.data.length ? await savedMessages(admin, company.id) : null;
 
+    // The pause switch stops new drafts as well as sends. A paused step is
+    // not logged, so it is drafted on the first run after the pause lifts,
+    // for as long as the database still lists it as due.
+    const { data: openPauses } = await admin.from("agent_pauses").select("action_type_key").eq("company_id", company.id).is("lifted_at", null);
+    const pausedAll = (openPauses ?? []).some((p) => p.action_type_key === null);
+    const pausedKeys = new Set((openPauses ?? []).map((p) => p.action_type_key));
+    if (pausedAll) {
+      result.paused = items.data.length;
+      continue;
+    }
+
     for (const item of items.data) {
       if (!isDraftKind(item.kind)) {
         result.errors.push(`unknown kind ${item.kind}`);
+        continue;
+      }
+      if (pausedKeys.has(item.kind)) {
+        result.paused++;
         continue;
       }
       const [{ data: job }, { data: people }, { data: days }] = await Promise.all([
@@ -135,7 +150,7 @@ export async function runClock(onlyCompanyId?: string): Promise<ClockResult[]> {
       result.queued++;
     }
 
-    await runCloseouts(admin, company, today, result);
+    if (!pausedKeys.has("delivery.closeout")) await runCloseouts(admin, company, today, result);
   }
   return results;
 }
