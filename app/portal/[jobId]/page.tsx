@@ -9,6 +9,7 @@ import { MessageThread } from "@/components/message-thread";
 import { MessageForm } from "@/components/message-form";
 import { shapeThread } from "@/lib/portal/messages";
 import { postPortalMessage } from "./message-actions";
+import { logoSettledFor } from "@/lib/logos/types";
 
 /** `due` is the date shown beside a step that is still open. */
 type Step = { title: string; detail: string; state: "done" | "todo" | "later"; due?: string | null; href?: string; cta?: string };
@@ -19,7 +20,7 @@ export default async function PortalJob({ params }: PageProps<"/portal/[jobId]">
   const { jobId } = await params;
   const supabase = await createClient();
 
-  const { data: job } = await supabase.from("jobs").select("id, name, status").eq("id", jobId).maybeSingle();
+  const { data: job } = await supabase.from("jobs").select("id, name, status, org_id, created_at").eq("id", jobId).maybeSingle();
   if (!job) notFound();
 
   const [{ data: days }, { data: holds }, { data: signatures }, { data: readiness }, { data: due }, { data: messages }] = await Promise.all([
@@ -37,6 +38,11 @@ export default async function PortalJob({ params }: PageProps<"/portal/[jobId]">
       .order("created_at", { ascending: false })
       .limit(200),
   ]);
+  // One logo per league, kept between seasons. Each job asks once whether it is still right.
+  const { data: logo } = job.org_id
+    ? await supabase.from("organization_logos").select("confirmed_at").eq("org_id", job.org_id).maybeSingle()
+    : { data: null };
+  const logoDone = logoSettledFor(job.created_at, logo);
   const thread = shapeThread(messages ?? [], { id: viewer.id, staff: viewer.staff, companyName: viewer.companyName });
 
   const signature = signatures?.[0];
@@ -90,6 +96,21 @@ export default async function PortalJob({ params }: PageProps<"/portal/[jobId]">
       href: signature ? `/portal/${jobId}/schedule` : undefined,
       cta: scheduleDone ? "View or change" : "Build",
     },
+    ...(job.org_id
+      ? [
+          {
+            title: "League logo",
+            detail: logoDone
+              ? "On file. Thank you."
+              : logo
+                ? "We have a logo on file from before. Tell us if it is still the one to use."
+                : "Send us your league logo. We keep it for future seasons.",
+            state: logoDone ? ("done" as const) : signature ? ("todo" as const) : ("later" as const),
+            href: signature ? `/portal/${jobId}/logo` : undefined,
+            cta: logoDone ? "View or change" : logo ? "Check it" : "Upload",
+          },
+        ]
+      : []),
   ];
 
   return (

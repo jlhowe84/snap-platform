@@ -12,6 +12,9 @@ export const PlanningAnswers = z.object({
   setup: z.preprocess(blank, z.enum(["indoors", "outdoors"]).optional()),
   venue: text(300),
   arrival_notes: text(2000),
+  // Who the crew asks for, and calls, on photo day itself.
+  day_of_contact_name: text(200),
+  day_of_contact_phone: z.preprocess(blank, z.string().trim().max(40).regex(/^[0-9+()\-. x]{7,40}$/i).optional()),
   team_count: count,
   athlete_count: count,
   sponsors: text(2000),
@@ -36,6 +39,7 @@ export function stillToCome(a: PlanningAnswers): string[] {
   if (!a.first_group_time) out.push("start time");
   if (!a.setup) out.push("indoors or outdoors");
   if (!a.venue) out.push("place");
+  if (!a.day_of_contact_name || !a.day_of_contact_phone) out.push("contact on the day");
   if (a.team_count === undefined || a.athlete_count === undefined) out.push("group counts");
   if (!a.delivery) out.push("delivery choice");
   if (a.delivery === "club" && !a.delivery_address) out.push("delivery address");
@@ -49,6 +53,7 @@ export function answerRows(a: PlanningAnswers): { label: string; value: string }
     ["Setup", a.setup && SETUP_LABEL[a.setup]],
     ["Place", a.venue],
     ["Finding us on the day", a.arrival_notes],
+    ["Contact on the day", [a.day_of_contact_name, a.day_of_contact_phone].filter(Boolean).join(", ") || undefined],
     ["Teams or groups", a.team_count],
     ["Athletes", a.athlete_count],
     ["Sponsors", a.sponsors],

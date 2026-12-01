@@ -71,6 +71,9 @@ export default async function FieldViewPage({ params }: PageProps<"/field/[dayId
         )}
         {v.day.location_details && <p className="mt-2 whitespace-pre-line text-sm">{v.day.location_details}</p>}
         {v.day.alt_indoor_location && <p className="mt-2 text-sm"><span className="text-muted">Rain plan:</span> {v.day.alt_indoor_location}</p>}
+        {v.planning?.arrival_notes && (
+          <p className="mt-2 whitespace-pre-line text-sm"><span className="text-muted">Finding them, from the league:</span> {v.planning.arrival_notes}</p>
+        )}
       </Section>
 
       {(v.day.notes || v.job.notes) && (
@@ -81,6 +84,15 @@ export default async function FieldViewPage({ params }: PageProps<"/field/[dayId
       )}
 
       <Section title="League contact">
+        {(v.planning?.contact_name || v.planning?.contact_phone) && (
+          <p className="mb-2 text-sm">
+            <span className="text-muted">On site today: </span>
+            <span className="font-medium">{v.planning.contact_name ?? "Contact"}</span>
+            {telHref(v.planning.contact_phone) && (
+              <> · <a href={telHref(v.planning.contact_phone)!} className="text-accent">{v.planning.contact_phone}</a></>
+            )}
+          </p>
+        )}
         {v.contacts.length ? (
           <ul className="space-y-1 text-sm">
             {v.contacts.map((c, i) => {

@@ -19,10 +19,21 @@ describe("planning form", () => {
 
   it("says what is still to come", () => {
     expect(stillToCome({})).toContain("place");
-    const full = { first_group_time: "09:00", setup: "outdoors", venue: "Field 1", team_count: 8, athlete_count: 90, delivery: "home" } as const;
+    const full = { first_group_time: "09:00", setup: "outdoors", venue: "Field 1", team_count: 8, athlete_count: 90, delivery: "home", day_of_contact_name: "Pat Coach", day_of_contact_phone: "215-555-0100" } as const;
     expect(stillToCome(full)).toEqual([]);
     expect(stillToCome({ ...full, delivery: "club" })).toEqual(["delivery address"]);
     expect(answerRows(full).map((r) => r.label)).toContain("Delivery");
+  });
+
+  it("asks for a contact on the day and reads the phone number", () => {
+    const full = { first_group_time: "09:00", setup: "outdoors", venue: "Field 1", team_count: 8, athlete_count: 90, delivery: "home" } as const;
+    expect(stillToCome(full)).toEqual(["contact on the day"]);
+    expect(stillToCome({ ...full, day_of_contact_name: "Pat Coach" })).toEqual(["contact on the day"]);
+    const a = PlanningAnswers.parse({ day_of_contact_name: " Pat Coach ", day_of_contact_phone: "(215) 555-0100 x2" });
+    expect(a).toEqual({ day_of_contact_name: "Pat Coach", day_of_contact_phone: "(215) 555-0100 x2" });
+    expect(answerRows(a)).toEqual([{ label: "Contact on the day", value: "Pat Coach, (215) 555-0100 x2" }]);
+    expect(PlanningAnswers.safeParse({ day_of_contact_phone: "call me" }).success).toBe(false);
+    expect(PlanningAnswers.parse({ day_of_contact_phone: " " })).toEqual({});
   });
 });
 

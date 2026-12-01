@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { requireStaff, hasAnyRole, OFFICE_ROLES } from "@/lib/auth";
 import { MoneyTermsForm } from "./terms-form";
 import { CallForm } from "./call-form";
+import { logoUrl } from "@/lib/logos/files";
+import { OfficeLogoUpload } from "../logo-upload";
+import { LOGO_TYPES, logoShowsInline } from "@/lib/logos/types";
 import { MoneyTermsList } from "@/components/money-terms";
 import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill, StatusDot } from "@/components/ui";
@@ -52,6 +55,12 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
       .eq("org_id", id)
       .maybeSingle(),
   ]);
+  const { data: logo } = await supabase
+    .from("organization_logos")
+    .select("storage_path, file_name, mime_type, uploaded_at, confirmed_at")
+    .eq("org_id", id)
+    .maybeSingle();
+  const logoLink = logo ? await logoUrl(logo.storage_path, logo.file_name) : null;
   const money = terms ?? { sponsorship: null, rebate: null, parent_discount: null, other_terms: null };
 
   return (
@@ -140,6 +149,37 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
                 </>
               )}
             </dl>
+          </Card>
+          <Card title="Logo">
+            {logo ? (
+              <>
+                {logoLink && logoShowsInline(logo.mime_type) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={logoLink} alt={`${org.name} logo`} className="max-h-40 max-w-full rounded-lg border border-line bg-white object-contain p-3" />
+                )}
+                <p className="mt-2 text-sm">
+                  {logoLink ? (
+                    <a href={logoLink} className="text-accent hover:underline">
+                      {logo.file_name}
+                    </a>
+                  ) : (
+                    logo.file_name
+                  )}{" "}
+                  <span className="text-muted">({LOGO_TYPES[logo.mime_type] ?? "file"})</span>
+                </p>
+                <p className="text-xs text-muted">
+                  Uploaded {formatDate(logo.uploaded_at.slice(0, 10))} ·{" "}
+                  {logo.confirmed_at ? `last confirmed by the league ${formatDate(logo.confirmed_at.slice(0, 10))}` : "not yet confirmed by the league"}
+                </p>
+              </>
+            ) : (
+              <Empty>No logo on file. The league is asked for it in the portal.</Empty>
+            )}
+            {office && (
+              <div className="mt-3">
+                <OfficeLogoUpload orgId={id} label={logo ? "Upload a new logo" : "Upload a logo"} hint />
+              </div>
+            )}
           </Card>
           <Card title="Money terms">
             <p className="mb-3 text-xs text-muted">

@@ -3362,6 +3362,53 @@ export type Database = {
           },
         ]
       }
+      organization_logos: {
+        Row: {
+          company_id: string
+          confirmed_at: string | null
+          confirmed_by: string | null
+          file_name: string
+          mime_type: string
+          org_id: string
+          size_bytes: number
+          storage_path: string
+          uploaded_at: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          company_id: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          file_name: string
+          mime_type: string
+          org_id: string
+          size_bytes: number
+          storage_path: string
+          uploaded_at?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          company_id?: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          file_name?: string
+          mime_type?: string
+          org_id?: string
+          size_bytes?: number
+          storage_path?: string
+          uploaded_at?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_logos_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_terms: {
         Row: {
           company_id: string
@@ -5963,6 +6010,27 @@ export type Database = {
         Returns: undefined
       }
       text_policy_links: { Args: never; Returns: Json }
+      set_league_logo: {
+        Args: {
+          p_file_name: string
+          p_job_id: string
+          p_mime: string
+          p_path: string
+          p_size: number
+        }
+        Returns: string
+      }
+      set_league_logo_office: {
+        Args: {
+          p_file_name: string
+          p_mime: string
+          p_org_id: string
+          p_path: string
+          p_size: number
+        }
+        Returns: string
+      }
+      confirm_league_logo: { Args: { p_job_id: string }; Returns: undefined }
       set_schedule_status: {
         Args: { p_schedule_id: string; p_status: string }
         Returns: string

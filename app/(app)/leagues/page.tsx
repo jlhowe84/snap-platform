@@ -3,6 +3,9 @@ import Link from "next/link";
 import { hasAnyRole, requireStaff, OFFICE_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill } from "@/components/ui";
+import { logoThumbUrls } from "@/lib/logos/files";
+import { logoShowsInline } from "@/lib/logos/types";
+import { OfficeLogoUpload } from "./logo-upload";
 
 export const metadata: Metadata = { title: "Leagues" };
 
@@ -23,6 +26,11 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
   if (season) query = query.contains("seasons", [season]);
   if (!showAll) query = query.eq("active", true);
   const { data: orgs, error } = await query;
+
+  // Logos on file, with a short-lived picture link for each one that can be shown.
+  const { data: logos } = await supabase.from("organization_logos").select("org_id, storage_path, file_name, mime_type");
+  const logoOf = new Map((logos ?? []).map((l) => [l.org_id, l]));
+  const thumbs = await logoThumbUrls((logos ?? []).filter((l) => logoShowsInline(l.mime_type)).map((l) => l.storage_path));
 
   const qs = (next: Record<string, string | null>) => {
     const p = new URLSearchParams();
@@ -53,12 +61,13 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
         ) : (
           <ul className="divide-y divide-line">
             {orgs.map((o) => {
+              const logo = logoOf.get(o.id);
               const jobCount = (o.jobs as unknown as { count: number }[] | null)?.[0]?.count ?? 0;
               return (
-                <li key={o.id}>
+                <li key={o.id} className="flex items-center gap-3 hover:bg-surface-2">
                   <Link
                     href={`/leagues/${o.id}`}
-                    className="grid gap-1 px-2 py-3 hover:bg-surface-2 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-center"
+                    className="grid min-w-0 flex-1 gap-1 px-2 py-3 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-center"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium">{o.name}</p>
@@ -77,6 +86,22 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
                       {!o.active && " · inactive"}
                     </p>
                   </Link>
+                  <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-2">
+                    {logo &&
+                      (thumbs.get(logo.storage_path) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={thumbs.get(logo.storage_path)} alt={`${o.name} logo`} className="h-9 w-9 rounded border border-line bg-white object-contain p-0.5" />
+                      ) : (
+                        <span className="text-xs text-muted" title={logo.file_name}>
+                          On file
+                        </span>
+                      ))}
+                    {office ? (
+                      <OfficeLogoUpload orgId={o.id} label={logo ? "Replace" : "Add logo"} compact />
+                    ) : (
+                      !logo && <span className="text-xs text-muted">No logo</span>
+                    )}
+                  </div>
                 </li>
               );
             })}
