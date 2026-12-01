@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff, OFFICE_ROLES } from "@/lib/auth";
+import { CallInput, callSummary } from "@/lib/leads/shape";
 import { createClient } from "@/lib/supabase/server";
 
 export type TermsState = { ok: boolean; message: string } | null;
@@ -43,4 +44,36 @@ export async function saveMoneyTerms(orgId: string, _prev: TermsState, form: For
   if (error) return { ok: false, message: error.message };
   revalidatePath(`/leagues/${id}`);
   return { ok: true, message: "Saved. These show on this league's job pages." };
+}
+
+export type CallState = { ok: boolean; message: string } | null;
+
+// Log a call: who called, about what and the outcome, on the league's
+// timeline. A record only; nothing is sent and the phone line is not connected.
+export async function logCall(orgId: string, _prev: CallState, form: FormData): Promise<CallState> {
+  const viewer = await requireStaff([...OFFICE_ROLES, "support"]);
+  const id = z.uuid().safeParse(orgId);
+  const parsed = CallInput.safeParse({
+    direction: form.get("direction") ?? "in",
+    who: form.get("who") ?? "",
+    about: form.get("about") ?? "",
+    outcome: form.get("outcome") ?? "",
+  });
+  if (!id.success || !viewer.companyId) return { ok: false, message: "This page is out of date. Reload it and try again." };
+  if (!parsed.success) return { ok: false, message: "Say what the call was about." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("touchpoints").insert({
+    company_id: viewer.companyId,
+    org_id: id.data,
+    channel: "call",
+    direction: parsed.data.direction,
+    summary: callSummary(parsed.data),
+    outcome: parsed.data.outcome,
+    actor_id: viewer.id,
+    actor_kind: "person",
+  });
+  if (error) return { ok: false, message: "The call could not be saved. Try again." };
+  revalidatePath(`/leagues/${id.data}`);
+  return { ok: true, message: "Call logged." };
 }
