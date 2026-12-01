@@ -202,6 +202,22 @@ export const MESSAGES: MessageDef[] = [
     ),
   },
   {
+    key: "agreement.signed_copy",
+    group: "coordinators",
+    label: "Signed agreement copy",
+    when: "Right after a coordinator signs the photo day agreement. The signed PDF is attached.",
+    sends: "auto",
+    fields: [f.contact, f.league, f.photo_day, { name: "signed_on", what: "The day it was signed", sample: "Thu, Nov 19, 2026" }, f.portal_link, f.company],
+    subject: "Your signed photo day agreement: {league}",
+    body: para(
+      "Hi {contact},",
+      "Thank you for signing the photo day agreement for {league} on {signed_on}. Your date is confirmed: {photo_day}.",
+      "A copy of what you signed is attached for your records.",
+      "Your next steps (planning form, rosters and schedule) are in your photo day portal: {portal_link}",
+      "Thank you,\n{company}",
+    ),
+  },
+  {
     key: "chase.request",
     group: "coordinators",
     label: "Planning request",

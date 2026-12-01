@@ -7,13 +7,17 @@ import { formatDate } from "@/lib/dates";
 import { asSections } from "@/lib/agreement/sections";
 import { SignForm } from "./sign-form";
 
-export default async function AgreementPage({ params }: PageProps<"/portal/[jobId]/agreement">) {
+export default async function AgreementPage({ params, searchParams }: PageProps<"/portal/[jobId]/agreement">) {
   const viewer = await requirePortalViewer();
   const { jobId } = await params;
+  // Set by the signing action for the page shown right after signing.
+  const copy = (await searchParams).copy;
   const supabase = await createClient();
 
   const { data: job } = await supabase.from("jobs").select("id, name, status").eq("id", jobId).maybeSingle();
   if (!job) notFound();
+
+  const closed = job.status === "released" || job.status === "cancelled";
 
   const { data: signatures } = await supabase
     .from("agreement_signatures")
@@ -29,9 +33,17 @@ export default async function AgreementPage({ params }: PageProps<"/portal/[jobI
     ? await versionQuery.eq("id", signature.version_id).maybeSingle()
     : await versionQuery.eq("status", "active").maybeSingle();
 
+  // After signing, the next thing to do is the planning form, until it is in.
+  const { data: readiness } = signature
+    ? await supabase.from("photo_day_readiness").select("planning_form").eq("job_id", jobId).limit(1)
+    : { data: null };
+  const planningDone = readiness?.[0]?.planning_form === "submitted";
+  const next = closed || planningDone
+    ? { href: `/portal/${jobId}`, label: "Back to your photo day" }
+    : { href: `/portal/${jobId}/planning`, label: "Next step: planning form" };
+
   const sections = asSections(version?.sections);
   const initials = (signature?.initials ?? {}) as Record<string, string>;
-  const closed = job.status === "released" || job.status === "cancelled";
 
   return (
     <>
@@ -53,12 +65,24 @@ export default async function AgreementPage({ params }: PageProps<"/portal/[jobI
               Signed by <strong>{signature.signer_name}</strong> ({signature.signer_email}) on{" "}
               {formatDate(signature.signed_at.slice(0, 10))}.
             </p>
-            <a
-              href={`/portal/${jobId}/agreement/pdf`}
-              className="mt-3 inline-flex rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110"
-            >
-              Download the signed PDF
-            </a>
+            {copy === "sent" && <p className="mt-2 text-sm text-muted">We emailed a copy to {signature.signer_email}.</p>}
+            {copy === "none" && (
+              <p className="mt-2 text-sm text-muted">We could not email your copy just now. You can download it here at any time.</p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Link
+                href={next.href}
+                className="inline-flex rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110"
+              >
+                {next.label}
+              </Link>
+              <a
+                href={`/portal/${jobId}/agreement/pdf`}
+                className="inline-flex rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-2"
+              >
+                Download the signed PDF
+              </a>
+            </div>
           </Card>
           <div className="space-y-4">
             {sections.map((s) => (

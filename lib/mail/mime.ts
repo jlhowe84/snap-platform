@@ -10,7 +10,23 @@ export type PlainMail = {
   fromName?: string | null;
   /** The Message-ID this answers, so the reply joins the other person's thread. */
   inReplyTo?: string | null;
+  /** Files the platform made itself, such as a signed agreement. */
+  attachments?: MailAttachment[];
 };
+
+export type MailAttachment = { filename: string; contentType: string; content: Uint8Array };
+
+/** Attachments are kept small: this is for a document, not for photos. */
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const CONTENT_TYPE = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
+
+/** A file name that can sit in a header: plain characters only, never a path or a line break. */
+export function safeFilename(name: string) {
+  const clean = name.replace(/[^A-Za-z0-9 ._-]/g, "").replace(/\s+/g, " ").replace(/^[ .]+/, "").trim().slice(0, 100);
+  return clean || "attachment";
+}
+
+const wrap76 = (b64: string) => b64.replace(/(.{76})/g, "$1\r\n").replace(/\r\n$/, "");
 
 const MESSAGE_ID = /^<[^<>\s]{3,240}>$/;
 
@@ -60,17 +76,35 @@ export function buildMime(mail: PlainMail) {
   // it can never carry a second address or a header.
   const name = (mail.fromName ?? "").replace(/[^\p{L}\p{N} .'&!-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 80);
   const from = name ? `${/^[\x20-\x7e]*$/.test(name) ? `"${name}"` : encodeHeader(name)} <${mail.from}>` : mail.from;
-  return [
+  const head = [
     `From: ${from}`,
     `To: ${mail.to.join(", ")}`,
     `Subject: ${encodeHeader(mail.subject)}`,
     ...(answers ? [`In-Reply-To: ${answers}`, `References: ${answers}`] : []),
     "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    body,
-  ].join("\r\n");
+  ];
+  const text = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", body];
+  const files = mail.attachments ?? [];
+  if (!files.length) return [...head, ...text].join("\r\n");
+
+  const total = files.reduce((n, a) => n + a.content.byteLength, 0);
+  if (total > ATTACHMENT_MAX_BYTES) throw new Error("The attachments are too large to send.");
+  const badType = files.find((a) => !CONTENT_TYPE.test(a.contentType));
+  if (badType) throw new Error("An attachment has a content type that cannot be sent.");
+  // The boundary cannot appear in the parts: every part is base64.
+  const boundary = `=_part_${Buffer.from(`${mail.subject}:${total}:${files.length}`, "utf8").toString("hex").slice(0, 24)}_=`;
+  const parts = files.flatMap((a) => {
+    const name = safeFilename(a.filename);
+    return [
+      `--${boundary}`,
+      `Content-Type: ${a.contentType}; name="${name}"`,
+      `Content-Disposition: attachment; filename="${name}"`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrap76(Buffer.from(a.content).toString("base64")),
+    ];
+  });
+  return [...head, `Content-Type: multipart/mixed; boundary="${boundary}"`, "", `--${boundary}`, ...text, ...parts, `--${boundary}--`, ""].join("\r\n");
 }
 
 export function toRaw(mime: string) {

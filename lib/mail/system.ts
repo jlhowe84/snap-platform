@@ -3,7 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { guardMail, mailSettingsFrom } from "./guard";
-import { buildMime, isPlainAddress, toRaw } from "./mime";
+import { buildMime, isPlainAddress, toRaw, type MailAttachment } from "./mime";
 import { senderMailbox } from "./send";
 
 // Mail the platform sends on its own because a person asked for it by doing
@@ -14,7 +14,7 @@ import { senderMailbox } from "./send";
 //
 // It never throws. A message that cannot go out must not undo the booking
 // that caused it, so the caller gets true or false and carries on.
-export async function sendSystemMail(companyId: string, mail: { to: string[]; subject: string; body: string }): Promise<boolean> {
+export async function sendSystemMail(companyId: string, mail: { to: string[]; subject: string; body: string; attachments?: MailAttachment[] }): Promise<boolean> {
   try {
     const to = [...new Set(mail.to.map((a) => a.trim().toLowerCase()).filter(isPlainAddress))].slice(0, 30);
     if (!to.length) return false;
@@ -32,7 +32,7 @@ export async function sendSystemMail(companyId: string, mail: { to: string[]; su
     if (!sa) return false;
     const guarded = guardMail({ to, subject: mail.subject.replace(/[\r\n]+/g, " ").slice(0, 300) }, settings);
     const gmail = createGmailClient(sa, from, allowedMailboxes(rows ?? []));
-    await gmail.sendRaw(toRaw(buildMime({ from, to: guarded.to, subject: guarded.subject, body: mail.body })));
+    await gmail.sendRaw(toRaw(buildMime({ from, to: guarded.to, subject: guarded.subject, body: mail.body, attachments: mail.attachments })));
     return true;
   } catch {
     return false;

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePortalViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { liveSiteUrl } from "@/lib/site-url";
 
 export type SignState = { ok: boolean; message: string } | null;
 
@@ -13,7 +14,7 @@ const Ids = z.object({ jobId: z.uuid(), versionId: z.uuid() });
 
 // The database does every check (coordinator of this job, active version,
 // every initial present, not signed before) and confirms the hold. The PDF is
-// filed right after; if that fails, the download link files it on first use.
+// filed right after and a copy is emailed to the signer.
 export async function signAgreement(jobId: string, versionId: string, _prev: SignState, form: FormData): Promise<SignState> {
   await requirePortalViewer();
   const ids = Ids.safeParse({ jobId, versionId });
@@ -43,13 +44,17 @@ export async function signAgreement(jobId: string, versionId: string, _prev: Sig
   });
   if (error || !signatureId) return { ok: false, message: error?.message ?? "Signing failed. Try again." };
 
+  // Files the PDF and emails the signer a copy. Neither can undo the
+  // signature: a PDF that could not be filed is filed by the download link on
+  // first use, and the page says whether the copy was emailed.
+  let emailed = false;
   try {
-    const { fileAgreementPdf } = await import("@/lib/agreement/file");
-    await fileAgreementPdf(signatureId);
+    const { emailAgreementCopy } = await import("@/lib/agreement/file");
+    emailed = await emailAgreementCopy(signatureId, liveSiteUrl(h));
   } catch {
-    // Filed lazily by the download route instead.
+    emailed = false;
   }
 
   revalidatePath(`/portal/${ids.data.jobId}`);
-  redirect(`/portal/${ids.data.jobId}/agreement`);
+  redirect(`/portal/${ids.data.jobId}/agreement?copy=${emailed ? "sent" : "none"}`);
 }
