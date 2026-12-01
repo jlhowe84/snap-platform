@@ -10,6 +10,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { LEAD_SOURCE_LABEL, LEAD_STATUS_LABEL, isOpenLead, leadGaps } from "@/lib/leads/shape";
 import { setLeadStatus } from "./lead-actions";
 import { LeadForm } from "./lead-form";
+import { nextInLine } from "@/lib/season-next";
 
 type Basis = { subjects?: number | null; teams?: number | null; last_date?: string | null; from_season?: string };
 
@@ -31,7 +32,7 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
   const range = seasonRange(season);
   const supabase = await createClient();
 
-  const [{ data: offers }, { data: holds }, { data: capacity }, { data: setting }, { data: minSetting }, { data: leadRows }] = await Promise.all([
+  const [{ data: offers }, { data: holds }, { data: capacity }, { data: setting }, { data: minSetting }, { data: leadRows }, { data: releasedRows }] = await Promise.all([
     supabase
       .from("season_offers")
       .select("id, org_id, stage, tier, priority_rank, priority_basis, offered_at, responded_at, organizations(name)")
@@ -56,6 +57,13 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
       .in("status", ["new", "qualified", "offered"])
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("date_holds")
+      .select("released_at, photo_days!inner(date, stations), jobs(org_id)")
+      .eq("status", "released")
+      .gte("photo_days.date", range.start)
+      .lte("photo_days.date", range.end)
+      .limit(200),
   ]);
   const leads = (leadRows ?? []).filter((l) => isOpenLead(l.status));
   const minPlayers = typeof minSetting?.value === "number" ? minSetting.value : 50;
@@ -64,6 +72,29 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
   const holdByOffer = new Map((holds ?? []).filter((h) => h.offer_id).map((h) => [h.offer_id!, h]));
   const column = (stage: string) => (stage === "declined" || stage === "no_reply" ? "closed" : stage);
   const list = offers ?? [];
+
+  // Dates that came free when a hold was released, and who is next for each,
+  // worked out from the ranking: leagues on this board with no date yet.
+  const usedByDate = new Map((capacity ?? []).map((d) => [d.date, d.stations_used ?? 0]));
+  const openDates = nextInLine(
+    (releasedRows ?? []).map((h) => {
+      const day = h.photo_days as unknown as { date: string; stations: number };
+      return { date: day.date, stations: day.stations, releasedAt: h.released_at ?? "", orgId: (h.jobs as { org_id: string | null } | null)?.org_id ?? null };
+    }),
+    list
+      .filter((o) => o.stage === "not_offered" || o.stage === "offered")
+      .map((o) => {
+        const last = ((o.priority_basis ?? {}) as Basis).last_date;
+        return {
+          offerId: o.id,
+          orgId: o.org_id,
+          name: (o.organizations as { name: string } | null)?.name ?? "League",
+          rank: o.priority_rank,
+          wantedDate: last ? equivalentDate(last) : null,
+        };
+      }),
+    { today, hasRoom: (date) => (usedByDate.get(date) ?? 0) < perDate },
+  );
 
   return (
     <>
@@ -116,6 +147,43 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
           <Empty>No dates taken in {season} yet.</Empty>
         )}
       </Card>
+
+      {openDates.length > 0 && (
+        <Card title={`Dates that opened up (${openDates.length})`} className="mb-6">
+          <p className="mb-3 text-xs text-muted">
+            A hold on each of these dates was released. Next in line comes from the ranking: the leagues on this board
+            with no date yet, with a league whose own weekend it is first.
+          </p>
+          <ul className="divide-y divide-line">
+            {openDates.map((d) => (
+              <li key={d.date} className="flex flex-wrap items-baseline justify-between gap-3 py-3 text-sm">
+                <div>
+                  <p className="font-medium">{formatDate(d.date, { weekday: true })}</p>
+                  <p className="text-xs text-muted">
+                    {d.stations} station{d.stations === 1 ? "" : "s"} freed, released {formatDate(d.releasedAt.slice(0, 10))}
+                  </p>
+                </div>
+                {d.next.length ? (
+                  <ol className="space-y-1 text-right">
+                    {d.next.map((l, i) => (
+                      <li key={l.offerId} className={i === 0 ? "" : "text-xs text-muted"}>
+                        {i === 0 && <span className="text-muted">Next in line: </span>}
+                        <a href={`#offer-${l.offerId}`} className={i === 0 ? "font-medium hover:text-accent" : "hover:text-text"}>
+                          {l.rank ? `#${l.rank} ` : ""}
+                          {l.name}
+                        </a>
+                        {l.sameWeekend && <span className="text-xs text-muted"> (their weekend last year)</span>}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-xs text-muted">No league on the board is waiting for a date.</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title={`New leagues (${leads.length})`} className="mb-6">
         <p className="mb-3 text-xs text-muted">
@@ -213,7 +281,7 @@ export default async function SeasonBoardPage({ searchParams }: PageProps<"/seas
                   const suggested = basis.last_date ? equivalentDate(basis.last_date) : range.start;
                   const daysLeft = hold ? Math.round((Date.parse(hold.expires_on) - Date.parse(today)) / 86_400_000) : null;
                   return (
-                    <article key={o.id} className="rounded-xl border border-line bg-surface p-3 text-sm">
+                    <article key={o.id} id={`offer-${o.id}`} className="scroll-mt-24 rounded-xl border border-line bg-surface p-3 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <Link href={`/leagues/${o.org_id}`} className="font-medium hover:text-accent">
                           {org?.name ?? "League"}
