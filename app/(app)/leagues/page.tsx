@@ -7,7 +7,7 @@ import { logoThumbUrls } from "@/lib/logos/files";
 import { logoShowsInline } from "@/lib/logos/types";
 import { OfficeLogoUpload } from "./logo-upload";
 import { LeagueSearch } from "./league-search";
-import { plain } from "@/lib/leagues/search";
+import { plain } from "@/lib/search-words";
 
 export const metadata: Metadata = { title: "Leagues" };
 

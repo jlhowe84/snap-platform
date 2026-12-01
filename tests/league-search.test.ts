@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matches, plain } from "@/lib/leagues/search";
+import { matches, plain } from "@/lib/search-words";
 
 describe("league search", () => {
   const words = plain("Abington Raiders Football & Cheer Football Cheerleading Fall Customer");

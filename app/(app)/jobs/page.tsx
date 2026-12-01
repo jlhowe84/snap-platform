@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill, ReadinessStrip, StatusDot } from "@/components/ui";
 import { formatRange, todayIn } from "@/lib/dates";
 import { currentSeason, seasonSortKey } from "@/lib/season";
-import { JobsFilter } from "./jobs-filter";
+import { JobSearch, SeasonPicker } from "./jobs-filter";
+import { plain } from "@/lib/search-words";
 import { STAGES, STAGE_LABEL, STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 
 export const metadata: Metadata = { title: "Jobs" };
@@ -32,7 +33,6 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     .order("first_date", { ascending: true, nullsFirst: false });
   if (season === "No date yet") query = query.is("season", null);
   else if (season) query = query.eq("season", season);
-  if (q) query = query.or(`name.ilike.%${q.replace(/[%,()]/g, "")}%,org_name.ilike.%${q.replace(/[%,()]/g, "")}%`);
   const { data: jobs, error } = await query;
 
   // Until cutover the team still adds jobs in Notion; the link goes away with the setting.
@@ -47,7 +47,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   return (
     <>
       <PageHeader eyebrow="Jobs" title={season ?? "All jobs"}>
-        <JobsFilter seasons={seasons} season={season ?? "all"} current={now} q={q} />
+        <SeasonPicker seasons={seasons} season={season ?? "all"} current={now} />
         {office && notionOn && (
           <ButtonLink href="/jobs/notion" variant="ghost">
             Notion sync{notionWaiting ? ` (${notionWaiting})` : ""}
@@ -59,21 +59,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
       <Card>
         {error ? (
           <Empty>Could not load jobs: {error.message}</Empty>
-        ) : !jobs?.length ? (
-          <Empty>
-            {season ? `No jobs match in ${season}. ` : "No jobs match. "}
-            {season && (
-              <Link href={`/jobs?season=all${q ? `&q=${encodeURIComponent(q)}` : ""}`} className="text-accent hover:underline">
-                {q ? "Search all seasons" : "Show all seasons"}
-              </Link>
-            )}
-          </Empty>
         ) : (
-          <ul className="divide-y divide-line">
-            {jobs.map((j) => {
+          <JobSearch
+            key={season ?? "all"}
+            season={season}
+            initial={q}
+            rows={(jobs ?? []).map((j) => {
               const stageIndex = j.production_stage ? STAGES.indexOf(j.production_stage) : -1;
-              return (
-                <li key={j.id}>
+              const node = (
                   <Link
                     href={`/jobs/${j.id}`}
                     className="grid gap-2 px-2 py-3 hover:bg-surface-2 md:grid-cols-[2fr_1.3fr_1fr_1fr] md:items-center"
@@ -101,13 +94,12 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                       )}
                     </div>
                   </Link>
-                </li>
               );
+              return { id: j.id!, words: plain([j.name, j.org_name, (j.sports ?? []).join(" "), j.status ? STATUS_LABEL[j.status] : ""].filter(Boolean).join(" ")), node };
             })}
-          </ul>
+          />
         )}
       </Card>
-      <p className="mt-3 text-sm text-muted">{jobs?.length ?? 0} jobs</p>
     </>
   );
 }

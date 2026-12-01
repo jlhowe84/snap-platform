@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { Empty } from "@/components/ui";
-import { matches } from "@/lib/leagues/search";
+import { matches } from "@/lib/search-words";
 
 export type LeagueRow = { id: string; words: string; node: ReactNode };
 

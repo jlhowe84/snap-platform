@@ -1,5 +1,5 @@
-// Shared by the Leagues page (server) and its search box (browser), so it
-// lives outside the client file: a server page cannot call a client export.
+// Shared by list pages (server) and their search boxes (browser), so it lives
+// outside the client files: a server page cannot call a client export.
 
 /** Lowercase, with accents and punctuation dropped, so "st marys" finds "St. Mary's". */
 export const plain = (s: string) =>
@@ -12,7 +12,7 @@ export const plain = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Every word typed has to appear somewhere in the league's name, sports or relationship. */
+/** Every word typed has to appear somewhere in the row's words. */
 export function matches(words: string, query: string) {
   const terms = plain(query).split(" ").filter(Boolean);
   return terms.every((t) => words.includes(t));
