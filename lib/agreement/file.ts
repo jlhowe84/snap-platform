@@ -4,6 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDate } from "@/lib/dates";
 import { buildAgreementPdf } from "./pdf";
 import { asSections } from "./sections";
+import { agreementCopyWords, agreementFilename } from "./copy";
+import { renderMessage } from "@/lib/messages/catalog";
+import { savedMessages } from "@/lib/messages/server";
+import { sendSystemMail } from "@/lib/mail/system";
+import { todayIn } from "@/lib/dates";
 
 export const AGREEMENT_BUCKET = "agreements";
 
@@ -55,4 +60,47 @@ export async function agreementDownloadUrl(path: string) {
   const { data, error } = await admin.storage.from(AGREEMENT_BUCKET).createSignedUrl(path, 300, { download: true });
   if (error || !data) throw new Error("could not make a download link");
   return data.signedUrl;
+}
+
+/**
+ * Emails the signer a copy of what they signed, with the PDF attached. It
+ * goes through the mail guard like every other message, so in test mode it
+ * reaches the test address only. Returns whether it went; never throws, so a
+ * mail problem cannot undo a signature.
+ */
+export async function emailAgreementCopy(signatureId: string): Promise<boolean> {
+  try {
+    const path = await fileAgreementPdf(signatureId);
+    const admin = createAdminClient();
+    const { data: sig } = await admin
+      .from("agreement_signatures")
+      .select("company_id, job_id, signer_name, signer_email, signed_at, jobs(name, organizations(name), companies(name, time_zone))")
+      .eq("id", signatureId)
+      .single();
+    if (!sig?.signer_email) return false;
+    const { data: file, error } = await admin.storage.from(AGREEMENT_BUCKET).download(path);
+    if (error || !file) return false;
+    const { data: days } = await admin.from("photo_days").select("date").eq("job_id", sig.job_id).eq("status", "scheduled").order("date");
+    const job = sig.jobs as { name: string; organizations: { name: string } | null; companies: { name: string; time_zone: string } | null } | null;
+    const league = job?.organizations?.name ?? job?.name ?? "your league";
+    const message = renderMessage(
+      "agreement.signed_copy",
+      agreementCopyWords({
+        signerName: sig.signer_name,
+        league,
+        company: job?.companies?.name ?? "",
+        photoDays: (days ?? []).map((d) => d.date),
+        signedOn: todayIn(job?.companies?.time_zone ?? "America/New_York", new Date(sig.signed_at)),
+      }),
+      await savedMessages(admin, sig.company_id),
+    );
+    return await sendSystemMail(sig.company_id, {
+      to: [sig.signer_email],
+      subject: message.subject,
+      body: message.body,
+      attachments: [{ filename: agreementFilename(league), contentType: "application/pdf", content: new Uint8Array(await file.arrayBuffer()) }],
+    });
+  } catch {
+    return false;
+  }
 }

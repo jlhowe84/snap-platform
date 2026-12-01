@@ -7,9 +7,11 @@ import { formatDate } from "@/lib/dates";
 import { asSections } from "@/lib/agreement/sections";
 import { SignForm } from "./sign-form";
 
-export default async function AgreementPage({ params }: PageProps<"/portal/[jobId]/agreement">) {
+export default async function AgreementPage({ params, searchParams }: PageProps<"/portal/[jobId]/agreement">) {
   const viewer = await requirePortalViewer();
   const { jobId } = await params;
+  // Set by the signing action for the page shown right after signing.
+  const copy = (await searchParams).copy;
   const supabase = await createClient();
 
   const { data: job } = await supabase.from("jobs").select("id, name, status").eq("id", jobId).maybeSingle();
@@ -53,6 +55,10 @@ export default async function AgreementPage({ params }: PageProps<"/portal/[jobI
               Signed by <strong>{signature.signer_name}</strong> ({signature.signer_email}) on{" "}
               {formatDate(signature.signed_at.slice(0, 10))}.
             </p>
+            {copy === "sent" && <p className="mt-2 text-sm text-muted">We emailed a copy to {signature.signer_email}.</p>}
+            {copy === "none" && (
+              <p className="mt-2 text-sm text-muted">We could not email your copy just now. You can download it here at any time.</p>
+            )}
             <a
               href={`/portal/${jobId}/agreement/pdf`}
               className="mt-3 inline-flex rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110"
