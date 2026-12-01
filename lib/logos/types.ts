@@ -38,6 +38,7 @@ export function logoShowsInline(mime: string) {
  * settled for a job once it was uploaded or confirmed after the job was made,
  * so each new season's job asks again whether the logo is still the one to use.
  */
-export function logoSettledFor(jobCreatedAt: string, logo: { confirmed_at: string } | null | undefined) {
-  return !!logo && Date.parse(logo.confirmed_at) >= Date.parse(jobCreatedAt);
+export function logoSettledFor(jobCreatedAt: string, logo: { confirmed_at: string | null } | null | undefined) {
+  // An office upload has no confirmation yet: the league is still asked.
+  return !!logo?.confirmed_at && Date.parse(logo.confirmed_at) >= Date.parse(jobCreatedAt);
 }

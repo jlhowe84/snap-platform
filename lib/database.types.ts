@@ -3365,7 +3365,7 @@ export type Database = {
       organization_logos: {
         Row: {
           company_id: string
-          confirmed_at: string
+          confirmed_at: string | null
           confirmed_by: string | null
           file_name: string
           mime_type: string
@@ -3377,7 +3377,7 @@ export type Database = {
         }
         Insert: {
           company_id: string
-          confirmed_at?: string
+          confirmed_at?: string | null
           confirmed_by?: string | null
           file_name: string
           mime_type: string
@@ -3389,7 +3389,7 @@ export type Database = {
         }
         Update: {
           company_id?: string
-          confirmed_at?: string
+          confirmed_at?: string | null
           confirmed_by?: string | null
           file_name?: string
           mime_type?: string
@@ -6015,6 +6015,16 @@ export type Database = {
           p_file_name: string
           p_job_id: string
           p_mime: string
+          p_path: string
+          p_size: number
+        }
+        Returns: string
+      }
+      set_league_logo_office: {
+        Args: {
+          p_file_name: string
+          p_mime: string
+          p_org_id: string
           p_path: string
           p_size: number
         }

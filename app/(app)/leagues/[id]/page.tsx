@@ -4,6 +4,7 @@ import { requireStaff, hasAnyRole, OFFICE_ROLES } from "@/lib/auth";
 import { MoneyTermsForm } from "./terms-form";
 import { CallForm } from "./call-form";
 import { logoUrl } from "@/lib/logos/files";
+import { OfficeLogoUpload } from "../logo-upload";
 import { LOGO_TYPES, logoShowsInline } from "@/lib/logos/types";
 import { MoneyTermsList } from "@/components/money-terms";
 import { createClient } from "@/lib/supabase/server";
@@ -167,11 +168,17 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
                   <span className="text-muted">({LOGO_TYPES[logo.mime_type] ?? "file"})</span>
                 </p>
                 <p className="text-xs text-muted">
-                  Uploaded {formatDate(logo.uploaded_at.slice(0, 10))} · last confirmed by the league {formatDate(logo.confirmed_at.slice(0, 10))}
+                  Uploaded {formatDate(logo.uploaded_at.slice(0, 10))} ·{" "}
+                  {logo.confirmed_at ? `last confirmed by the league ${formatDate(logo.confirmed_at.slice(0, 10))}` : "not yet confirmed by the league"}
                 </p>
               </>
             ) : (
               <Empty>No logo on file. The league is asked for it in the portal.</Empty>
+            )}
+            {office && (
+              <div className="mt-3">
+                <OfficeLogoUpload orgId={id} label={logo ? "Upload a new logo" : "Upload a logo"} hint />
+              </div>
             )}
           </Card>
           <Card title="Money terms">

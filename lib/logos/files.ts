@@ -54,3 +54,12 @@ export async function logoUrl(path: string, fileName: string): Promise<string | 
   if (error || !data) return null;
   return data.signedUrl;
 }
+
+/** Five-minute picture links for many logos at once, keyed by path. For lists the office sees. */
+export async function logoThumbUrls(paths: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!paths.length) return out;
+  const { data } = await createAdminClient().storage.from(LOGO_BUCKET).createSignedUrls(paths, 300, { download: true });
+  for (const row of data ?? []) if (row.path && row.signedUrl && !row.error) out.set(row.path, row.signedUrl);
+  return out;
+}

@@ -19,6 +19,7 @@ describe("league logo", () => {
   it("asks again for each new job", () => {
     const job = "2026-12-01T12:00:00Z";
     expect(logoSettledFor(job, null)).toBe(false);
+    expect(logoSettledFor(job, { confirmed_at: null })).toBe(false);
     expect(logoSettledFor(job, { confirmed_at: "2026-03-01T00:00:00Z" })).toBe(false);
     expect(logoSettledFor(job, { confirmed_at: "2026-12-02T00:00:00Z" })).toBe(true);
   });
