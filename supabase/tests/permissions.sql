@@ -162,6 +162,11 @@ insert into public.agreement_signatures (id, company_id, job_id, version_id, sig
 insert into public.planning_forms (job_id, company_id, sent_at) values
   ('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', now()),
   ('40000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', now());
+insert into public.organization_logos (org_id, company_id, storage_path, file_name, mime_type, size_bytes, confirmed_at) values
+  ('20000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a',
+   'a0000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-0000000000a1/old.png', 'old.png', 'image/png', 1000, now() - interval '400 days'),
+  ('20000000-0000-0000-0000-0000000000b1', 'b0000000-0000-0000-0000-00000000000b',
+   'b0000000-0000-0000-0000-00000000000b/20000000-0000-0000-0000-0000000000b1/b.png', 'b.png', 'image/png', 1000, now());
 insert into public.teams (id, company_id, job_id, name, source) values
   ('70000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Tigers', 'roster'),
   ('70000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Lions', 'roster'),
@@ -285,6 +290,7 @@ declare
     array['contacts',              '1','1','1','1','0','0','0','0'],
     array['organization_contacts', '1','1','1','1','0','0','0','0'],
     array['organization_terms',    '1','1','1','1','0','0','0','0'],
+    array['organization_logos',    '1','1','1','1','0','1','0','1'],
     array['league_notes',          '1','1','1','1','0','0','0','0'],
     array['jobs',                  '2','2','2','2','0','1','0','1'],
     array['job_notes',             '1','1','1','1','0','0','0','0'],
@@ -460,6 +466,17 @@ select t.login('coord');
 select t.count_is($$with u as (update public.planning_forms set answers = '{"picture_day_contact": "Pat"}', submitted_at = now(), submitted_by = auth.uid() where job_id = '40000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from u$$, 1, 'coordinator submits the planning form');
 select t.count_is($$with u as (update public.planning_forms set answers = '{}' where job_id = '40000000-0000-0000-0000-0000000000a2' returning 1) select count(*) from u$$, 0, 'coordinator cannot touch another job''s form');
 select t.fails($$update public.planning_forms set sent_at = null where job_id = '40000000-0000-0000-0000-0000000000a1'$$, 'coordinator cannot change when the form was sent');
+-- League logo: still logged in as the coordinator of job A1.
+select t.fails($$insert into public.organization_logos (org_id, company_id, storage_path, file_name, mime_type, size_bytes) values ('20000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'x', 'x.png', 'image/png', 10)$$, 'nobody writes a logo row directly');
+select t.fails($$update public.organization_logos set storage_path = 'elsewhere'$$, 'a coordinator cannot repoint the logo');
+select t.works($$select public.confirm_league_logo('40000000-0000-0000-0000-0000000000a1')$$, 'coordinator confirms the logo on file');
+select t.count_is($$select count(*) from public.organization_logos where org_id = '20000000-0000-0000-0000-0000000000a1' and confirmed_by = auth.uid() and confirmed_at > now() - interval '1 minute'$$, 1, 'the confirmation is recorded');
+select t.fails($$select public.confirm_league_logo('40000000-0000-0000-0000-0000000000a2')$$, 'coordinator cannot confirm through a job that is not theirs');
+select t.fails($$select public.set_league_logo('40000000-0000-0000-0000-0000000000a1', 'b0000000-0000-0000-0000-00000000000b/20000000-0000-0000-0000-0000000000b1/b.png', 'b.png', 'image/png', 1000)$$, 'a logo path outside the league is refused');
+select t.fails($$select public.set_league_logo('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-0000000000a1/../x.png', 'x.png', 'image/png', 1000)$$, 'a logo path that climbs out is refused');
+select t.fails($$select public.set_league_logo('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-0000000000a1/new.exe', 'new.exe', 'application/x-msdownload', 1000)$$, 'a logo of the wrong type is refused');
+select t.count_is($$select count(*) from (select public.set_league_logo('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-0000000000a1/new.png', 'new.png', 'image/png', 2000) as old) x where old = 'a0000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-0000000000a1/old.png'$$, 1, 'coordinator replaces the logo and gets the old file back to remove');
+select t.count_is($$select count(*) from public.organization_logos where file_name = 'new.png' and uploaded_by = auth.uid()$$, 1, 'the new logo is on file');
 select t.works($$insert into public.roster_files (company_id, job_id, storage_path, file_name, mime_type, size_bytes, uploaded_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a/40000000-0000-0000-0000-0000000000a1/r2.xlsx', 'r2.xlsx', 'application/vnd.ms-excel', 5000, auth.uid())$$, 'coordinator uploads a roster');
 select t.fails($$insert into public.roster_files (company_id, job_id, storage_path, file_name, mime_type, size_bytes, uploaded_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a/40000000-0000-0000-0000-0000000000a2/r.csv', 'r.csv', 'text/csv', 10, auth.uid())$$, 'coordinator cannot upload to another job');
 select t.fails($$insert into public.roster_files (company_id, job_id, storage_path, file_name, mime_type, size_bytes, uploaded_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a/40000000-0000-0000-0000-0000000000a1/r3.csv', 'r3.csv', 'text/csv', 10, '10000000-0000-0000-0000-000000000003')$$, 'coordinator cannot upload as someone else');
@@ -1347,6 +1364,7 @@ select t.count_is($$select count(*) from fv_days where job_id = '40000000-0000-0
 select t.count_is($$select count(*) from fv_days where job_id = '40000000-0000-0000-0000-0000000000a2' and public.field_view(id) is not null$$, 0, 'crew cannot open a day they do not work');
 select t.count_is($$select count(*) from fv_days d, jsonb_array_elements(public.field_view(d.id) -> 'crew') c where d.job_id = '40000000-0000-0000-0000-0000000000a1' and c ->> 'phone' is not null$$, 0, 'crew do not see each other''s phone numbers');
 select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and jsonb_array_length(public.field_view(d.id) -> 'kits') = 1 and jsonb_array_length(public.field_view(d.id) -> 'contacts') = 1$$, 1, 'the field view carries the kits and the league contact');
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and (public.field_view(d.id) -> 'planning') ? 'arrival_notes' and (public.field_view(d.id) -> 'planning') ? 'contact_phone'$$, 1, 'the field view carries the planning answers for the crew');
 select t.login('office');
 select t.count_is($$select count(*) from fv_days where public.field_view(id) is null$$, 0, 'staff open any day''s field view');
 select t.login('coord');
