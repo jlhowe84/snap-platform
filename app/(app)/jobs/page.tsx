@@ -3,8 +3,10 @@ import Link from "next/link";
 import { hasAnyRole, OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill, ReadinessStrip, StatusDot } from "@/components/ui";
-import { formatRange } from "@/lib/dates";
-import { seasonSortKey } from "@/lib/season";
+import { formatRange, todayIn } from "@/lib/dates";
+import { currentSeason, seasonSortKey } from "@/lib/season";
+import { JobSearch, SeasonPicker } from "./jobs-filter";
+import { plain } from "@/lib/search-words";
 import { STAGES, STAGE_LABEL, STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 
 export const metadata: Metadata = { title: "Jobs" };
@@ -13,12 +15,15 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const viewer = await requireStaff();
   const office = hasAnyRole(viewer, OFFICE_ROLES);
   const params = await searchParams;
-  const season = typeof params.season === "string" ? params.season : null;
+  // The list opens on the season we are in. "all" shows every season.
+  const now = currentSeason(todayIn(viewer.timeZone));
+  const asked = typeof params.season === "string" && params.season ? params.season : now;
+  const season = asked === "all" ? null : asked;
   const q = typeof params.q === "string" ? params.q.trim() : "";
 
   const supabase = await createClient();
   const { data: seasonRows } = await supabase.from("job_overview").select("season");
-  const seasons = [...new Set((seasonRows ?? []).map((r) => r.season ?? "No date yet"))].sort(
+  const seasons = [...new Set([now, ...(seasonRows ?? []).map((r) => r.season ?? "No date yet")])].sort(
     (a, b) => seasonSortKey(b) - seasonSortKey(a),
   );
 
@@ -28,7 +33,6 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     .order("first_date", { ascending: true, nullsFirst: false });
   if (season === "No date yet") query = query.is("season", null);
   else if (season) query = query.eq("season", season);
-  if (q) query = query.or(`name.ilike.%${q.replace(/[%,()]/g, "")}%,org_name.ilike.%${q.replace(/[%,()]/g, "")}%`);
   const { data: jobs, error } = await query;
 
   // Until cutover the team still adds jobs in Notion; the link goes away with the setting.
@@ -43,15 +47,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   return (
     <>
       <PageHeader eyebrow="Jobs" title={season ?? "All jobs"}>
-        <form className="flex gap-2">
-          {season && <input type="hidden" name="season" value={season} />}
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Search jobs or leagues"
-            className="w-56 rounded-lg border border-line bg-surface px-3 py-2 text-sm placeholder:text-muted focus:border-accent focus:outline-none"
-          />
-        </form>
+        <SeasonPicker seasons={seasons} season={season ?? "all"} current={now} />
         {office && notionOn && (
           <ButtonLink href="/jobs/notion" variant="ghost">
             Notion sync{notionWaiting ? ` (${notionWaiting})` : ""}
@@ -60,24 +56,17 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
         {office && <ButtonLink href="/jobs/new">New job</ButtonLink>}
       </PageHeader>
 
-      <nav className="mb-4 flex flex-wrap gap-2" aria-label="Seasons">
-        <SeasonTab href="/jobs" active={!season} label="All" />
-        {seasons.map((s) => (
-          <SeasonTab key={s} href={`/jobs?season=${encodeURIComponent(s)}`} active={season === s} label={s} />
-        ))}
-      </nav>
-
       <Card>
         {error ? (
           <Empty>Could not load jobs: {error.message}</Empty>
-        ) : !jobs?.length ? (
-          <Empty>No jobs match.</Empty>
         ) : (
-          <ul className="divide-y divide-line">
-            {jobs.map((j) => {
+          <JobSearch
+            key={season ?? "all"}
+            season={season}
+            initial={q}
+            rows={(jobs ?? []).map((j) => {
               const stageIndex = j.production_stage ? STAGES.indexOf(j.production_stage) : -1;
-              return (
-                <li key={j.id}>
+              const node = (
                   <Link
                     href={`/jobs/${j.id}`}
                     className="grid gap-2 px-2 py-3 hover:bg-surface-2 md:grid-cols-[2fr_1.3fr_1fr_1fr] md:items-center"
@@ -105,27 +94,12 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                       )}
                     </div>
                   </Link>
-                </li>
               );
+              return { id: j.id!, words: plain([j.name, j.org_name, (j.sports ?? []).join(" "), j.status ? STATUS_LABEL[j.status] : ""].filter(Boolean).join(" ")), node };
             })}
-          </ul>
+          />
         )}
       </Card>
-      <p className="mt-3 text-sm text-muted">{jobs?.length ?? 0} jobs</p>
     </>
-  );
-}
-
-function SeasonTab({ href, active, label }: { href: string; active: boolean; label: string }) {
-  return (
-    <Link
-      href={href}
-      className={
-        "rounded-full border px-3 py-1 text-sm " +
-        (active ? "border-accent bg-accent text-accent-ink" : "border-line text-muted hover:text-text")
-      }
-    >
-      {label}
-    </Link>
   );
 }

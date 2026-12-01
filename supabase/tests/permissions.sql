@@ -386,6 +386,9 @@ select t.fails($$select count(*) from public.profiles$$, 'anon cannot read profi
 select t.login('office');
 select t.works($$insert into public.organizations (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', 'New league')$$, 'office adds a league');
 select t.fails($$insert into public.organizations (company_id, name) values ('b0000000-0000-0000-0000-00000000000b', 'Sneaky')$$, 'office cannot add a league to another company');
+select t.count_is($$with u as (update public.organizations set short_name = 'NL', active = false where name = 'New league' returning 1) select count(*) from u$$, 1, 'office edits a league''s details');
+select t.count_is($$with u as (update public.contacts set phone = '215-555-0100' returning 1) select count(*) from u$$, 1, 'office edits a league contact');
+select t.count_is($$with u as (update public.organization_contacts set role = 'President' returning 1) select count(*) from u$$, 1, 'office edits a contact''s role at a league');
 select t.count_is($$with d as (delete from public.organizations where name = 'New league' returning 1) select count(*) from d$$, 0, 'office cannot delete a league');
 select t.count_is($$with u as (update public.settings set value = '5' where key = 'capacity.stations_per_date' returning 1) select count(*) from u$$, 0, 'office cannot change settings');
 select t.fails($$insert into public.staff_invites (company_id, email, roles) values ('a0000000-0000-0000-0000-00000000000a', 'x@test.invalid', '{office}')$$, 'office cannot invite');
@@ -395,6 +398,8 @@ select t.fails($$insert into public.agent_pauses (company_id, reason) values ('a
 select t.login('support');
 select t.fails($$insert into public.organizations (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', 'Support league')$$, 'support cannot add a league');
 select t.count_is($$with u as (update public.jobs set name = 'x' returning 1) select count(*) from u$$, 0, 'support cannot edit jobs');
+select t.count_is($$with u as (update public.organizations set name = 'x' returning 1) select count(*) from u$$, 0, 'support cannot edit a league');
+select t.count_is($$with u as (update public.contacts set full_name = 'x' returning 1) select count(*) from u$$, 0, 'support cannot edit a league contact');
 select t.works($$update public.tasks set status = 'done' where title = 'Task A1'$$, 'support can work a task');
 
 select t.login('crew');

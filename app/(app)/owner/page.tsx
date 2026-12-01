@@ -243,7 +243,7 @@ export default async function OwnerHomePage() {
             {risks.length > 12 && <p className="mt-2 text-xs text-muted">And {risks.length - 12} more.</p>}
           </Card>
 
-          <Card title="Seasons in motion" action={<Link href="/jobs" className="text-sm text-accent hover:underline">All jobs</Link>}>
+          <Card title="Seasons in motion" action={<Link href="/jobs?season=all" className="text-sm text-accent hover:underline">All jobs</Link>}>
             {seasons.length ? (
               <ul className="divide-y divide-line">
                 {seasons.map(([season, m]) => (
