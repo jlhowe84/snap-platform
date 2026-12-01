@@ -6,7 +6,8 @@ import { ButtonLink, Card, Empty, PageHeader, Pill } from "@/components/ui";
 import { logoThumbUrls } from "@/lib/logos/files";
 import { logoShowsInline } from "@/lib/logos/types";
 import { OfficeLogoUpload } from "./logo-upload";
-import { LeagueSearch, plain } from "./league-search";
+import { LeagueSearch } from "./league-search";
+import { plain } from "@/lib/leagues/search";
 
 export const metadata: Metadata = { title: "Leagues" };
 

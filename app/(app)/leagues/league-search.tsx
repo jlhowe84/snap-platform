@@ -2,25 +2,9 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { Empty } from "@/components/ui";
+import { matches } from "@/lib/leagues/search";
 
 export type LeagueRow = { id: string; words: string; node: ReactNode };
-
-/** Lowercase, with accents and punctuation dropped, so "st marys" finds "St. Mary's". */
-export const plain = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9 ]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-/** Every word typed has to appear somewhere in the league's name, sports or relationship. */
-export function matches(words: string, query: string) {
-  const terms = plain(query).split(" ").filter(Boolean);
-  return terms.every((t) => words.includes(t));
-}
 
 /** The Leagues list with a search box that narrows it as you type. */
 export function LeagueSearch({ rows }: { rows: LeagueRow[] }) {
