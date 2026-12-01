@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { useToast } from "@/components/toast";
-import { saveTextTestNumber, type TextNumberState } from "./actions";
+import { saveTextPolicyLinks, saveTextTestNumber, type TextLinksState, type TextNumberState } from "./actions";
 
 export type TextsStatus = {
   enabled: boolean;
@@ -10,6 +10,7 @@ export type TextsStatus = {
   testNumber: string;
   keysSet: boolean;
   webhookUrl: string;
+  policies: { name: "privacy" | "terms"; label: string; url: string; text: string }[];
   counts: { logged: number; sent: number; skipped: number; failed: number };
 };
 
@@ -18,6 +19,8 @@ const row = "flex items-center justify-between gap-3 py-2";
 export function CrewTexts({ status }: { status: TextsStatus }) {
   const [saved, save, saving] = useActionState<TextNumberState, FormData>(saveTextTestNumber, null);
   useToast(saved);
+  const [linksSaved, saveLinks, savingLinks] = useActionState<TextLinksState, FormData>(saveTextPolicyLinks, null);
+  useToast(linksSaved);
   const c = status.counts;
   return (
     <div className="space-y-4 text-sm">
@@ -61,6 +64,40 @@ export function CrewTexts({ status }: { status: TextsStatus }) {
         </button>
       </form>
       {saved && <p role="status" className={saved.ok ? "text-ok" : "text-risk"}>{saved.message}</p>}
+      <form action={saveLinks} className="space-y-3">
+        <p className="text-muted">
+          Crew can open these two pages beside the consent box on their shifts page. Keep the wording the same as the public page, since carriers
+          expect both pages to be public.
+        </p>
+        {status.policies.map((p) => (
+          <fieldset key={p.name} className="space-y-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted">{p.label} page address</span>
+              <input
+                name={`${p.name}_url`}
+                type="url"
+                defaultValue={p.url}
+                placeholder="https://"
+                maxLength={300}
+                className="min-h-12 w-full max-w-xl rounded-lg border border-line bg-surface px-3 py-2 text-base md:min-h-0 md:text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted">{p.label} wording</span>
+              <textarea
+                name={`${p.name}_text`}
+                defaultValue={p.text}
+                rows={6}
+                className="w-full max-w-xl rounded-lg border border-line bg-surface px-3 py-2 text-base md:text-sm"
+              />
+            </label>
+          </fieldset>
+        ))}
+        <button disabled={savingLinks} className="min-h-12 rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent disabled:opacity-60 md:min-h-0">
+          {savingLinks ? "Saving…" : "Save pages"}
+        </button>
+        {linksSaved && <p role="status" className={linksSaved.ok ? "text-ok" : "text-risk"}>{linksSaved.message}</p>}
+      </form>
       <p className="text-muted">
         For STOP and START replies, set the Messaging Service&apos;s incoming message address in Twilio to:
         <span className="mt-1 block select-all break-all rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-xs">{status.webhookUrl}</span>

@@ -5962,6 +5962,7 @@ export type Database = {
         Args: { p_opt_in: boolean; p_phone: string; p_wording_version: string }
         Returns: undefined
       }
+      text_policy_links: { Args: never; Returns: Json }
       set_schedule_status: {
         Args: { p_schedule_id: string; p_status: string }
         Returns: string

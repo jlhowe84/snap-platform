@@ -250,3 +250,29 @@ export async function saveTextTestNumber(_prev: TextNumberState, form: FormData)
     ? { ok: true, message: `Saved. In test mode every crew text goes to ${formatUsMobile(number)}.` }
     : { ok: true, message: "Cleared. In test mode no text goes anywhere." };
 }
+
+// The privacy policy and terms shown beside the shift texts consent box: each
+// page's public https address and its wording. An empty box clears it.
+export type TextLinksState = { ok: boolean; message: string } | null;
+
+export async function saveTextPolicyLinks(_prev: TextLinksState, form: FormData): Promise<TextLinksState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  if (!viewer.companyId) return { ok: false, message: "No company on this account." };
+  const { publicPageUrl, policyText, POLICY_TEXT_MAX } = await import("@/lib/sms/links");
+  const rows: { company_id: string; key: string; value: string | null }[] = [];
+  for (const [name, label] of [["privacy", "privacy policy"], ["terms", "terms"]] as const) {
+    const typed = String(form.get(`${name}_url`) ?? "").trim();
+    const url = typed ? publicPageUrl(typed) : null;
+    if (typed && !url) return { ok: false, message: `The ${label} link must be a full address that starts with https://` };
+    const wording = String(form.get(`${name}_text`) ?? "");
+    if (wording.trim().length > POLICY_TEXT_MAX) return { ok: false, message: `The ${label} wording is too long to save.` };
+    rows.push({ company_id: viewer.companyId, key: `sms.${name}_url`, value: url });
+    rows.push({ company_id: viewer.companyId, key: `sms.${name}_text`, value: policyText(wording) });
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.from("settings").upsert(rows, { onConflict: "company_id,key" });
+  if (error) return { ok: false, message: "The pages could not be saved." };
+  revalidatePath("/settings");
+  revalidatePath("/shifts");
+  return { ok: true, message: "Saved. Crew can open both pages beside the shift texts consent box." };
+}

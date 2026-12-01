@@ -11,6 +11,7 @@ import { CompanySettingsForm } from "./company-settings";
 import { InvoiceFolder } from "./invoice-folder";
 import { CrewTexts } from "./texts";
 import { smsSettingsFrom } from "@/lib/sms/guard";
+import { policiesFrom } from "@/lib/sms/links";
 import { formatUsMobile } from "@/lib/sms/phone";
 import { twilioKeys } from "@/lib/sms/twilio";
 import { liveSiteUrl } from "@/lib/site-url";
@@ -66,12 +67,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     : { data: null };
   const textCounts = { logged: 0, sent: 0, skipped: 0, failed: 0 };
   for (const t of recentTexts ?? []) if (t.status in textCounts) textCounts[t.status as keyof typeof textCounts]++;
+  const storedPolicies = policiesFrom(Object.fromEntries((settings ?? []).filter((r) => r.key.startsWith("sms.")).map((r) => [r.key.slice(4), r.value])));
   const textsStatus = {
     enabled: sms.enabled,
     testMode: sms.testMode,
     testNumber: sms.testRecipient ? formatUsMobile(sms.testRecipient) : "",
     keysSet: twilioKeys() !== null,
     webhookUrl: `${liveSiteUrl(await headers())}/api/sms/inbound`,
+    policies: ([["privacy", "Privacy policy"], ["terms", "Terms"]] as const).map(([name, label]) => ({
+      name,
+      label,
+      url: storedPolicies[name].url ?? "",
+      text: storedPolicies[name].text ?? "",
+    })),
     counts: textCounts,
   };
 
