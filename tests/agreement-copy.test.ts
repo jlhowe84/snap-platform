@@ -20,6 +20,14 @@ describe("agreement copy email", () => {
     expect(m.body).not.toContain("—");
   });
 
+  it("carries the signer's portal link, or points at the one they have", () => {
+    const withLink = renderMessage("agreement.signed_copy", agreementCopyWords({ ...facts, portalLink: "https://example.com/p/abc" }));
+    expect(withLink.body).toContain("are in your photo day portal: https://example.com/p/abc");
+    const without = renderMessage("agreement.signed_copy", agreementCopyWords(facts));
+    expect(without.body).toContain("are in your photo day portal: open it with the same link you used to sign");
+    expect(without.body).not.toMatch(/https?:/);
+  });
+
   it("lists several photo days and copes with none or no name", () => {
     expect(agreementCopyWords({ ...facts, photoDays: ["2027-04-17", "2027-04-18", "2027-04-24"] }).photo_day).toBe(
       "Sat, Apr 17, 2027, Sun, Apr 18, 2027 and Sat, Apr 24, 2027",

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePortalViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { liveSiteUrl } from "@/lib/site-url";
 
 export type SignState = { ok: boolean; message: string } | null;
 
@@ -49,7 +50,7 @@ export async function signAgreement(jobId: string, versionId: string, _prev: Sig
   let emailed = false;
   try {
     const { emailAgreementCopy } = await import("@/lib/agreement/file");
-    emailed = await emailAgreementCopy(signatureId);
+    emailed = await emailAgreementCopy(signatureId, liveSiteUrl(h));
   } catch {
     emailed = false;
   }

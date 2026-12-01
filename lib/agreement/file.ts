@@ -9,6 +9,7 @@ import { renderMessage } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
 import { sendSystemMail } from "@/lib/mail/system";
 import { todayIn } from "@/lib/dates";
+import { newPortalToken, portalLinkExpiry } from "@/lib/portal/token";
 
 export const AGREEMENT_BUCKET = "agreements";
 
@@ -65,10 +66,11 @@ export async function agreementDownloadUrl(path: string) {
 /**
  * Emails the signer a copy of what they signed, with the PDF attached. It
  * goes through the mail guard like every other message, so in test mode it
- * reaches the test address only. Returns whether it went; never throws, so a
- * mail problem cannot undo a signature.
+ * reaches the test address only. The email carries a fresh portal link for
+ * the signer when they are one of the job's contacts. Returns whether it
+ * went; never throws, so a mail problem cannot undo a signature.
  */
-export async function emailAgreementCopy(signatureId: string): Promise<boolean> {
+export async function emailAgreementCopy(signatureId: string, siteUrl?: string): Promise<boolean> {
   try {
     const path = await fileAgreementPdf(signatureId);
     const admin = createAdminClient();
@@ -81,6 +83,7 @@ export async function emailAgreementCopy(signatureId: string): Promise<boolean> 
     const { data: file, error } = await admin.storage.from(AGREEMENT_BUCKET).download(path);
     if (error || !file) return false;
     const { data: days } = await admin.from("photo_days").select("date").eq("job_id", sig.job_id).eq("status", "scheduled").order("date");
+    const portalLink = siteUrl ? await signerPortalLink(admin, sig, siteUrl).catch(() => null) : null;
     const job = sig.jobs as { name: string; organizations: { name: string } | null; companies: { name: string; time_zone: string } | null } | null;
     const league = job?.organizations?.name ?? job?.name ?? "your league";
     const message = renderMessage(
@@ -91,6 +94,7 @@ export async function emailAgreementCopy(signatureId: string): Promise<boolean> 
         company: job?.companies?.name ?? "",
         photoDays: (days ?? []).map((d) => d.date),
         signedOn: todayIn(job?.companies?.time_zone ?? "America/New_York", new Date(sig.signed_at)),
+        portalLink,
       }),
       await savedMessages(admin, sig.company_id),
     );
@@ -103,4 +107,35 @@ export async function emailAgreementCopy(signatureId: string): Promise<boolean> 
   } catch {
     return false;
   }
+}
+
+/**
+ * A fresh portal link for the signer, as the other coordinator emails carry.
+ * Only for one of the job's own contacts, matched by email: a link signs its
+ * holder in as that contact, so it is never made for any other address.
+ */
+async function signerPortalLink(
+  admin: ReturnType<typeof createAdminClient>,
+  sig: { company_id: string; job_id: string; signer_email: string },
+  siteUrl: string,
+): Promise<string | null> {
+  const email = sig.signer_email.trim().toLowerCase();
+  const [{ data: people }, { data: days }] = await Promise.all([
+    admin.from("job_contacts").select("contacts(id, email)").eq("job_id", sig.job_id),
+    admin.from("photo_days").select("date").eq("job_id", sig.job_id).order("date", { ascending: false }).limit(1),
+  ]);
+  const contact = (people ?? [])
+    .map((p) => p.contacts as { id: string; email: string | null } | null)
+    .find((c) => c?.email?.trim().toLowerCase() === email);
+  if (!contact) return null;
+  const { token, hash } = newPortalToken();
+  const { error } = await admin.from("portal_links").insert({
+    company_id: sig.company_id,
+    job_id: sig.job_id,
+    contact_id: contact.id,
+    token_hash: hash,
+    expires_at: portalLinkExpiry(days?.[0]?.date).toISOString(),
+  });
+  if (error) return null;
+  return `${siteUrl.replace(/\/+$/, "")}/p/${token}`;
 }
