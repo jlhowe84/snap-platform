@@ -63,5 +63,6 @@ export async function finishOfficeLogoUpload(orgId: string, path: string, name: 
   if (replaced) await removeLogoObject(replaced).catch(() => undefined);
   revalidatePath("/leagues");
   revalidatePath(`/leagues/${ctx.org.id}`);
+  revalidatePath("/jobs/[id]", "page");
   return { ok: true, message: "Saved." };
 }

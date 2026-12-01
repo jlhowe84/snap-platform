@@ -10,6 +10,9 @@ import { RosterCheck } from "./roster-check";
 import { readRosterDiff } from "@/lib/rosters/diff";
 import { formatDate, formatTime, todayIn } from "@/lib/dates";
 import { MoneyTermsList } from "@/components/money-terms";
+import { logoUrl } from "@/lib/logos/files";
+import { LOGO_TYPES, logoSettledFor, logoShowsInline } from "@/lib/logos/types";
+import { OfficeLogoUpload } from "../../leagues/logo-upload";
 import { seasonForDate } from "@/lib/season";
 import { DELIVERY_LABEL, STAGES, STAGE_LABEL, STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { answerRows, readAnswers } from "@/lib/planning/form";
@@ -141,6 +144,11 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .eq("job_id", id)
       .order("created_at", { ascending: false }),
   ]);
+  // The league's logo: one per league, shown here so the job has it at hand.
+  const { data: logo } = job.org_id
+    ? await supabase.from("organization_logos").select("storage_path, file_name, mime_type, uploaded_at, confirmed_at").eq("org_id", job.org_id).maybeSingle()
+    : { data: null };
+  const logoLink = logo ? await logoUrl(logo.storage_path, logo.file_name) : null;
   const [{ data: moneyTerms }, { data: minSetting }, { data: readiness }, { data: clock }] = await Promise.all([
     job.org_id
       ? supabase.from("organization_terms").select("sponsorship, rebate, parent_discount, other_terms").eq("org_id", job.org_id).maybeSingle()
@@ -741,6 +749,48 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               );
               return office ? <JobDetailsEditor job={job} leagues={leagueOptions}>{facts}</JobDetailsEditor> : facts;
             })()}
+          </Card>
+
+          <Card
+            id="logo"
+            title="League logo"
+            action={job.organizations ? <Link href={`/leagues/${job.organizations.id}`} className="text-sm text-accent hover:underline">League</Link> : undefined}
+          >
+            {!job.org_id ? (
+              <Empty>This job is not linked to a league, so it has no logo.</Empty>
+            ) : logo ? (
+              <>
+                {logoLink && logoShowsInline(logo.mime_type) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={logoLink} alt={`${job.organizations?.name ?? "League"} logo`} className="max-h-40 max-w-full rounded-lg border border-line bg-white object-contain p-3" />
+                )}
+                <p className="mt-2 text-sm">
+                  {logoLink ? (
+                    <a href={logoLink} className="text-accent hover:underline">
+                      Download {logo.file_name}
+                    </a>
+                  ) : (
+                    logo.file_name
+                  )}{" "}
+                  <span className="text-muted">({LOGO_TYPES[logo.mime_type] ?? "file"})</span>
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <span>On file since {formatDate(logo.uploaded_at.slice(0, 10))}</span>
+                  {logoSettledFor(job.created_at, logo) ? (
+                    <Pill tone="ok">Confirmed for this job</Pill>
+                  ) : (
+                    <Pill tone="muted">Not yet confirmed by the league for this job</Pill>
+                  )}
+                </p>
+              </>
+            ) : (
+              <Empty>No logo on file. The league is asked for it in the portal.</Empty>
+            )}
+            {office && job.org_id && (
+              <div className="mt-3">
+                <OfficeLogoUpload orgId={job.org_id} label={logo ? "Upload a new logo" : "Upload a logo"} />
+              </div>
+            )}
           </Card>
 
           <Card
