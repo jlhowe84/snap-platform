@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { formatDate, formatTime, todayIn } from "@/lib/dates";
 import { planningDates } from "@/lib/planning/dates";
+import { MessageThread } from "@/components/message-thread";
+import { MessageForm } from "@/components/message-form";
+import { shapeThread } from "@/lib/portal/messages";
+import { postPortalMessage } from "./message-actions";
 
 /** `due` is the date shown beside a step that is still open. */
 type Step = { title: string; detail: string; state: "done" | "todo" | "later"; due?: string | null; href?: string; cta?: string };
@@ -18,13 +22,22 @@ export default async function PortalJob({ params }: PageProps<"/portal/[jobId]">
   const { data: job } = await supabase.from("jobs").select("id, name, status").eq("id", jobId).maybeSingle();
   if (!job) notFound();
 
-  const [{ data: days }, { data: holds }, { data: signatures }, { data: readiness }, { data: due }] = await Promise.all([
+  const [{ data: days }, { data: holds }, { data: signatures }, { data: readiness }, { data: due }, { data: messages }] = await Promise.all([
     supabase.from("photo_days").select("id, date, original_date, status, start_time, end_time, location_name, city, state").eq("job_id", jobId).order("date"),
     supabase.from("date_holds").select("photo_day_id, status, expires_on").eq("job_id", jobId),
     supabase.from("agreement_signatures").select("id, signer_name, signed_at").eq("job_id", jobId).order("signed_at", { ascending: false }).limit(1),
     supabase.from("photo_day_readiness").select("*").eq("job_id", jobId),
     supabase.rpc("planning_due", { p_job_id: jobId }),
+    // RLS leaves office-only notes out for a coordinator. The newest 200 are plenty for one job.
+    supabase
+      .from("job_messages")
+      .select("id, author_id, author_kind, body, internal, created_at, profiles(full_name)")
+      .eq("job_id", jobId)
+      .eq("internal", false)
+      .order("created_at", { ascending: false })
+      .limit(200),
   ]);
+  const thread = shapeThread(messages ?? [], { id: viewer.id, staff: viewer.staff, companyName: viewer.companyName });
 
   const signature = signatures?.[0];
   const released = job.status === "released" || job.status === "cancelled";
@@ -170,6 +183,20 @@ export default async function PortalJob({ params }: PageProps<"/portal/[jobId]">
           ))}
         </ol>
       )}
+
+      <Card id="messages" title={`Messages${thread.length ? ` (${thread.length})` : ""}`} className="mt-6">
+        <MessageThread
+          items={thread}
+          timeZone={viewer.timeZone}
+          empty={`Have a question about your photo day? Write to ${viewer.companyName ?? "us"} here and we will answer in this same place.`}
+        />
+        <div className="mt-4 border-t border-line pt-4">
+          <MessageForm
+            action={postPortalMessage.bind(null, jobId)}
+            placeholder={viewer.staff ? "Write to the league. They read it here in their portal." : "Write your question or note here."}
+          />
+        </div>
+      </Card>
     </>
   );
 }
