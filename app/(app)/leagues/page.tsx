@@ -6,6 +6,7 @@ import { ButtonLink, Card, Empty, PageHeader, Pill } from "@/components/ui";
 import { logoThumbUrls } from "@/lib/logos/files";
 import { logoShowsInline } from "@/lib/logos/types";
 import { OfficeLogoUpload } from "./logo-upload";
+import { LeagueSearch, plain } from "./league-search";
 
 export const metadata: Metadata = { title: "Leagues" };
 
@@ -21,7 +22,7 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
 
   let query = supabase
     .from("organizations")
-    .select("id, name, org_type, relationship, active, sports, seasons, website, jobs(count)")
+    .select("id, name, short_name, org_type, relationship, active, sports, seasons, website, jobs(count)")
     .order("name");
   if (season) query = query.contains("seasons", [season]);
   if (!showAll) query = query.eq("active", true);
@@ -59,12 +60,12 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
         ) : !orgs?.length ? (
           <Empty>No leagues yet. They arrive with the Notion accounts import.</Empty>
         ) : (
-          <ul className="divide-y divide-line">
-            {orgs.map((o) => {
+          <LeagueSearch
+            rows={orgs.map((o) => {
               const logo = logoOf.get(o.id);
               const jobCount = (o.jobs as unknown as { count: number }[] | null)?.[0]?.count ?? 0;
-              return (
-                <li key={o.id} className="flex items-center gap-3 hover:bg-surface-2">
+              const node = (
+                <>
                   <Link
                     href={`/leagues/${o.id}`}
                     className="grid min-w-0 flex-1 gap-1 px-2 py-3 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-center"
@@ -102,13 +103,13 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
                       !logo && <span className="text-xs text-muted">No logo</span>
                     )}
                   </div>
-                </li>
+                </>
               );
+              return { id: o.id, words: plain([o.name, o.short_name, o.sports.join(" "), o.seasons.join(" "), o.relationship ?? o.org_type].filter(Boolean).join(" ")), node };
             })}
-          </ul>
+          />
         )}
       </Card>
-      <p className="mt-3 text-sm text-muted">{orgs?.length ?? 0} leagues</p>
     </>
   );
 }
