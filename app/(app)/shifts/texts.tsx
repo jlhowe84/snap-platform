@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { answerTexts, type TextsState } from "./actions";
 
 export type TextConsent = { opted_in: boolean; phone: string | null; at: string } | null;
@@ -10,7 +10,56 @@ const quiet = "min-h-12 rounded-lg border border-line px-4 text-sm hover:bg-surf
 
 // The crew member's answer on shift texts. A first visit asks; after that the
 // card shows the answer and a way to change it.
-export function TextsCard({ consent, wording, phoneOnFile, phoneShown }: { consent: TextConsent; wording: string; phoneOnFile: string; phoneShown: string }) {
+export type ShownPolicy = { title: string; url: string | null; body: React.ReactNode | null };
+
+// One policy beside the consent box. With wording on file the name opens it
+// in a popover, so nobody leaves the page; without it the name is a plain link.
+function PolicyLink({ policy }: { policy: ShownPolicy }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const linkClass = "text-accent underline underline-offset-2";
+  if (!policy.body) {
+    return (
+      <a href={policy.url ?? "#"} target="_blank" rel="noreferrer" className={linkClass}>
+        {policy.title}
+      </a>
+    );
+  }
+  return (
+    <>
+      <button type="button" onClick={() => dialog.current?.showModal()} className={linkClass}>
+        {policy.title}
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label={policy.title}
+        onClick={(e) => e.target === dialog.current && dialog.current?.close()}
+        className="m-auto max-h-[85dvh] w-[min(42rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-text backdrop:bg-black/50"
+      >
+        <div className="flex max-h-[85dvh] flex-col">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <h3 className="font-display text-lg font-semibold">{policy.title}</h3>
+            <button type="button" onClick={() => dialog.current?.close()} className="min-h-10 rounded-lg border border-line px-3 text-sm hover:bg-surface-2">
+              Close
+            </button>
+          </div>
+          <div className="overflow-y-auto px-4 py-4">
+            {policy.body}
+            {policy.url && (
+              <p className="mt-4 text-sm text-muted">
+                Also on our website:{" "}
+                <a href={policy.url} target="_blank" rel="noreferrer" className={linkClass}>
+                  {policy.url}
+                </a>
+              </p>
+            )}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+export function TextsCard({ consent, wording, phoneOnFile, phoneShown, policies }: { consent: TextConsent; wording: string; phoneOnFile: string; phoneShown: string; policies: ShownPolicy[] }) {
   const [changing, setChanging] = useState(false);
   const [state, action, saving] = useActionState<TextsState, FormData>(async (prev, form) => {
     const result = await answerTexts(prev, form);
@@ -57,6 +106,18 @@ export function TextsCard({ consent, wording, phoneOnFile, phoneShown }: { conse
             <input type="checkbox" name="agree" value="yes" className="mt-1 h-5 w-5 shrink-0 accent-[var(--accent)]" />
             <span>{wording}</span>
           </label>
+          {policies.length > 0 && (
+            <p className="text-sm text-muted">
+              Read our{" "}
+              {policies.map((p, i) => (
+                <span key={p.title}>
+                  {i > 0 && " and "}
+                  <PolicyLink policy={p} />
+                </span>
+              ))}
+              .
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <button name="intent" value="yes" disabled={saving} className="min-h-12 rounded-lg bg-accent px-4 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
               {saving ? "Saving…" : "Yes, text me"}

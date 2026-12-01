@@ -8,7 +8,9 @@ import { POSITION_LABEL } from "@/lib/staffing/plan";
 import { consentWording } from "@/lib/sms/crew";
 import { formatUsMobile, toUsMobile } from "@/lib/sms/phone";
 import { Answer } from "./answer";
-import { TextsCard, type TextConsent } from "./texts";
+import { TextsCard, type ShownPolicy, type TextConsent } from "./texts";
+import { policiesFrom } from "@/lib/sms/links";
+import { KbText } from "@/components/kb-text";
 
 export const metadata: Metadata = { title: "My shifts" };
 
@@ -58,20 +60,26 @@ function Shift({ s, children }: { s: Row; children?: React.ReactNode }) {
 export default async function ShiftsPage() {
   const viewer = await requireStaff(["crew"]);
   const supabase = await createClient();
-  const [{ data, error }, { data: consentData }, { data: details }] = await Promise.all([
+  const [{ data, error }, { data: consentData }, { data: details }, { data: linkData }] = await Promise.all([
     supabase.rpc("crew_shift_board"),
     supabase.rpc("my_text_consent"),
     supabase.rpc("my_crew_details"),
+    supabase.rpc("text_policy_links"),
   ]);
   const rows = (data ?? []) as Row[];
   const consent = (consentData ?? null) as TextConsent;
   const phoneOnFile = (details as { phone?: string | null } | null)?.phone ?? "";
+  const stored = policiesFrom(linkData);
+  const policies: ShownPolicy[] = ([["Privacy Policy", stored.privacy], ["Terms & Conditions", stored.terms]] as const)
+    .filter(([, p]) => p.url || p.text)
+    .map(([title, p]) => ({ title, url: p.url, body: p.text ? <KbText body={p.text} /> : null }));
   const texts = (
     <TextsCard
       consent={consent}
       wording={consentWording(viewer.companyName)}
       phoneOnFile={consent?.phone ? formatUsMobile(consent.phone) : toUsMobile(phoneOnFile) ? formatUsMobile(toUsMobile(phoneOnFile)) : phoneOnFile}
       phoneShown={formatUsMobile(consent?.phone)}
+      policies={policies}
     />
   );
   const offered = rows.filter((r) => r.kind === "offered");

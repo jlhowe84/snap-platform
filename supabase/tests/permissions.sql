@@ -1588,10 +1588,14 @@ select t.count_is($$select count(*) from public.makeup_bookings where player = '
 reset role;
 -- Crew texts: a crew member answers for their own texts; the office reads the
 -- answers and the log; nobody writes either table directly.
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'sms.privacy_url', '"https://example.test/privacy"'::jsonb)
+on conflict (company_id, key) do update set value = excluded.value;
 select t.login('crew');
 select t.fails($$select public.set_my_text_consent(true, '555-0142', 'crew-v1')$$, 'opting in needs a full US mobile number');
 select t.works($$select public.set_my_text_consent(true, '+12155550142', 'crew-v1')$$, 'a crew member opts in to texts');
 select t.count_is($$select count(*) from (select public.my_text_consent() d) x where (d ->> 'opted_in')::boolean and d ->> 'phone' = '+12155550142'$$, 1, 'a crew member reads their own answer');
+select t.count_is($$select count(*) from public.settings$$, 0, 'crew still cannot read settings');
+select t.count_is($$select count(*) from (select public.text_policy_links() d) x where d ->> 'privacy_url' = 'https://example.test/privacy' and d ->> 'terms_url' is null and not d ? 'test_recipient'$$, 1, 'a crew member reads the policy links and nothing else from settings');
 select t.count_is($$select count(*) from public.sms_consents$$, 0, 'crew do not read the consent table');
 select t.fails($$insert into public.sms_consents (company_id, crew_member_id, opted_in, source, wording_version) select company_id, id, false, 'crew_page', 'x' from public.crew_members$$, 'crew cannot write consent rows directly');
 select t.fails($$select public.log_crew_text(id, 'crew.added', 'Hi', null) from public.crew_members$$, 'crew cannot log a text');

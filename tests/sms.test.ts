@@ -6,6 +6,7 @@ import { gsmLength, segments, toGsm } from "@/lib/sms/text";
 import { consentWording, crewDayBeforeText, crewOfferText, crewShiftText, offersFor } from "@/lib/sms/crew";
 import { planText, smsSettingsFrom } from "@/lib/sms/guard";
 import { replyIntent } from "@/lib/sms/keywords";
+import { policiesFrom, publicPageUrl } from "@/lib/sms/links";
 import { twilioSignature, validTwilioSignature } from "@/lib/sms/twilio";
 
 describe("US mobile numbers", () => {
@@ -159,5 +160,24 @@ describe("replies and webhooks", () => {
     expect(validTwilioSignature("12345", url, params, sig)).toBe(true);
     expect(validTwilioSignature("12345", url, { ...params, Digits: "9999" }, sig)).toBe(false);
     expect(validTwilioSignature("12345", url, params, null)).toBe(false);
+  });
+});
+
+
+describe("policy links beside the consent box", () => {
+  it("keeps only plain https addresses", () => {
+    expect(publicPageUrl(" https://example.test/privacy-policy ")).toBe("https://example.test/privacy-policy");
+    expect(publicPageUrl("http://example.test/privacy")).toBeNull();
+    expect(publicPageUrl("javascript:alert(1)")).toBeNull();
+    expect(publicPageUrl("https://user:pw@example.test/")).toBeNull();
+    expect(publicPageUrl("privacy-policy")).toBeNull();
+    expect(publicPageUrl(null)).toBeNull();
+  });
+  it("reads what the database returned", () => {
+    expect(policiesFrom({ privacy_url: "https://example.test/p", privacy_text: " Our policy. ", terms_url: "http://x.test", terms_text: "" })).toEqual({
+      privacy: { url: "https://example.test/p", text: "Our policy." },
+      terms: { url: null, text: null },
+    });
+    expect(policiesFrom(null)).toEqual({ privacy: { url: null, text: null }, terms: { url: null, text: null } });
   });
 });
