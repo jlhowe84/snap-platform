@@ -30,6 +30,10 @@ import { POSITION_LABEL } from "@/lib/staffing/plan";
 import { headers } from "next/headers";
 import { nextStep } from "@/lib/jobs/next-step";
 import { JumpBar } from "./jump-bar";
+import { MessageThread } from "@/components/message-thread";
+import { MessageForm } from "@/components/message-form";
+import { shapeThread, waitingOnOffice } from "@/lib/portal/messages";
+import { postJobMessage } from "./conversation-actions";
 import { DeliveryCard } from "./delivery-card";
 import { FoldersCard } from "./folders-card";
 import { AddNoteForm, DeleteNote } from "./notes-form";
@@ -178,6 +182,15 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const { data: jobNotes } = office
     ? await supabase.from("job_notes").select("id, body, author_id, created_at, profiles(full_name)").eq("job_id", id).order("created_at", { ascending: false })
     : { data: null };
+  // The conversation shared with the league's portal, plus office-only notes in it.
+  const { data: messageRows } = await supabase
+    .from("job_messages")
+    .select("id, author_id, author_kind, body, internal, created_at, profiles(full_name)")
+    .eq("job_id", id)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const thread = shapeThread(messageRows ?? [], { id: viewer.id, staff: true, companyName: viewer.companyName });
+  const leagueWaiting = waitingOnOffice(messageRows ?? []);
   const noteStamp = new Intl.DateTimeFormat("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   const isAdmin = hasAnyRole(viewer, ["owner", "admin"]);
   const progress = setupProgress(setupSteps ?? [], tasks ?? []);
@@ -266,6 +279,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     ["planning", "Planning"],
     ["captura", "Captura"],
     ["tasks", "Tasks"],
+    ["conversation", "Conversation"],
     ...(office && links?.captura_gallery_id ? ([["nophotos", "No photos"]] as const) : []),
     ...(office ? ([["notes", "Notes"]] as const) : []),
     ["details", "Details"],
@@ -652,6 +666,19 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               {photoCases?.length ? <div className="mt-3"><CaseList cases={photoCases} offers={offerStates} /></div> : null}
             </Card>
           )}
+          <Card
+            id="conversation"
+            title={`Conversation with the league (${thread.filter((m) => !m.internal).length})`}
+            action={leagueWaiting ? <Pill tone="warn">League is waiting for a reply</Pill> : undefined}
+          >
+            <MessageThread items={thread} timeZone={viewer.timeZone} empty="No messages yet. What you post here shows in the league's portal, and what they write there shows here." />
+            {office && (
+              <div className="mt-4 border-t border-line pt-4">
+                <MessageForm action={postJobMessage.bind(null, id)} placeholder="Write to the league. They read it in their portal." allowInternal />
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted">Posting here does not send an email. The league sees it the next time they open their portal link.</p>
+          </Card>
           {office && (
             <Card id="notes" title={`Notes (${jobNotes?.length ?? 0})`}>
               <AddNoteForm key={jobNotes?.[0]?.id ?? "first"} jobId={id} />

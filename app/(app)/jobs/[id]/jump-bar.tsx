@@ -48,6 +48,13 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   // Notes: a page with lines
+  // Conversation: a speech bubble
+  conversation: (
+    <>
+      <path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4z" />
+      <path d="M8 9.5h8M8 13h5" />
+    </>
+  ),
   notes: (
     <>
       <path d="M6 3.5h8.5L19 8v12.5H6z" />

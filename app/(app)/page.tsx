@@ -8,6 +8,7 @@ import { seasonSortKey } from "@/lib/season";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { setTaskStatus } from "./tasks/actions";
 import { SubmitButton } from "@/components/submit-button";
+import { jobsWaitingOnOffice } from "@/lib/portal/messages";
 
 export default async function TodayPage() {
   const viewer = await requireStaff();
@@ -62,6 +63,16 @@ export default async function TodayPage() {
           .in("photo_day_id", soon.map((d) => d.id))
       : Promise.resolve({ data: [] as { photo_day_id: string | null; agreement_signed: boolean | null; planning_form: string | null; roster: string | null; schedule: string | null }[] }),
   ]);
+  // Leagues whose last portal message has no answer yet. Office-only notes do not count as an answer.
+  const { data: recentMessages } = office
+    ? await supabase
+        .from("job_messages")
+        .select("job_id, author_kind, created_at, jobs(name)")
+        .eq("internal", false)
+        .order("created_at", { ascending: false })
+        .limit(400)
+    : { data: null };
+  const leagueWaiting = jobsWaitingOnOffice(recentMessages ?? []);
   const readyBy = new Map((ready ?? []).map((r) => [r.photo_day_id, r]));
   const crewOf = (d: { shifts: { status: string }[] | null }) => {
     const live = (d.shifts ?? []).filter((x) => x.status !== "cancelled");
@@ -149,6 +160,21 @@ export default async function TodayPage() {
             <Empty>Nothing assigned to you right now.</Empty>
           )}
         </Card>
+
+        {leagueWaiting.length > 0 && (
+          <Card title={`Leagues waiting for a reply (${leagueWaiting.length})`} className="xl:col-span-2">
+            <ul className="divide-y divide-line">
+              {leagueWaiting.map((m) => (
+                <li key={m.job_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                  <Link href={`/jobs/${m.job_id}#conversation`} className="font-medium hover:text-accent">
+                    {(m.jobs as { name: string } | null)?.name ?? "Job"}
+                  </Link>
+                  <Pill tone="warn">Wrote in the portal {formatDate(todayIn(viewer.timeZone, new Date(m.created_at)))}</Pill>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <Card title="Next photo days" className="xl:col-span-2">
           {upcoming && upcoming.length > 0 ? (
