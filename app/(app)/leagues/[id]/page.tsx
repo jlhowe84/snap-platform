@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireStaff, hasAnyRole, OFFICE_ROLES } from "@/lib/auth";
 import { MoneyTermsForm } from "./terms-form";
 import { CallForm } from "./call-form";
+import { AddPerson, LeagueDetailsEditor, PersonEditor } from "./edit-forms";
+import { ORG_TYPE_LABEL } from "@/lib/leagues/edit";
 import { logoUrl } from "@/lib/logos/files";
 import { OfficeLogoUpload } from "../logo-upload";
 import { LOGO_TYPES, logoShowsInline } from "@/lib/logos/types";
@@ -36,7 +38,8 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
       .select("id, role, is_primary, contacts(full_name, email, phone, preferred_channel)")
       .eq("org_id", id)
       .is("ended_on", null)
-      .order("is_primary", { ascending: false }),
+      .order("is_primary", { ascending: false })
+      .order("created_at"),
     supabase
       .from("season_offers")
       .select("id, season, stage, tier, priority_rank")
@@ -127,28 +130,65 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
         </div>
         <div className="space-y-6">
           <Card title="About">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted">Sports</dt>
-              <dd>{org.sports.join(", ") || "None listed"}</dd>
-              <dt className="text-muted">Seasons</dt>
-              <dd>{org.seasons.join(", ") || "None listed"}</dd>
-              {org.size_note && (
-                <>
-                  <dt className="text-muted">Size</dt>
-                  <dd>{org.size_note}</dd>
-                </>
-              )}
-              {org.website && (
-                <>
-                  <dt className="text-muted">Website</dt>
-                  <dd className="truncate">
-                    <a className="text-accent hover:underline" href={org.website} target="_blank" rel="noreferrer">
-                      {org.website.replace(/^https?:\/\//, "")}
-                    </a>
-                  </dd>
-                </>
-              )}
-            </dl>
+            {(() => {
+              const facts = (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                  {org.short_name && (
+                    <>
+                      <dt className="text-muted">Short name</dt>
+                      <dd>{org.short_name}</dd>
+                    </>
+                  )}
+                  <dt className="text-muted">Type</dt>
+                  <dd>{ORG_TYPE_LABEL[org.org_type]}</dd>
+                  <dt className="text-muted">Sports</dt>
+                  <dd>{org.sports.join(", ") || "None listed"}</dd>
+                  <dt className="text-muted">Seasons</dt>
+                  <dd>{org.seasons.join(", ") || "None listed"}</dd>
+                  {org.size_note && (
+                    <>
+                      <dt className="text-muted">Size</dt>
+                      <dd>{org.size_note}</dd>
+                    </>
+                  )}
+                  {org.website && (
+                    <>
+                      <dt className="text-muted">Website</dt>
+                      <dd className="truncate">
+                        <a className="text-accent hover:underline" href={org.website} target="_blank" rel="noreferrer">
+                          {org.website.replace(/^https?:\/\//, "")}
+                        </a>
+                      </dd>
+                    </>
+                  )}
+                  {org.email && (
+                    <>
+                      <dt className="text-muted">Email</dt>
+                      <dd className="truncate">{org.email}</dd>
+                    </>
+                  )}
+                  {org.phone && (
+                    <>
+                      <dt className="text-muted">Phone</dt>
+                      <dd>{org.phone}</dd>
+                    </>
+                  )}
+                  {org.address && (
+                    <>
+                      <dt className="text-muted">Address</dt>
+                      <dd>{org.address}</dd>
+                    </>
+                  )}
+                  {org.history && (
+                    <>
+                      <dt className="text-muted">History</dt>
+                      <dd className="whitespace-pre-wrap">{org.history}</dd>
+                    </>
+                  )}
+                </dl>
+              );
+              return office ? <LeagueDetailsEditor org={org}>{facts}</LeagueDetailsEditor> : facts;
+            })()}
           </Card>
           <Card title="Logo">
             {logo ? (
@@ -210,13 +250,27 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
             {people?.length ? (
               <ul className="space-y-3 text-sm">
                 {people.map((p) => {
-                  const c = p.contacts as { full_name: string; email: string | null; phone: string | null } | null;
-                  return (
-                    <li key={p.id}>
+                  const c = p.contacts as { full_name: string; email: string | null; phone: string | null; preferred_channel: string | null } | null;
+                  const shown = (
+                    <>
                       <p className="font-medium">
                         {c?.full_name} {p.is_primary && <Pill tone="accent">Primary</Pill>}
                       </p>
-                      <p className="text-muted">{[p.role, c?.email, c?.phone].filter(Boolean).join(" · ")}</p>
+                      <p className="text-muted [overflow-wrap:anywhere]">{[p.role, c?.email, c?.phone].filter(Boolean).join(" · ")}</p>
+                    </>
+                  );
+                  return (
+                    <li key={p.id}>
+                      {office && c ? (
+                        <PersonEditor
+                          orgId={id}
+                          person={{ linkId: p.id, role: p.role, isPrimary: p.is_primary, fullName: c.full_name, email: c.email, phone: c.phone, preferredChannel: c.preferred_channel }}
+                        >
+                          {shown}
+                        </PersonEditor>
+                      ) : (
+                        shown
+                      )}
                     </li>
                   );
                 })}
@@ -224,6 +278,7 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
             ) : (
               <Empty>No contacts linked yet.</Empty>
             )}
+            {office && <AddPerson orgId={id} />}
           </Card>
         </div>
       </div>
