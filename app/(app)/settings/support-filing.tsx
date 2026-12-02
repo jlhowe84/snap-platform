@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { useToast } from "@/components/toast";
 import { saveSupportFiling, type SupportFilingState } from "./actions";
 
-export function SupportFilingForm({ categories, autoFile, orderUrl }: { categories: string[]; autoFile: boolean; orderUrl: string }) {
+export function SupportFilingForm({ categories, autoFile }: { categories: string[]; autoFile: boolean }) {
   const [state, action, pending] = useActionState<SupportFilingState, FormData>(saveSupportFiling, null);
   useToast(state);
   return (
@@ -27,21 +27,6 @@ export function SupportFilingForm({ categories, autoFile, orderUrl }: { categori
       <label className="flex items-center gap-2">
         <input type="checkbox" name="auto_file" defaultChecked={autoFile} className="h-4 w-4" />
         <span className="font-medium">File new conversations automatically</span>
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="font-medium">Link to an order</span>
-        <input
-          name="order_url"
-          type="url"
-          defaultValue={orderUrl}
-          placeholder="https://…/{order}"
-          autoComplete="off"
-          className="rounded-lg border border-line bg-surface px-3 py-2"
-        />
-        <span className="text-xs text-muted">
-          Optional. Paste the address of an order&apos;s page in Captura with {"{order}"} in place of the order number, and order numbers on a
-          conversation become links to it.
-        </span>
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <button disabled={pending} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">

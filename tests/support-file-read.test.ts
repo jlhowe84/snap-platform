@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoriesFrom, cleanCategories, customerText, DEFAULT_CATEGORIES, fileUserPrompt, isOrderPattern, orderLink, parseFiling } from "@/lib/support/file-read";
+import { categoriesFrom, cleanCategories, customerText, DEFAULT_CATEGORIES, fileUserPrompt, parseFiling } from "@/lib/support/file-read";
 import { buyerKey } from "@/lib/orders/map";
 
 const categories = ["Order status", "Refund or cancel", "Other"];
@@ -52,18 +52,6 @@ describe("the prompt", () => {
     const prompt = fileUserPrompt({ categories, text: "hello" });
     expect(prompt).toContain("- Refund or cancel");
     expect(prompt).toContain("<<<EMAIL\nhello\nEMAIL>>>");
-  });
-});
-
-describe("orderLink", () => {
-  it("fills the order number into an https pattern", () => {
-    expect(orderLink("https://orders.test/o/{order}", 90000002)).toBe("https://orders.test/o/90000002");
-  });
-  it("refuses anything else", () => {
-    expect(orderLink(null, 1)).toBeNull();
-    expect(isOrderPattern("http://orders.test/{order}")).toBe(false);
-    expect(isOrderPattern("https://orders.test/")).toBe(false);
-    expect(isOrderPattern("javascript:alert({order})")).toBe(false);
   });
 });
 

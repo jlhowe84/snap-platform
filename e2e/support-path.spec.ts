@@ -65,7 +65,16 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   await expect(page.getByLabel("About")).toHaveValue("Order status");
   await expect(page.getByText("Picked by AI. Change it if it is wrong.")).toBeVisible();
   await expect(page.getByText("Upset", { exact: true })).toBeVisible();
-  await expect(page.getByText("Order 1234567890")).toBeVisible();
+  // The order number opens the platform's own order page in a new tab.
+  const orderLink = page.getByRole("link", { name: "Order 1234567890" });
+  await expect(orderLink).toHaveAttribute("href", "/orders/1234567890");
+  await expect(orderLink).toHaveAttribute("target", "_blank");
+  const orderPage = await page.context().newPage();
+  await orderPage.goto("/orders/1234567890");
+  await expect(orderPage.getByRole("heading", { name: "Order 1234567890" })).toBeVisible();
+  // No Captura account in the test setup, so the page says so instead of failing.
+  await expect(orderPage.getByText(/Captura is not connected yet|Captura did not answer/)).toBeVisible();
+  await orderPage.close();
   await page.getByLabel("About").selectOption("Refund or cancel");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect
