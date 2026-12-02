@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind, supportHref } from "@/lib/support/labels";
 import { moveConversation, takeConversation } from "../actions";
+import { labeledMailboxes } from "@/lib/gmail/labeled";
+import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { SubmitButton } from "@/components/submit-button";
 import { ADMIN_ROLES, hasAnyRole, requireStaff } from "@/lib/auth";
@@ -35,7 +37,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .eq("conversation_id", id.data)
       .order("sent_at"),
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
-    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode"]),
+    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning"]),
     supabase.from("support_saved_replies").select("id, title, body").eq("active", true).order("title"),
   ]);
   if (!c) notFound();
@@ -64,6 +66,10 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   // Missing means on, the same rule the mail guard uses.
   const testMode = settings?.find((r) => r.key === "mail.test_mode")?.value !== false;
   const categories = Array.isArray(listed) ? listed.filter((x): x is string => typeof x === "string") : [];
+  const wholeBoxes = settings?.find((r) => r.key === "mail.mailboxes")?.value;
+  const viaLabel = labeledMailboxes(settings ?? [], Array.isArray(wholeBoxes) ? wholeBoxes.filter((x): x is string => typeof x === "string") : [])
+    .find((l) => l.mailbox === c.mailbox.toLowerCase());
+  const planningFrom = savedFrom(settings ?? [], "planning");
   const league = (c.organizations as { name: string } | null)?.name;
   const jobName = (c.jobs as { name: string } | null)?.name;
   const kind = isSupportKind(c.kind) ? c.kind : "customer";
@@ -243,6 +249,12 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               <div>
                 <dt className="text-xs text-muted">Mailbox</dt>
                 <dd className="break-all text-muted">{c.mailbox}</dd>
+                {viaLabel && (
+                  <dd className="mt-1 text-xs text-muted">
+                    Read from this person&apos;s mailbox through their &ldquo;{viaLabel.label}&rdquo; label. A reply from here leaves from
+                    {planningFrom ? ` ${planningFrom}` : " the planning address"} as a new email, not from their mailbox.
+                  </dd>
+                )}
               </div>
             </dl>
           </Card>

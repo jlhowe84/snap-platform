@@ -9,7 +9,15 @@ const FIELDS = [
   { name: "support", label: "Support and everything else", hint: "Support replies, booking confirmations and notices to parents." },
 ] as const;
 
-export function MailFromForm({ mailbox, values }: { mailbox: string; values: { planning: string; support: string } }) {
+export function MailFromForm({
+  mailbox,
+  values,
+  labeled,
+}: {
+  mailbox: string;
+  values: { planning: string; support: string };
+  labeled: { mailbox: string; label: string };
+}) {
   const [state, action, pending] = useActionState<MailFromState, FormData>(saveMailFrom, null);
   useToast(state);
   return (
@@ -35,6 +43,26 @@ export function MailFromForm({ mailbox, values }: { mailbox: string; values: { p
           </label>
         ))}
       </div>
+      <fieldset className="space-y-2 border-t border-line pt-4">
+        <legend className="sr-only">Planning mail sent to one person</legend>
+        <p className="font-medium">Planning mail sent to one person</p>
+        <p className="text-muted">
+          Leagues sometimes write to one person directly. That person puts a Gmail label on the conversation, and the platform reads only the
+          conversations carrying it, nothing else in their mailbox. They appear on the Planning desk, and replies leave from the planning address
+          above. Leave both boxes empty to switch this off.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Their mailbox</span>
+            <input name="label_mailbox" type="email" defaultValue={labeled.mailbox} autoComplete="off" className="rounded-lg border border-line bg-surface px-3 py-2" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Gmail label</span>
+            <input name="label_name" defaultValue={labeled.label} placeholder="Platform" maxLength={60} autoComplete="off" className="rounded-lg border border-line bg-surface px-3 py-2" />
+            <span className="text-xs text-muted">A label that person made in Gmail, spelled the same way.</span>
+          </label>
+        </div>
+      </fieldset>
       <button disabled={pending} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
         {pending ? "Saving…" : "Save addresses"}
       </button>

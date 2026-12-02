@@ -294,8 +294,17 @@ export async function saveMailFrom(_prev: MailFromState, form: FormData): Promis
     if (typed && !isPlainAddress(typed)) return { ok: false, message: `The ${kind} address is not an email address.` };
     rows.push({ company_id: viewer.companyId, key: MAIL_FROM_KEYS[kind], value: typed || null });
   }
+  // One person's own mailbox, read only where they put this label on a conversation.
+  const { cleanLabel } = await import("@/lib/gmail/labeled");
+  const labeledBox = String(form.get("label_mailbox") ?? "").trim().toLowerCase();
+  const label = cleanLabel(String(form.get("label_name") ?? ""));
+  if (labeledBox && !isPlainAddress(labeledBox)) return { ok: false, message: "The labeled mailbox is not an email address." };
+  if (labeledBox && !label) return { ok: false, message: "Enter the Gmail label to read in that mailbox." };
   const supabase = await createClient();
-  const { error } = await supabase.from("settings").upsert(rows, { onConflict: "company_id,key" });
+  const { error } = await supabase.from("settings").upsert(
+    [...rows, { company_id: viewer.companyId, key: "mail.label_mailboxes", value: labeledBox && label ? [{ mailbox: labeledBox, label }] : [] }],
+    { onConflict: "company_id,key" },
+  );
   if (error) return { ok: false, message: "The addresses could not be saved." };
   // Mail already stored that was written to the planning address moves to the planning desk.
   const { data: moved } = await supabase.rpc("support_reclassify");

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { attachmentsOf, parseThread, type Attachment } from "./parse";
 import { fromAddresses } from "@/lib/mail/from";
+import { labeledMailboxes, openLabeledMailbox } from "@/lib/gmail/labeled";
 
 // Brings mail from the company's support mailboxes into the support desk.
 // A server job, so it uses the service role. It only reads Gmail: nothing is
@@ -104,7 +105,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
       .from("settings")
       .select("key, value")
       .eq("company_id", company.id)
-      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules", "mail.from_planning", "mail.from_support"]);
+      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules", "mail.from_planning", "mail.from_support", "mail.label_mailboxes"]);
     const settings = syncSettings(rows ?? []);
     if (!onlyCompanyId && !settings.enabled) continue;
     const boxes = allowedMailboxes(rows ?? []);
@@ -222,6 +223,61 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
       }
       if (result.error) {
         await admin.rpc("support_sync_mark", { p_company: company.id, p_mailbox: mailbox, p_error: result.error });
+      }
+    }
+
+    // A person's own mailbox, read only where they put their label on a
+    // conversation (lib/gmail/labeled.ts). Every labeled thread is looked at
+    // each run, because a label can go on an old conversation; storing a
+    // thread twice changes nothing.
+    for (const lm of labeledMailboxes(rows ?? [], boxes)) {
+      const result: SyncResult = { company: company.id, mailbox: lm.mailbox, threads: 0, conversations: 0, messages: 0, partial: false, error: keyError };
+      results.push(result);
+      if (!sa) continue;
+      try {
+        const reader = await openLabeledMailbox(sa, lm);
+        const sendsAs = fromAddresses(rows ?? []);
+        const own = [...boxes, ...sendsAs, ...settings.ownAddresses, lm.mailbox];
+        const started = Date.now();
+        const ids = await reader.threadIds();
+        for (let i = 0; i < ids.length; i += AT_ONCE) {
+          if (Date.now() - started > BUDGET_MS) {
+            result.partial = true;
+            break;
+          }
+          await Promise.all(
+            ids.slice(i, i + AT_ONCE).map(async (id) => {
+              const raw = await reader.thread(id);
+              if (!raw) return;
+              const thread = parseThread(raw, own, [], [...boxes, ...sendsAs]);
+              result.threads += 1;
+              if (thread.messages.length === 0) return;
+              const { data, error: ingestError } = await admin.rpc("support_ingest", {
+                p_company: company.id,
+                p_mailbox: lm.mailbox,
+                p_thread_id: thread.threadId,
+                p_subject: thread.subject,
+                p_messages: thread.messages,
+              });
+              if (ingestError) throw new Error(`Could not store a thread (${ingestError.code ?? "error"})`);
+              const out = data as { created?: boolean; added?: number } | null;
+              if (out?.created) result.conversations += 1;
+              result.messages += out?.added ?? 0;
+              await admin.rpc("support_set_attachments", {
+                p_company: company.id,
+                p_items: thread.messages.map((m) => ({ id: m.id, attachments: m.attachments })),
+              });
+            }),
+          );
+        }
+        if (!result.partial) {
+          await admin.rpc("support_sync_mark", { p_company: company.id, p_mailbox: lm.mailbox, p_through: new Date(started).toISOString() });
+        }
+      } catch (e) {
+        result.error = e instanceof Error ? e.message.slice(0, 300) : "The sync failed.";
+      }
+      if (result.error) {
+        await admin.rpc("support_sync_mark", { p_company: company.id, p_mailbox: lm.mailbox, p_error: result.error });
       }
     }
   }

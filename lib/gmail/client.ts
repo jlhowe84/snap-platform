@@ -153,7 +153,14 @@ export function createGmailClient(
       get<{ threads?: { id: string }[]; nextPageToken?: string }>(
         `threads?maxResults=50&q=${encodeURIComponent(q)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
       ),
-    /** One thread with its messages. Only lib/support/sync.ts calls this. */
+    /** The mailbox's labels: names and ids, no mail. Only lib/gmail/labeled.ts calls this. */
+    labels: () => get<{ labels?: { id: string; name: string; type?: string }[] }>("labels"),
+    /** Thread ids that carry one label. Only lib/gmail/labeled.ts calls this. */
+    listLabelThreads: (labelId: string, q: string, pageToken?: string) =>
+      get<{ threads?: { id: string }[]; nextPageToken?: string }>(
+        `threads?maxResults=50&labelIds=${encodeURIComponent(labelId)}&q=${encodeURIComponent(q)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+      ),
+    /** One thread with its messages. Only lib/support/sync.ts and lib/gmail/labeled.ts call this. */
     getThread: (id: string) => get<GmailThread>(`threads/${encodeURIComponent(id)}?format=full`),
     /**
      * Message ids matching a Gmail search. Only lib/lab/sync.ts calls this,
