@@ -313,3 +313,34 @@ export async function saveMailFrom(_prev: MailFromState, form: FormData): Promis
   const extra = typeof moved === "number" && moved > 0 ? ` ${moved} stored ${moved === 1 ? "conversation" : "conversations"} moved to planning mail.` : "";
   return { ok: true, message: `Saved. New mail leaves from these addresses.${extra}` };
 }
+
+export type SupportFilingState = { ok: boolean; message: string } | null;
+
+// The support desk's "About" list, whether new conversations are filed
+// automatically, and the company's link to an order in its order system.
+export async function saveSupportFiling(_prev: SupportFilingState, form: FormData): Promise<SupportFilingState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  if (!viewer.companyId) return { ok: false, message: "No company on this account." };
+  const { cleanCategories, isOrderPattern, CATEGORIES_MAX } = await import("@/lib/support/file-read");
+  const lines = String(form.get("categories") ?? "").split(/\r?\n/);
+  if (lines.filter((l) => l.trim()).length > CATEGORIES_MAX) return { ok: false, message: `Keep the list to ${CATEGORIES_MAX} lines at most.` };
+  const categories = cleanCategories(lines);
+  if (categories.length < 2) return { ok: false, message: "List at least two things a conversation can be about, one per line." };
+  const pattern = String(form.get("order_url") ?? "").trim();
+  if (pattern && !isOrderPattern(pattern)) {
+    return { ok: false, message: "The order link must start with https:// and hold {order} where the order number goes." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.from("settings").upsert(
+    [
+      { company_id: viewer.companyId, key: "support.categories", value: categories },
+      { company_id: viewer.companyId, key: "support.auto_file", value: form.get("auto_file") === "on" },
+      { company_id: viewer.companyId, key: "captura.order_url", value: pattern || null },
+    ],
+    { onConflict: "company_id,key" },
+  );
+  if (error) return { ok: false, message: "The support desk settings could not be saved." };
+  revalidatePath("/settings");
+  revalidatePath("/support");
+  return { ok: true, message: "Saved." };
+}

@@ -11,6 +11,8 @@ import { CompanySettingsForm } from "./company-settings";
 import { InvoiceFolder } from "./invoice-folder";
 import { CrewTexts } from "./texts";
 import { MailFromForm } from "./mail-from";
+import { SupportFilingForm } from "./support-filing";
+import { categoriesFrom } from "@/lib/support/file-read";
 import { savedFrom } from "@/lib/mail/from";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
 import { smsSettingsFrom } from "@/lib/sms/guard";
@@ -237,6 +239,19 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               </li>
             ))}
           </ul>
+        </Card>
+        )}
+
+        {tab === "assistant" && (
+        <Card title="Support desk filing" className="xl:col-span-2">
+          <SupportFilingForm
+            categories={categoriesFrom((settings ?? []).find((x) => x.key === "support.categories")?.value)}
+            autoFile={(settings ?? []).find((x) => x.key === "support.auto_file")?.value !== false}
+            orderUrl={(() => {
+              const v = (settings ?? []).find((x) => x.key === "captura.order_url")?.value;
+              return typeof v === "string" ? v : "";
+            })()}
+          />
         </Card>
         )}
 

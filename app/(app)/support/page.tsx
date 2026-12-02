@@ -25,7 +25,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
 
   let q = supabase
     .from("support_conversations")
-    .select("id, subject, customer_name, customer_email, status, category, kind, assignee_id, last_message_at, last_inbound_at, organizations(name), jobs(name)")
+    .select("id, subject, customer_name, customer_email, status, category, sentiment, kind, assignee_id, last_message_at, last_inbound_at, organizations(name), jobs(name)")
     .order("last_message_at", { ascending: !term && view.key !== "closed", nullsFirst: false })
     .limit(100);
   if (term) {
@@ -161,6 +161,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
                       <p className="flex flex-wrap items-center gap-2 text-sm">
                         <Pill tone={SUPPORT_STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Pill>
                         {term && <Pill tone="muted">{c.kind === "planning" ? "Planning" : "Customer"}</Pill>}
+                        {c.sentiment === "upset" && <Pill tone="risk">Upset</Pill>}
                         <span className="truncate font-medium">{c.subject}</span>
                       </p>
                       <p className="mt-0.5 text-sm text-muted">
