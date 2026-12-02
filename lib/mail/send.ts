@@ -8,6 +8,7 @@ import { newPortalToken, portalLinkExpiry } from "@/lib/portal/token";
 import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
 import { buildMime, isPlainAddress, toRaw } from "./mime";
 import { fieldHasAddress } from "@/lib/mail/addresses";
+import { fromAddress, mailKindForAction } from "./from";
 
 // The one place an approved draft becomes an email. It runs on the server
 // with the service role, after the caller has checked the signed-in person.
@@ -45,13 +46,13 @@ export async function sendApprovedAction(companyId: string, actionId: string, ba
     .from("settings")
     .select("key, value")
     .eq("company_id", companyId)
-    .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.send_from"]);
+    .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.send_from", "mail.from_planning", "mail.from_support"]);
   const settings = mailSettingsFrom(rows ?? []);
   if (settings.testMode && !settings.testRecipient) {
     return { ok: false, message: "No test address is set yet, so nothing was sent." };
   }
-  const from = senderMailbox(rows ?? []);
-  if (!from) return { ok: false, message: "No mailbox is set up to send from." };
+  const mailbox = senderMailbox(rows ?? []);
+  if (!mailbox) return { ok: false, message: "No mailbox is set up to send from." };
 
   let sa;
   try {
@@ -95,13 +96,15 @@ export async function sendApprovedAction(companyId: string, actionId: string, ba
     }
 
     const guarded = guardMail({ to: intended, subject: claim.draft.subject }, settings);
-    const gmail = createGmailClient(sa, from, allowedMailboxes(rows ?? []));
+    const from = fromAddress(rows ?? [], mailKindForAction(claim.action_type_key), mailbox);
+    const gmail = createGmailClient(sa, mailbox, allowedMailboxes(rows ?? []));
     const sent = await gmail.sendRaw(toRaw(buildMime({ from, to: guarded.to, subject: guarded.subject, body })));
 
     await finish(true, {
       sent_at: new Date().toISOString(),
       message_id: sent.id,
       from,
+      mailbox,
       sent_to: guarded.to,
       intended_to: intended,
       test_mode: settings.testMode,

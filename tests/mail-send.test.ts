@@ -82,6 +82,15 @@ beforeEach(() => {
 });
 
 describe("sending an approved draft", () => {
+  it("sends planning mail from the planning address, through the same mailbox", async () => {
+    state.settings.push({ key: "mail.from_planning", value: "Planning@Snap.example" }, { key: "mail.from_support", value: "care@snap.example" });
+    const r = await sendApprovedAction("co", "act", "https://app.example/");
+    expect(r.ok).toBe(true);
+    expect(state.raw[0].split("\r\n\r\n")[0]).toContain("From: planning@snap.example\r\n");
+    const finish = state.rpc.find((c) => c.name === "action_send_finish")!;
+    expect(finish.args.p_result).toMatchObject({ from: "planning@snap.example", mailbox: "box@snap.example" });
+  });
+
   it("sends to the test address only while test mode is on", async () => {
     const r = await sendApprovedAction("co", "act", "https://app.example/");
     expect(r).toEqual({ ok: true, sentTo: ["owner@snap.example"], testMode: true });

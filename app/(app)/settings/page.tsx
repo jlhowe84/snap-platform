@@ -10,6 +10,8 @@ import { CapturaTest } from "./captura-test";
 import { CompanySettingsForm } from "./company-settings";
 import { InvoiceFolder } from "./invoice-folder";
 import { CrewTexts } from "./texts";
+import { MailFromForm } from "./mail-from";
+import { savedFrom } from "@/lib/mail/from";
 import { smsSettingsFrom } from "@/lib/sms/guard";
 import { policiesFrom } from "@/lib/sms/links";
 import { formatUsMobile } from "@/lib/sms/phone";
@@ -334,6 +336,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <p className="text-sm text-muted">
             The steps each job follows: wording, timing, who does it, the order, and which ones show on the Captura setup list.
           </p>
+        </Card>
+        )}
+
+        {tab === "integrations" && (
+        <Card title="Mail addresses" className="xl:col-span-2">
+          <MailFromForm
+            mailbox={(() => {
+              const v = (settings ?? []).find((x) => x.key === "mail.mailboxes")?.value;
+              return Array.isArray(v) && typeof v[0] === "string" ? v[0] : "";
+            })()}
+            values={{ planning: savedFrom(settings ?? [], "planning") ?? "", support: savedFrom(settings ?? [], "support") ?? "" }}
+          />
         </Card>
         )}
 

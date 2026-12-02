@@ -100,6 +100,7 @@ export async function emailAgreementCopy(signatureId: string, siteUrl?: string):
     );
     return await sendSystemMail(sig.company_id, {
       to: [sig.signer_email],
+      as: "planning",
       subject: message.subject,
       body: message.body,
       attachments: [{ filename: agreementFilename(league), contentType: "application/pdf", content: new Uint8Array(await file.arrayBuffer()) }],

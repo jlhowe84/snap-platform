@@ -5,6 +5,7 @@ import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/g
 import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
 import { buildMime, isPlainAddress, replySubject, toRaw } from "./mime";
 import { firstNameOf } from "@/lib/support/saved";
+import { fromAddress, replyKind } from "./from";
 
 // A support reply written by a person. It runs on the server with the service
 // role, after the caller has checked the signed-in person may work the
@@ -46,7 +47,7 @@ export async function sendSupportReply(input: {
       .from("settings")
       .select("key, value")
       .eq("company_id", input.companyId)
-      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes"]),
+      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.from_planning", "mail.from_support"]),
     admin.from("profiles").select("full_name").eq("id", input.authorId).eq("company_id", input.companyId).maybeSingle(),
     admin.from("companies").select("name").eq("id", input.companyId).maybeSingle(),
   ]);
@@ -59,8 +60,8 @@ export async function sendSupportReply(input: {
     return { ok: false, message: "No test address is set yet, so nothing was sent." };
   }
   const boxes = allowedMailboxes(rows ?? []);
-  const from = conversation.mailbox.toLowerCase();
-  if (!boxes.includes(from)) return { ok: false, message: "This conversation's mailbox is no longer set up to send from." };
+  const mailbox = conversation.mailbox.toLowerCase();
+  if (!boxes.includes(mailbox)) return { ok: false, message: "This conversation's mailbox is no longer set up to send from." };
 
   let sa;
   try {
@@ -71,7 +72,17 @@ export async function sendSupportReply(input: {
   if (!sa) return { ok: false, message: "No Workspace key is stored yet." };
 
   try {
-    const gmail = createGmailClient(sa, from, boxes);
+    const gmail = createGmailClient(sa, mailbox, boxes);
+    // Answer from the address the person wrote to (planning or support).
+    const { data: lastIn } = await admin
+      .from("support_messages")
+      .select("to_addresses, cc_addresses")
+      .eq("conversation_id", conversation.id)
+      .eq("direction", "in")
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const from = fromAddress(rows ?? [], replyKind(rows ?? [], [...(lastIn?.to_addresses ?? []), ...(lastIn?.cc_addresses ?? [])]), mailbox);
     const guarded = guardMail({ to: [to], subject: replySubject(conversation.subject) }, settings);
 
     // Only a live reply joins the customer's thread.
