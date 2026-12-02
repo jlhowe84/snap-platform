@@ -177,13 +177,13 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .limit(1)
       .maybeSingle(),
   ]);
-  // Planning mail tied to this job, newest first. Only the support desk's roles can open one.
+  // Mail tied to this job (planning mail, and customer conversations attached by hand or by an order), newest first.
+  // Only the support desk's roles can open one.
   const { data: planningMail } = office
     ? await supabase
         .from("support_conversations")
-        .select("id, subject, customer_name, customer_email, status, last_message_at")
+        .select("id, subject, customer_name, customer_email, status, last_message_at, kind")
         .eq("job_id", id)
-        .eq("kind", "planning")
         .is("blocked_at", null)
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(8)
@@ -930,8 +930,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
           </Card>
 
           {office && (
-            <Card title="Planning mail" action={<Link href={`/support/new?job=${id}`} className="text-sm font-semibold text-accent hover:underline">New email</Link>}>
-              {(planningMail?.length ?? 0) === 0 && <p className="text-sm text-muted">No planning mail for this job yet.</p>}
+            <Card title="Mail" action={<Link href={`/support/new?job=${id}`} className="text-sm font-semibold text-accent hover:underline">New email</Link>}>
+              {(planningMail?.length ?? 0) === 0 && <p className="text-sm text-muted">No mail for this job yet.</p>}
               <ul className="divide-y divide-line text-sm">
                 {planningMail!.map((m) => (
                   <li key={m.id}>
@@ -940,6 +940,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                       <span className="block text-xs text-muted">
                         {m.customer_name ?? m.customer_email ?? "Unknown sender"}
                         {m.last_message_at ? ` · ${new Date(m.last_message_at).toLocaleDateString("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric" })}` : ""}
+                        {m.kind === "customer" ? " · customer support" : ""}
                         {m.status === "new" || m.status === "open" ? " · needs a reply" : ""}
                       </span>
                     </Link>

@@ -34,30 +34,18 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
+  // One question for the person, their roles and their company: this runs on
+  // every page, so it is not asked in three parts.
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, email, full_name, company_id")
+    .select("id, email, full_name, company_id, profile_roles(role), companies(name, slug, time_zone)")
     .eq("id", user.id)
     .maybeSingle();
-
-  const { data: roleRows } = await supabase
-    .from("profile_roles")
-    .select("role")
-    .eq("profile_id", user.id);
-
-  let companyName: string | null = null;
-  let companySlug: string | null = null;
-  let timeZone = "America/New_York";
-  if (profile?.company_id) {
-    const { data: company } = await supabase
-      .from("companies")
-      .select("name, slug, time_zone")
-      .eq("id", profile.company_id)
-      .maybeSingle();
-    companyName = company?.name ?? null;
-    companySlug = company?.slug ?? null;
-    timeZone = company?.time_zone ?? timeZone;
-  }
+  const roleRows = (profile?.profile_roles ?? []) as { role: AppRole }[];
+  const company = (profile?.companies ?? null) as { name: string; slug: string; time_zone: string | null } | null;
+  const companyName = company?.name ?? null;
+  const companySlug = company?.slug ?? null;
+  const timeZone = company?.time_zone ?? "America/New_York";
 
   return {
     id: user.id,
@@ -67,7 +55,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     companyName,
     companySlug,
     timeZone,
-    roles: (roleRows ?? []).map((r) => r.role),
+    roles: roleRows.map((r) => r.role),
   };
 });
 

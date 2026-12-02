@@ -1059,6 +1059,8 @@ select t.count_is($$select count(*) from public.support_conversations where id =
 select t.login('support');
 select t.fails($$select count(*) from public.support_sync_state$$, 'people cannot read the mail sync state');
 select t.works($$update public.support_conversations set assignee_id = '10000000-0000-0000-0000-000000000004', status = 'open', category = 'order' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'support takes a conversation');
+select t.works($$update public.support_conversations set job_id = (select id from public.jobs where company_id = 'a0000000-0000-0000-0000-00000000000a' order by name limit 1) where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'support attaches a conversation to a job by hand');
+select t.works($$update public.support_conversations set job_id = null where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'support removes a conversation from its job');
 select t.fails($$update public.support_conversations set customer_email = 'else@test.invalid' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'the mail facts of a conversation cannot be changed');
 select t.fails($$update public.support_conversations set company_id = 'b0000000-0000-0000-0000-00000000000b' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'a conversation cannot be moved to another company');
 select t.fails($$delete from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'a conversation cannot be deleted');

@@ -55,6 +55,21 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   await expect(page.getByRole("main").getByText(/The conversation is closed\./)).toBeVisible();
   await expect.poll(async () => (await admin().from("support_conversations").select("status").eq("id", convo!.id).single()).data?.status).toBe("closed");
 
+  // A conversation is attached to a job by hand and then shows on that job.
+  await page.getByRole("button", { name: "Attach to a job" }).click();
+  await page.getByRole("listbox", { name: "Job" }).selectOption({ index: 0 });
+  await page.getByRole("button", { name: "Attach", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Change job" })).toBeVisible();
+  const attached = (await admin().from("support_conversations").select("job_id").eq("id", convo!.id).single()).data?.job_id;
+  expect(attached).toBeTruthy();
+  const jobPage = await page.context().newPage();
+  await jobPage.goto(`/jobs/${attached}`);
+  await expect(jobPage.getByRole("link", { name: /Where is my order\?/ })).toBeVisible();
+  await jobPage.close();
+  await page.getByRole("button", { name: "Change job" }).click();
+  await page.getByRole("button", { name: "Remove from job" }).click();
+  await expect(page.getByRole("button", { name: "Attach to a job" })).toBeVisible();
+
   // The server files the conversation; the desk sees the pick and can change it.
   const { data: owner } = await admin().from("support_conversations").select("company_id").eq("id", convo!.id).single();
   const filed = await admin().rpc("support_file_finish", {
