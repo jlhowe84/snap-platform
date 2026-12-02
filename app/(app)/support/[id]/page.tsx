@@ -8,6 +8,7 @@ import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind, supportHref } from "@/lib/support/labels";
 import { moveConversation, takeConversation } from "../actions";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
+import { bodyPieces, linkSite } from "@/lib/support/display";
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { SubmitButton } from "@/components/submit-button";
@@ -57,6 +58,17 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   };
   const [{ data: prev }, { data: next }] = await Promise.all([neighbour(true), neighbour(false)]);
   const step = "inline-flex min-h-12 items-center rounded-lg border border-line px-3 text-sm font-medium sm:min-h-9";
+
+  // Earlier conversations with the same person, newest first.
+  const { data: earlier } = c.customer_email
+    ? await supabase
+        .from("support_conversations")
+        .select("id, subject, status, category, kind, last_message_at")
+        .ilike("customer_email", c.customer_email.replace(/[\\%_]/g, "\\$&"))
+        .neq("id", c.id)
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(6)
+    : { data: null };
 
   const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name]));
   const desk = (people ?? [])
@@ -137,7 +149,17 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                   </span>
                   <span className="mt-1 block truncate pl-5 text-sm text-muted group-open:hidden">{body.replace(/\s+/g, " ").slice(0, 160)}</span>
                 </summary>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] px-4 pb-4 text-sm">{body}</p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] px-4 pb-4 text-sm">
+                  {bodyPieces(body).map((piece, n) =>
+                    piece.href ? (
+                      <a key={n} href={piece.href} target="_blank" rel="noopener noreferrer nofollow" title={`Opens ${linkSite(piece.href)}`} className="text-accent underline-offset-2 hover:underline">
+                        {piece.text}
+                      </a>
+                    ) : (
+                      piece.text
+                    ),
+                  )}
+                </p>
                 {files.length > 0 && (
                   <div className="space-y-3 border-t border-line px-4 py-3">
                     {pictures.length > 0 && (
@@ -258,6 +280,30 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               </div>
             </dl>
           </Card>
+
+          {c.customer_email && (
+            <Card title="Earlier conversations">
+              {(earlier?.length ?? 0) === 0 ? (
+                <p className="text-sm text-muted">None from this address.</p>
+              ) : (
+                <ul className="divide-y divide-line text-sm">
+                  {earlier!.map((e) => (
+                    <li key={e.id}>
+                      <Link href={`/support/${e.id}`} className="block py-2 hover:text-accent">
+                        <span className="block truncate font-medium">{e.subject}</span>
+                        <span className="block text-xs text-muted">
+                          {e.last_message_at ? new Date(e.last_message_at).toLocaleDateString("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric", year: "numeric" }) : "No date"}
+                          {` · ${SUPPORT_STATUS_LABEL[e.status]}`}
+                          {e.category ? ` · ${e.category}` : ""}
+                          {e.kind !== c.kind ? ` · ${e.kind === "planning" ? "Planning" : "Customer support"}` : ""}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
         </div>
       </div>
     </>
