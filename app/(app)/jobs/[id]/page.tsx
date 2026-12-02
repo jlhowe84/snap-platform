@@ -928,8 +928,9 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             {office && <DayPageForm jobId={id} page={dayPage ?? null} />}
           </Card>
 
-          {(planningMail?.length ?? 0) > 0 && (
-            <Card title="Planning mail" action={<Link href="/support?kind=planning" className="text-sm text-muted hover:text-accent">All planning mail</Link>}>
+          {office && (
+            <Card title="Planning mail" action={<Link href={`/support/new?job=${id}`} className="text-sm font-semibold text-accent hover:underline">New email</Link>}>
+              {(planningMail?.length ?? 0) === 0 && <p className="text-sm text-muted">No planning mail for this job yet.</p>}
               <ul className="divide-y divide-line text-sm">
                 {planningMail!.map((m) => (
                   <li key={m.id}>

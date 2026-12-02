@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Row = { key: string; value: unknown };
-const state: { settings: Row[]; rpc: { name: string; args: Record<string, unknown> }[]; raw: string[]; links: unknown[] } = {
+const state: { settings: Row[]; rpc: { name: string; args: Record<string, unknown> }[]; raw: string[]; links: unknown[]; approver: { full_name: string } | null } = {
+  approver: null,
   settings: [],
   rpc: [],
   raw: [],
@@ -22,8 +23,10 @@ function table(name: string) {
         : name === "photo_days"
           ? { data: [{ date: "2027-04-24" }] }
           : { data: [] };
+  const one = name === "profiles" ? state.approver : name === "companies" ? { name: "Snap Example" } : null;
   const chain: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) chain[m] = () => chain;
+  chain.maybeSingle = async () => ({ data: one });
   chain.then = (resolve: (v: unknown) => unknown) => resolve(result);
   chain.insert = (row: unknown) => {
     state.links.push(row);
@@ -79,6 +82,7 @@ beforeEach(() => {
   state.rpc = [];
   state.raw = [];
   state.links = [];
+  state.approver = null;
 });
 
 describe("sending an approved draft", () => {
@@ -86,9 +90,17 @@ describe("sending an approved draft", () => {
     state.settings.push({ key: "mail.from_planning", value: "Planning@Snap.example" }, { key: "mail.from_support", value: "care@snap.example" });
     const r = await sendApprovedAction("co", "act", "https://app.example/");
     expect(r.ok).toBe(true);
-    expect(state.raw[0].split("\r\n\r\n")[0]).toContain("From: planning@snap.example\r\n");
+    expect(state.raw[0].split("\r\n\r\n")[0]).toContain('From: "Snap Example" <planning@snap.example>\r\n');
     const finish = state.rpc.find((c) => c.name === "action_send_finish")!;
     expect(finish.args.p_result).toMatchObject({ from: "planning@snap.example", mailbox: "box@snap.example" });
+  });
+
+  it("names the person who approved it beside the address", async () => {
+    state.approver = { full_name: "Alex Rivera" };
+    await sendApprovedAction("co", "act", "https://app.example/");
+    expect(state.raw[0].split("\r\n\r\n")[0]).toContain('From: "Alex at Snap Example" <box@snap.example>\r\n');
+    const finish = state.rpc.find((c) => c.name === "action_send_finish")!;
+    expect(finish.args.p_result).toMatchObject({ from_name: "Alex at Snap Example" });
   });
 
   it("sends to the test address only while test mode is on", async () => {
@@ -97,7 +109,7 @@ describe("sending an approved draft", () => {
     expect(state.raw).toHaveLength(1);
     const headers = state.raw[0].split("\r\n\r\n")[0];
     expect(headers).toContain("To: owner@snap.example\r\n");
-    expect(headers).toContain("From: box@snap.example\r\n");
+    expect(headers).toContain('From: "Snap Example" <box@snap.example>\r\n');
     expect(headers).toContain("Subject: [TEST to coach@league.example] Your photo day");
     expect(headers.split("\r\n").filter((l) => l.startsWith("To:") && l.includes("league.example"))).toHaveLength(0);
   });
