@@ -27,7 +27,6 @@ export function LeagueSearch({ rows }: { rows: LeagueRow[] }) {
           {query.trim() ? `${shown.size} of ${rows.length} leagues` : `${rows.length} leagues`}
         </p>
       </div>
-      {/* Rows are hidden, not removed, so a logo upload in progress is not lost while typing. */}
       <ul className="divide-y divide-line">
         {rows.map((r) => (
           <li key={r.id} hidden={!shown.has(r.id)} className="flex items-center gap-3 hover:bg-surface-2 [&[hidden]]:hidden">

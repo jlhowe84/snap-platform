@@ -5,7 +5,6 @@ import { createClient } from "@/lib/supabase/server";
 import { ButtonLink, Card, Empty, PageHeader, Pill } from "@/components/ui";
 import { logoThumbUrls } from "@/lib/logos/files";
 import { logoShowsInline } from "@/lib/logos/types";
-import { OfficeLogoUpload } from "./logo-upload";
 import { LeagueSearch } from "./league-search";
 import { plain } from "@/lib/search-words";
 
@@ -88,7 +87,7 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
                       {!o.active && " · inactive"}
                     </p>
                   </Link>
-                  <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-2">
+                  <div className="flex w-16 shrink-0 items-center justify-end pr-2">
                     {logo &&
                       (thumbs.get(logo.storage_path) ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -98,11 +97,7 @@ export default async function LeaguesPage({ searchParams }: PageProps<"/leagues"
                           On file
                         </span>
                       ))}
-                    {office ? (
-                      <OfficeLogoUpload orgId={o.id} label={logo ? "Replace" : "Add logo"} compact />
-                    ) : (
-                      !logo && <span className="text-xs text-muted">No logo</span>
-                    )}
+                    {!logo && <span className="text-xs text-muted">No logo</span>}
                   </div>
                 </>
               );
