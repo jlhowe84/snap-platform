@@ -24,19 +24,17 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const office = hasAnyRole(viewer, OFFICE_ROLES);
   const admin = hasAnyRole(viewer, ADMIN_ROLES);
 
-  // Unread notices for the badge. RLS returns only this person's own.
-  const supabase = await createClient();
-  const { count: unread } = await supabase.from("notices").select("id", { count: "exact", head: true }).is("read_at", null);
-
   const desk = hasAnyRole(viewer, ["owner", "admin", "office", "support"]);
   const support = office || viewer.roles.includes("support");
-  // Waiting work shows as a count on its menu entry, so nobody has to open a page to find out.
-  const [{ count: needReply }, { count: drafts }] = support
-    ? await Promise.all([
-        supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"]),
-        supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed"),
-      ])
-    : [{ count: 0 }, { count: 0 }];
+  // Counts for the menu, asked for together: unread notices (RLS returns only
+  // this person's own) and, for the desk, the work that is waiting.
+  const supabase = await createClient();
+  const none = Promise.resolve({ count: 0 });
+  const [{ count: unread }, { count: needReply }, { count: drafts }] = await Promise.all([
+    supabase.from("notices").select("id", { count: "exact", head: true }).is("read_at", null),
+    support ? supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"]) : none,
+    support ? supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed") : none,
+  ]);
   const crew = viewer.roles.includes("crew");
 
   // The menu, grouped by what the work is. A new staff page goes in the group

@@ -167,6 +167,34 @@ const AFTER = ["waiting_customer", "open", "closed"] as const;
  * Sends a reply to the customer from the conversation's mailbox. While test
  * mode is on it goes to the test address only and is kept as a note.
  */
+/**
+ * Attaches a conversation to a job by hand, or removes it from its job. The
+ * league follows the job. RLS decides which jobs and conversations the person
+ * can reach.
+ */
+export async function attachJob(id: string, _prev: SupportState, form: FormData): Promise<SupportState> {
+  await requireStaff(SUPPORT_ROLES);
+  const conversationId = z.uuid().safeParse(id);
+  if (!conversationId.success) return { ok: false, message: "That conversation was not found." };
+  const supabase = await createClient();
+  let change: { job_id: string | null; organization_id?: string | null };
+  if (form.get("remove") === "1") {
+    change = { job_id: null };
+  } else {
+    const jobId = z.uuid().safeParse(form.get("job"));
+    if (!jobId.success) return { ok: false, message: "Pick a job from the list first." };
+    const { data: job } = await supabase.from("jobs").select("id, org_id").eq("id", jobId.data).maybeSingle();
+    if (!job) return { ok: false, message: "That job was not found." };
+    change = { job_id: job.id, organization_id: job.org_id };
+  }
+  const { data, error } = await supabase.from("support_conversations").update(change).eq("id", conversationId.data).select("id, job_id");
+  if (error || !data?.length) return { ok: false, message: "The job could not be saved. Try again." };
+  revalidatePath(`/support/${conversationId.data}`);
+  revalidatePath("/support");
+  if (change.job_id) revalidatePath(`/jobs/${change.job_id}`);
+  return { ok: true, message: change.job_id ? "Attached to the job." : "Removed from the job." };
+}
+
 /** Closes a conversation without sending anything. */
 export async function closeConversation(id: string): Promise<SupportState> {
   await requireStaff(SUPPORT_ROLES);
@@ -384,4 +412,28 @@ export async function saveSignature(personId: string, _prev: SupportState, form:
   if (error || !data?.length) return { ok: false, message: "The signature could not be saved." };
   revalidatePath("/support");
   return { ok: true, message: empty ? "Signature removed." : "Signature saved." };
+}
+
+export type JobOption = { id: string; label: string };
+
+/** Every job the person can see, newest photo day first, for attaching a conversation by hand. */
+export async function jobChoices(): Promise<JobOption[]> {
+  await requireStaff(SUPPORT_ROLES);
+  const supabase = await createClient();
+  const [{ data: allJobs }, { data: jobDays }] = await Promise.all([
+    supabase.from("jobs").select("id, name, organizations(name)").limit(3000),
+    supabase.from("photo_days").select("job_id, date").order("date").limit(10000),
+  ]);
+  const firstDay = new Map<string, string>();
+  for (const d of jobDays ?? []) if (!firstDay.has(d.job_id)) firstDay.set(d.job_id, d.date);
+  const monthOf = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
+  return (allJobs ?? [])
+    .map((j) => {
+      const day = firstDay.get(j.id) ?? null;
+      const org = (j.organizations as { name: string } | null)?.name;
+      const name = org && !j.name.toLowerCase().includes(org.toLowerCase()) ? `${org}: ${j.name}` : j.name;
+      return { id: j.id, day, label: day ? `${name} (${monthOf.format(new Date(`${day}T00:00:00Z`))})` : `${name} (no photo day)` };
+    })
+    .sort((a, b) => (b.day ?? "0").localeCompare(a.day ?? "0") || a.label.localeCompare(b.label))
+    .map(({ id, label }) => ({ id, label }));
 }

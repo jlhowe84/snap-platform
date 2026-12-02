@@ -14,6 +14,7 @@ import { categoriesFrom, isSentiment, SENTIMENT_LABEL } from "@/lib/support/file
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { BlockSender } from "./block";
+import { AttachJob } from "./job";
 import { blockableDomain } from "@/lib/support/blocked";
 import { SubmitButton } from "@/components/submit-button";
 import { ADMIN_ROLES, hasAnyRole, requireStaff } from "@/lib/auth";
@@ -30,7 +31,8 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   if (!id.success) notFound();
   const supabase = await createClient();
 
-  const [{ data: c }, { data: messages }, { data: people }, { data: settings }, { data: saved }] = await Promise.all([
+  // Everything that needs only the address of the page is asked for at once.
+  const [{ data: c }, { data: messages }, { data: people }, { data: settings }, { data: saved }, { data: me }, { count: caseCount }, { data: orders }] = await Promise.all([
     supabase
       .from("support_conversations")
       .select("id, subject, customer_name, customer_email, status, blocked_at, category, category_by, sentiment, order_numbers, file_status, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
@@ -44,13 +46,15 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
     supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning"]),
     supabase.from("support_saved_replies").select("id, title, body").eq("active", true).order("title"),
+    supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle(),
+    // Only an owner or admin can read the test set, so for anyone else this stays at none.
+    supabase.from("eval_cases").select("id", { count: "exact", head: true }).eq("source_conversation_id", id.data),
+    // Orders this conversation concerns: the numbers the customer wrote, and orders bought with their address.
+    supabase.rpc("support_conversation_orders", { p_conversation: id.data }),
   ]);
   if (!c) notFound();
-  const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
   // Cleaned again on the way out: what is stored is never trusted as it stands.
   const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
-  // Only an owner or admin can read the test set, so for anyone else this stays false.
-  const { count: caseCount } = await supabase.from("eval_cases").select("id", { count: "exact", head: true }).eq("source_conversation_id", c.id);
   const inTestSet = (caseCount ?? 0) > 0;
 
   // Previous and Next walk the "Needs a reply" list in its own order (longest
@@ -63,12 +67,11 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .limit(1)
       .maybeSingle();
   };
-  const [{ data: prev }, { data: next }] = await Promise.all([neighbour(true), neighbour(false)]);
   const step = "inline-flex min-h-12 items-center rounded-lg border border-line px-3 text-sm font-medium sm:min-h-9";
 
   // Earlier conversations with the same person, newest first.
-  const { data: earlier } = c.customer_email
-    ? await supabase
+  const earlierAsk = c.customer_email
+    ? supabase
         .from("support_conversations")
         .select("id, subject, status, category, kind, last_message_at")
         .ilike("customer_email", c.customer_email.replace(/[\\%_]/g, "\\$&"))
@@ -76,7 +79,8 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
         .is("blocked_at", null)
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(6)
-    : { data: null };
+    : Promise.resolve({ data: null });
+  const [{ data: prev }, { data: next }, { data: earlier }] = await Promise.all([neighbour(true), neighbour(false), earlierAsk]);
 
   const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name]));
   const desk = (people ?? [])
@@ -86,8 +90,6 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   // Missing means on, the same rule the mail guard uses.
   const testMode = settings?.find((r) => r.key === "mail.test_mode")?.value !== false;
   const categories = categoriesFrom(listed);
-  // Orders this conversation concerns: the numbers the customer wrote, and orders bought with their address.
-  const { data: orders } = await supabase.rpc("support_conversation_orders", { p_conversation: c.id });
   const unknownOrders = c.order_numbers.filter((n) => !(orders ?? []).some((o) => String(o.order_id) === n));
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const orderDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
@@ -339,18 +341,19 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                   )}
                 </dd>
               </div>
-              {(planning || c.job_id) && (
-                <div>
-                  <dt className="text-xs text-muted">Job</dt>
-                  <dd>
+              <div>
+                <dt className="text-xs text-muted">Job</dt>
+                <dd>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     {c.job_id && jobName ? (
                       <Link href={`/jobs/${c.job_id}`} className="hover:text-accent">{jobName}</Link>
                     ) : (
                       <span className="text-muted">Not tied to a job</span>
                     )}
-                  </dd>
-                </div>
-              )}
+                  </div>
+                  {!c.blocked_at && <AttachJob id={c.id} jobId={c.job_id} />}
+                </dd>
+              </div>
               <div>
                 <dt className="text-xs text-muted">Desk</dt>
                 <dd className="flex flex-wrap items-center justify-between gap-2">
