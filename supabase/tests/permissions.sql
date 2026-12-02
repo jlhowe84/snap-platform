@@ -1118,6 +1118,9 @@ select t.count_is($$select count(*) from public.support_conversations where gmai
 insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'mail.from_planning', '"Planning@test.invalid"'::jsonb);
 select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-plan-1', 'Dates', '[{"id":"g-plan-1","direction":"in","from_address":"stranger1@test.invalid","to":["someone@test.invalid"],"cc":["PLANNING@other.invalid"],"body":"Hi","sent_at":"2027-02-04T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'mail arrives written to the planning address');
 select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-1' and kind = 'planning' and job_id is null and kind_set_by is null$$, 1, 'mail written to the planning address is planning mail');
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'mail.label_mailboxes', '[{"mailbox":"Planner@test.invalid","label":"Platform"}]'::jsonb);
+select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'planner@test.invalid', 'thread-label-1', 'Field map', '[{"id":"g-label-1","direction":"in","from_address":"stranger2@test.invalid","to":["planner@test.invalid"],"body":"Map attached","sent_at":"2027-02-05T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'a labeled thread from a person''s own mailbox is stored');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-label-1' and mailbox = 'planner@test.invalid' and kind = 'planning'$$, 1, 'mail read through a person''s label is planning mail');
 select t.login('crew');
 select t.fails($$select public.support_reclassify()$$, 'crew cannot sort the support desk again');
 select t.login('support');

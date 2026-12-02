@@ -6,6 +6,7 @@ import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
 import { buildMime, isPlainAddress, replySubject, toRaw } from "./mime";
 import { firstNameOf } from "@/lib/support/saved";
 import { fromAddress, replyKind } from "./from";
+import { labeledMailboxes, openLabeledMailbox } from "@/lib/gmail/labeled";
 
 // A support reply written by a person. It runs on the server with the service
 // role, after the caller has checked the signed-in person may work the
@@ -47,7 +48,7 @@ export async function sendSupportReply(input: {
       .from("settings")
       .select("key, value")
       .eq("company_id", input.companyId)
-      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.from_planning", "mail.from_support"]),
+      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.from_planning", "mail.from_support", "mail.label_mailboxes"]),
     admin.from("profiles").select("full_name").eq("id", input.authorId).eq("company_id", input.companyId).maybeSingle(),
     admin.from("companies").select("name").eq("id", input.companyId).maybeSingle(),
   ]);
@@ -60,7 +61,12 @@ export async function sendSupportReply(input: {
     return { ok: false, message: "No test address is set yet, so nothing was sent." };
   }
   const boxes = allowedMailboxes(rows ?? []);
-  const mailbox = conversation.mailbox.toLowerCase();
+  // A conversation read from a person's own mailbox through their label is
+  // never answered from that mailbox. The reply leaves from the shared
+  // mailbox as the planning address, as a new email that still answers
+  // theirs, so the next reply comes to the platform.
+  const labeled = labeledMailboxes(rows ?? [], boxes).find((l) => l.mailbox === conversation.mailbox.toLowerCase()) ?? null;
+  const mailbox = labeled ? (boxes[0] ?? "") : conversation.mailbox.toLowerCase();
   if (!boxes.includes(mailbox)) return { ok: false, message: "This conversation's mailbox is no longer set up to send from." };
 
   let sa;
@@ -82,14 +88,15 @@ export async function sendSupportReply(input: {
       .order("sent_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const from = fromAddress(rows ?? [], replyKind(rows ?? [], [...(lastIn?.to_addresses ?? []), ...(lastIn?.cc_addresses ?? [])]), mailbox);
+    const from = fromAddress(rows ?? [], labeled ? "planning" : replyKind(rows ?? [], [...(lastIn?.to_addresses ?? []), ...(lastIn?.cc_addresses ?? [])]), mailbox);
     const guarded = guardMail({ to: [to], subject: replySubject(conversation.subject) }, settings);
 
     // Only a live reply joins the customer's thread.
     let inReplyTo: string | null = null;
     let threadId: string | undefined;
     if (!settings.testMode && conversation.gmail_thread_id) {
-      threadId = conversation.gmail_thread_id;
+      // The thread lives in the labeled person's mailbox, not the one sending.
+      if (!labeled) threadId = conversation.gmail_thread_id;
       const { data: last } = await admin
         .from("support_messages")
         .select("gmail_message_id")
@@ -99,7 +106,11 @@ export async function sendSupportReply(input: {
         .order("sent_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (last?.gmail_message_id) inReplyTo = await gmail.messageIdHeader(last.gmail_message_id).catch(() => null);
+      if (last?.gmail_message_id) {
+        inReplyTo = labeled
+          ? await openLabeledMailbox(sa, labeled).then((r) => r.messageIdHeader(last.gmail_message_id!)).catch(() => null)
+          : await gmail.messageIdHeader(last.gmail_message_id).catch(() => null);
+      }
     }
 
     const sent = await gmail.sendRaw(
