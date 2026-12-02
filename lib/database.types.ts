@@ -6239,6 +6239,7 @@ export type Database = {
       support_ingest: {
         Args: {
           p_company: string
+          p_customer?: string
           p_mailbox: string
           p_messages: Json
           p_subject: string

@@ -92,6 +92,32 @@ describe("support mail parsing", () => {
     expect(outbound.messages.map((m) => m.direction)).toEqual(["out"]);
   });
 
+  it("names the customer when a staff member starts a thread from a shared address", () => {
+    const own = ["help@example.com", "sends@example.com", "orders@example.com", "sam@example.com"];
+    const boxes = ["help@example.com", "sends@example.com"];
+    const to = (from: string, list: string, ms = 1000) => {
+      const m = msg("m" + ms, from, ms);
+      m.payload.headers[1] = { name: "To", value: list };
+      return m;
+    };
+    // Sent from Hiver as orders@ to a parent.
+    const staff = parseThread({ id: "t1", messages: [to("John <orders@example.com>", "Pat <Pat@Example.org>")] }, own, [], boxes);
+    expect(staff.messages.map((m) => m.direction)).toEqual(["out"]);
+    expect(staff.startedTo).toBe("pat@example.org");
+    // Mail the platform sent itself is not a conversation.
+    expect(parseThread({ id: "t2", messages: [to("SNAP <sends@example.com>", "pat@example.org")] }, own, [], boxes).startedTo).toBeNull();
+    // Staff writing to each other is not one either.
+    expect(parseThread({ id: "t3", messages: [to("John <orders@example.com>", "sam@example.com")] }, own, [], boxes).startedTo).toBeNull();
+    // Once the customer has answered, the thread is an ordinary conversation.
+    const answered = parseThread(
+      { id: "t4", messages: [to("John <orders@example.com>", "pat@example.org"), to("Pat <pat@example.org>", "orders@example.com", 2000)] },
+      own, [], boxes,
+    );
+    expect(answered.startedTo).toBeNull();
+    // A blocked recipient is not brought in this way.
+    expect(parseThread({ id: "t5", messages: [to("John <orders@example.com>", "ads@spam.example")] }, own, [], boxes, [{ kind: "domain", value: "spam.example" }]).startedTo).toBeNull();
+  });
+
   it("leaves out automatic notices until a person answers", () => {
     const quiet = ["no-reply@orders.example"];
     const receipt = msg("m1", "Orders <No-Reply@orders.example>", 1000);
