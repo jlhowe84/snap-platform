@@ -195,6 +195,10 @@ insert into public.support_conversations (id, company_id, mailbox, gmail_thread_
 insert into public.support_messages (company_id, conversation_id, direction, gmail_message_id, from_address, body_text, sent_at) values
   ('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'in', 'msg-a1', 'parent@test.invalid', 'I ordered two weeks ago.', '2027-01-04 15:00+00'),
   ('b0000000-0000-0000-0000-00000000000b', 'c0000000-0000-0000-0000-0000000000b1', 'in', 'msg-b1', 'someone@test.invalid', 'Hello.', '2027-01-04 15:00+00');
+insert into public.chase_replies (id, company_id, message_id, conversation_id, job_id, candidate_job_ids, from_address, received_at, read_status, promised_date, promised_quote, suggestion, file_status)
+  select 'e1000000-0000-0000-0000-0000000000a1', m.company_id, m.id, m.conversation_id, '40000000-0000-0000-0000-0000000000a1',
+         '{40000000-0000-0000-0000-0000000000a1}', 'parent@test.invalid', m.sent_at, 'done', current_date + 3, 'by Friday', 'suggested', 'none'
+  from public.support_messages m where m.gmail_message_id = 'msg-a1';
 insert into public.support_saved_replies (company_id, title, body) values
   ('a0000000-0000-0000-0000-00000000000a', 'Order status', 'Your order is on its way.');
 insert into public.support_sync_state (company_id, mailbox, history_id) values
@@ -327,6 +331,7 @@ declare
     array['clock_log',             '0','0','0','0','0','0','0','0'],
     array['date_capacity',         '2','2','2','2','0','1','0','1'],
     array['photo_day_readiness',   '2','2','2','2','0','1','0','1'],
+    array['chase_replies',         '1','1','1','1','0','0','0','0'],
     array['support_conversations', '1','1','1','1','0','0','0','1'],
     array['support_messages',      '1','1','1','1','0','0','0','1'],
     array['support_saved_replies', '1','1','1','1','0','0','0','0'],
@@ -1104,6 +1109,30 @@ select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000
 select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and mailbox = 'help@test.invalid' and subject = 'Picture day question' and customer_email = 'c@test.invalid' and organization_id = '20000000-0000-0000-0000-0000000000a1' and status = 'waiting_customer' and first_response_at = '2027-02-02 16:00+00' and first_message_at = '2027-02-02 15:00+00'$$, 1, 'the conversation knows its customer, league and times');
 select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-in', 'Picture day question', '[{"id":"g-in-1","direction":"in","from_address":"c@test.invalid","body":"When is it?","sent_at":"2027-02-02T15:00:00Z"},{"id":"g-in-3","direction":"in","from_address":"c@test.invalid","body":"Thanks","sent_at":"2027-02-03T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'reading a thread again adds only the new mail');
 select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id in ('thread-in', 'thread-out')$$, 1, 'a thread is one conversation');
+
+-- Planning mail and customer support. Still the server here.
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'planning' and job_id in (select job_id from public.job_contacts where contact_id = '30000000-0000-0000-0000-0000000000a1')$$, 1, 'mail from a job contact is planning mail, tied to the job');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and kind = 'customer' and job_id is null$$, 1, 'mail from a parent is customer support');
+select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-plan-0', 'Dates', '[{"id":"g-plan-0","direction":"in","from_address":"stranger0@test.invalid","to":["planning@test.invalid"],"body":"Hi","sent_at":"2027-02-04T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'mail arrives before a planning address is set');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-0' and kind = 'customer'$$, 1, 'with no planning address set, a stranger''s mail is customer support');
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'mail.from_planning', '"Planning@test.invalid"'::jsonb);
+select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-plan-1', 'Dates', '[{"id":"g-plan-1","direction":"in","from_address":"stranger1@test.invalid","to":["someone@test.invalid"],"cc":["PLANNING@other.invalid"],"body":"Hi","sent_at":"2027-02-04T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'mail arrives written to the planning address');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-1' and kind = 'planning' and job_id is null and kind_set_by is null$$, 1, 'mail written to the planning address is planning mail');
+select t.login('crew');
+select t.fails($$select public.support_reclassify()$$, 'crew cannot sort the support desk again');
+select t.login('support');
+select t.fails($$select public.support_reclassify()$$, 'support cannot sort the support desk again');
+select t.works($$update public.support_conversations set kind = 'customer', kind_set_by = '10000000-0000-0000-0000-000000000001' where gmail_thread_id = 'thread-in'$$, 'support moves a conversation to customer support');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'customer' and kind_set_by = '10000000-0000-0000-0000-000000000004' and kind_set_at is not null$$, 1, 'the move is recorded as the person who made it');
+select t.works($$update public.support_conversations set kind_set_by = null, kind_set_at = null where gmail_thread_id = 'thread-in'$$, 'an update that tries to clear who set the kind runs');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind_set_by = '10000000-0000-0000-0000-000000000004'$$, 1, 'who set the kind cannot be cleared by a person');
+select t.fails($$update public.support_conversations set kind = 'other' where gmail_thread_id = 'thread-in'$$, 'a conversation is planning or customer, nothing else');
+select t.login('owner');
+select t.count_is($$select public.support_reclassify()$$, 1, 'an owner sorts the desk again: the older mail to the planning address moves');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-0' and kind = 'planning'$$, 1, 'older mail written to the planning address is now planning mail');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'customer'$$, 1, 'a kind set by hand is left alone');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
 select t.works($$select public.support_sync_mark('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', '2027-02-03 00:00+00')$$, 'the server records the sync point');
 select t.works($$select public.support_sync_mark('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', null, 'Gmail GET failed (500)')$$, 'the server records a failed run');
 select t.count_is($$select count(*) from public.support_sync_state where mailbox = 'help@test.invalid' and last_synced_at = '2027-02-03 00:00+00' and last_error is not null$$, 1, 'a failed run keeps the last good point');
@@ -1794,6 +1823,98 @@ select t.fails($$select public.notion_change_decide('94000000-0000-0000-0000-000
 select t.login('anon');
 select t.fails($$select count(*) from public.notion_job_rows$$, 'anonymous visitors cannot read Notion rows');
 select t.fails($$select count(*) from public.notion_changes$$, 'anonymous visitors cannot read Notion changes');
+
+-- ---------------------------------------------------------------------------
+-- The chase reads replies
+-- ---------------------------------------------------------------------------
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+-- Two jobs being planned for one contact, each with a chase email sent, and a
+-- third whose chase was only drafted.
+insert into public.jobs (id, company_id, org_id, name, status) values
+  ('4c000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-0000000000a1', 'Chase job 1', 'planning'),
+  ('4c000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-0000000000a1', 'Chase job 2', 'planning'),
+  ('4c000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-0000000000a1', 'Chase job 3', 'planning');
+insert into public.photo_days (company_id, job_id, date)
+  select 'a0000000-0000-0000-0000-00000000000a', id, current_date + 30 from public.jobs where id::text like '4c000000-%';
+insert into public.contacts (id, company_id, full_name, email) values
+  ('3c000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'Two Jobs', 'Two.Jobs@test.invalid; second@test.invalid'),
+  ('3c000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'One Job', 'one.job@test.invalid'),
+  ('3c000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a', 'Drafted Only', 'drafted@test.invalid');
+insert into public.job_contacts (job_id, contact_id, company_id) values
+  ('4c000000-0000-0000-0000-0000000000a1', '3c000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a'),
+  ('4c000000-0000-0000-0000-0000000000a2', '3c000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a'),
+  ('4c000000-0000-0000-0000-0000000000a2', '3c000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a'),
+  ('4c000000-0000-0000-0000-0000000000a3', '3c000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a');
+insert into public.agent_actions (id, company_id, action_type_key, actor_kind, status, draft) values
+  ('7c000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'chase.request', 'system', 'sent', '{"subject": "S", "body": "B"}'),
+  ('7c000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'chase.request', 'system', 'sent', '{"subject": "S", "body": "B"}'),
+  ('7c000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a', 'chase.request', 'system', 'proposed', '{"subject": "S", "body": "B"}');
+insert into public.clock_log (company_id, key, kind, job_id, outcome, action_id, run_on) values
+  ('a0000000-0000-0000-0000-00000000000a', 'chase:4c1:request', 'chase.request', '4c000000-0000-0000-0000-0000000000a1', 'queued', '7c000000-0000-0000-0000-0000000000a1', current_date),
+  ('a0000000-0000-0000-0000-00000000000a', 'chase:4c2:request', 'chase.request', '4c000000-0000-0000-0000-0000000000a2', 'queued', '7c000000-0000-0000-0000-0000000000a2', current_date),
+  ('a0000000-0000-0000-0000-00000000000a', 'chase:4c3:request', 'chase.request', '4c000000-0000-0000-0000-0000000000a3', 'queued', '7c000000-0000-0000-0000-0000000000a3', current_date);
+insert into public.support_conversations (id, company_id, mailbox, gmail_thread_id, subject, customer_email) values
+  ('cc000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-c1', 'Re: roster', 'two.jobs@test.invalid'),
+  ('cc000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-c2', 'Re: roster', 'one.job@test.invalid');
+insert into public.support_messages (id, company_id, conversation_id, direction, gmail_message_id, from_address, body_text, attachments) values
+  ('ec000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'cc000000-0000-0000-0000-0000000000a1', 'in', 'msg-c1', 'two.jobs@test.invalid', 'By Friday.', '[]'),
+  ('ec000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'cc000000-0000-0000-0000-0000000000a2', 'in', 'msg-c2', 'One.Job@test.invalid', 'Attached.', '[{"part": "1", "name": "r.csv", "type": "text/csv", "size": 900, "inline": false}]'),
+  ('ec000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a', 'cc000000-0000-0000-0000-0000000000a2', 'in', 'msg-c3', 'drafted@test.invalid', 'Hello.', '[]'),
+  ('ec000000-0000-0000-0000-0000000000a4', 'a0000000-0000-0000-0000-00000000000a', 'cc000000-0000-0000-0000-0000000000a2', 'in', 'msg-c4', 'one.job@test.invalid', 'Not looked at yet.', null),
+  ('ec000000-0000-0000-0000-0000000000a5', 'a0000000-0000-0000-0000-00000000000a', 'cc000000-0000-0000-0000-0000000000a2', 'out', 'msg-c5', 'help@test.invalid', 'Our reply.', '[]');
+
+select t.login('owner');
+select t.fails($$select public.chase_replies_scan('a0000000-0000-0000-0000-00000000000a', current_date)$$, 'even the owner cannot run the reply scan');
+select t.fails($$select public.chase_read_begin('a0000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a1')$$, 'nor start a reply reading');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select t.count_is($$select public.chase_replies_scan('a0000000-0000-0000-0000-00000000000a', current_date)$$, 2, 'the scan finds replies from contacts whose job has a chase email sent');
+select t.count_is($$select public.chase_replies_scan('a0000000-0000-0000-0000-00000000000a', current_date)$$, 0, 'and finds each one once');
+select t.count_is($$select count(*) from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1' and job_id is null and cardinality(candidate_job_ids) = 2 and file_status = 'none'$$, 1, 'a contact on two open jobs is left for a person to place');
+select t.count_is($$select count(*) from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a2' and job_id = '4c000000-0000-0000-0000-0000000000a2' and file_status = 'pending'$$, 1, 'a contact on one open job is placed, with files to file');
+select t.count_is($$select count(*) from public.support_conversations where id = 'cc000000-0000-0000-0000-0000000000a2' and job_id = '4c000000-0000-0000-0000-0000000000a2' and organization_id is not null$$, 1, 'and the conversation is tied to the job');
+select t.count_is($$select count(*) from public.chase_replies where message_id in ('ec000000-0000-0000-0000-0000000000a3', 'ec000000-0000-0000-0000-0000000000a4', 'ec000000-0000-0000-0000-0000000000a5')$$, 0, 'a drafted-only chase, an unchecked message and our own mail are left alone');
+select t.count_is($$select count(*) from (select public.chase_read_begin('a0000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-0000000000a1') as b) x where (b ? 'run_id') or (b ? 'stop')$$, 1, 'the server starts a reading, or is told the cap stops it');
+update public.chase_replies set read_status = 'done', promised_date = current_date + 2, promised_quote = 'By Friday', suggestion = 'suggested'
+  where message_id = 'ec000000-0000-0000-0000-0000000000a1';
+insert into public.roster_files (company_id, job_id, storage_path, file_name, mime_type, size_bytes, source, source_ref) values
+  ('a0000000-0000-0000-0000-00000000000a', '4c000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a/4c000000-0000-0000-0000-0000000000a2/email/r.csv', 'r.csv', 'text/csv', 900, 'email', 'gmail:msg-c2:1');
+select t.fails($$insert into public.roster_files (company_id, job_id, storage_path, file_name, mime_type, size_bytes, source, source_ref) values ('a0000000-0000-0000-0000-00000000000a', '4c000000-0000-0000-0000-0000000000a2', 'x', 'r.csv', 'text/csv', 900, 'email', 'gmail:msg-c2:1')$$, 'one emailed attachment is filed once');
+
+select t.login('support');
+select t.count_is($$select count(*) from public.chase_replies$$, 3, 'support reads the replies');
+select t.fails($$select public.chase_snooze_accept('e1000000-0000-0000-0000-0000000000a1')$$, 'support cannot snooze reminders');
+select t.fails($$select public.chase_suggestion_dismiss('e1000000-0000-0000-0000-0000000000a1')$$, 'support cannot dismiss a suggestion');
+select t.fails($$select public.chase_reply_assign((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'), '4c000000-0000-0000-0000-0000000000a1')$$, 'support cannot place a reply');
+select t.login('coord');
+select t.fails($$select public.chase_snooze_accept('e1000000-0000-0000-0000-0000000000a1')$$, 'a coordinator cannot snooze reminders');
+select t.login('owner_b');
+select t.fails($$select public.chase_snooze_accept('e1000000-0000-0000-0000-0000000000a1')$$, 'another company cannot accept a suggestion');
+select t.fails($$select public.chase_snooze_clear('4c000000-0000-0000-0000-0000000000a1')$$, 'another company cannot touch a snooze');
+
+select t.login('office');
+select t.fails($$update public.chase_replies set suggestion = 'accepted'$$, 'nobody writes a reply row directly');
+select t.fails($$select public.chase_snooze_accept((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'))$$, 'a reply with no job cannot be accepted');
+select t.fails($$select public.chase_reply_assign((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'), '40000000-0000-0000-0000-0000000000a1')$$, 'a reply cannot be placed on a job the contact is not on');
+select t.works($$select public.chase_reply_assign((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'), '4c000000-0000-0000-0000-0000000000a1')$$, 'the office places the reply on a job');
+select t.fails($$select public.chase_reply_assign((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'), '4c000000-0000-0000-0000-0000000000a2')$$, 'a placed reply cannot be moved');
+select t.count_is($$select count(*) from (select public.chase_snooze_accept((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1')) as d) x where d = current_date + 2$$, 1, 'the office accepts the snooze');
+select t.count_is($$select count(*) from public.jobs where id = '4c000000-0000-0000-0000-0000000000a1' and chase_snoozed_until = current_date + 2 and chase_snoozed_by = auth.uid()$$, 1, 'the job is snoozed through the promised date');
+select t.fails($$select public.chase_snooze_accept((select id from public.chase_replies where message_id = 'ec000000-0000-0000-0000-0000000000a1'))$$, 'a suggestion is accepted once');
+select t.works($$select public.chase_suggestion_dismiss('e1000000-0000-0000-0000-0000000000a1')$$, 'the office dismisses a suggestion');
+select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and chase_snoozed_until is not null$$, 0, 'a dismissed suggestion snoozes nothing');
+
+-- The clock leaves a snoozed job alone, and picks it up the day after.
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+delete from public.clock_log where key in ('chase:4c1:request', 'chase:4c2:request');
+select t.count_is($$select count(*) from jsonb_array_elements(public.clock_due('a0000000-0000-0000-0000-00000000000a', current_date)) e where e ->> 'job_id' = '4c000000-0000-0000-0000-0000000000a1'$$, 0, 'no chase step is due for a snoozed job');
+select t.count_is($$select count(*) from jsonb_array_elements(public.clock_due('a0000000-0000-0000-0000-00000000000a', current_date)) e where e ->> 'job_id' = '4c000000-0000-0000-0000-0000000000a2' and e ->> 'kind' like 'chase.%'$$, 1, 'while the job that is not snoozed is chased');
+select t.count_is($$select count(*) from jsonb_array_elements(public.clock_due('a0000000-0000-0000-0000-00000000000a', current_date + 3)) e where e ->> 'job_id' = '4c000000-0000-0000-0000-0000000000a1' and e ->> 'kind' like 'chase.%'$$, 1, 'the chase picks up the day after the promised date');
+select t.login('office');
+select t.works($$select public.chase_snooze_clear('4c000000-0000-0000-0000-0000000000a1')$$, 'the office starts reminders again');
+select t.fails($$select public.chase_snooze_clear('4c000000-0000-0000-0000-0000000000a1')$$, 'a job that is not snoozed has nothing to clear');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

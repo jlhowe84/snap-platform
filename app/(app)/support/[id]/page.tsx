@@ -5,8 +5,8 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, cx } from "@/components/ui";
-import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE } from "@/lib/support/labels";
-import { takeConversation } from "../actions";
+import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind, supportHref } from "@/lib/support/labels";
+import { moveConversation, takeConversation } from "../actions";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { SubmitButton } from "@/components/submit-button";
 import { ADMIN_ROLES, hasAnyRole, requireStaff } from "@/lib/auth";
@@ -26,7 +26,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const [{ data: c }, { data: messages }, { data: people }, { data: settings }, { data: saved }] = await Promise.all([
     supabase
       .from("support_conversations")
-      .select("id, subject, customer_name, customer_email, status, category, assignee_id, mailbox, organization_id, first_response_at, last_message_at, organizations(name)")
+      .select("id, subject, customer_name, customer_email, status, category, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
       .eq("id", id.data)
       .maybeSingle(),
     supabase
@@ -46,7 +46,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   // Previous and Next walk the "Needs a reply" list in its own order (longest
   // waiting first), so the desk can work down it without going back to the list.
   const neighbour = (older: boolean) => {
-    const q = supabase.from("support_conversations").select("id").in("status", ["new", "open"]).neq("id", c.id);
+    const q = supabase.from("support_conversations").select("id").eq("kind", c.kind).in("status", ["new", "open"]).neq("id", c.id);
     if (!c.last_message_at) return Promise.resolve({ data: null });
     return (older ? q.lt("last_message_at", c.last_message_at) : q.gt("last_message_at", c.last_message_at))
       .order("last_message_at", { ascending: !older })
@@ -65,6 +65,9 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const testMode = settings?.find((r) => r.key === "mail.test_mode")?.value !== false;
   const categories = Array.isArray(listed) ? listed.filter((x): x is string => typeof x === "string") : [];
   const league = (c.organizations as { name: string } | null)?.name;
+  const jobName = (c.jobs as { name: string } | null)?.name;
+  const kind = isSupportKind(c.kind) ? c.kind : "customer";
+  const planning = kind === "planning";
   const when = new Intl.DateTimeFormat("en-US", {
     timeZone: viewer.timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   });
@@ -72,7 +75,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-        <Link href="/support" className="text-muted hover:text-accent">← Support</Link>
+        <Link href={supportHref(kind)} className="text-muted hover:text-accent">← {planning ? "Planning mail" : "Customer support"}</Link>
         <nav aria-label="Conversations that need a reply" className="flex gap-2">
           {prev ? (
             <Link href={`/support/${prev.id}`} className={cx(step, "hover:border-accent hover:text-accent")}>← Previous</Link>
@@ -87,6 +90,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
         </nav>
       </div>
       <PageHeader eyebrow={c.customer_name ?? c.customer_email ?? "Unknown sender"} title={c.subject}>
+        <Pill tone={planning ? "info" : "muted"}>{planning ? "Planning" : "Customer support"}</Pill>
         <Pill tone={SUPPORT_STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Pill>
       </PageHeader>
 
@@ -207,6 +211,29 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                   ) : (
                     <span className="text-muted">Not matched to a league contact</span>
                   )}
+                </dd>
+              </div>
+              {(planning || c.job_id) && (
+                <div>
+                  <dt className="text-xs text-muted">Job</dt>
+                  <dd>
+                    {c.job_id && jobName ? (
+                      <Link href={`/jobs/${c.job_id}`} className="hover:text-accent">{jobName}</Link>
+                    ) : (
+                      <span className="text-muted">Not tied to a job</span>
+                    )}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-xs text-muted">Desk</dt>
+                <dd className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{planning ? "Planning" : "Customer support"}</span>
+                  <form action={moveConversation.bind(null, c.id, planning ? "customer" : "planning")}>
+                    <SubmitButton className="rounded-lg border border-line px-2.5 py-1 text-xs hover:border-accent hover:text-accent">
+                      {planning ? "Move to customer support" : "Move to planning"}
+                    </SubmitButton>
+                  </form>
                 </dd>
               </div>
               <div>

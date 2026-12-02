@@ -741,6 +741,94 @@ export type Database = {
           },
         ]
       }
+      chase_replies: {
+        Row: {
+          candidate_job_ids: string[]
+          company_id: string
+          conversation_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          file_attempts: number
+          file_status: string
+          filed_count: number
+          from_address: string
+          id: string
+          job_id: string | null
+          message_id: string
+          promised_date: string | null
+          promised_quote: string | null
+          read_attempts: number
+          read_status: string
+          received_at: string
+          suggestion: string
+        }
+        Insert: {
+          candidate_job_ids?: string[]
+          company_id: string
+          conversation_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          file_attempts?: number
+          file_status?: string
+          filed_count?: number
+          from_address: string
+          id?: string
+          job_id?: string | null
+          message_id: string
+          promised_date?: string | null
+          promised_quote?: string | null
+          read_attempts?: number
+          read_status?: string
+          received_at: string
+          suggestion?: string
+        }
+        Update: {
+          candidate_job_ids?: string[]
+          company_id?: string
+          conversation_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          file_attempts?: number
+          file_status?: string
+          filed_count?: number
+          from_address?: string
+          id?: string
+          job_id?: string | null
+          message_id?: string
+          promised_date?: string | null
+          promised_quote?: string | null
+          read_attempts?: number
+          read_status?: string
+          received_at?: string
+          suggestion?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chase_replies_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chase_replies_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: true
+            referencedRelation: "support_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chase_replies_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "support_conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clock_log: {
         Row: {
           action_id: string | null
@@ -2011,6 +2099,9 @@ export type Database = {
       }
       jobs: {
         Row: {
+          chase_snoozed_at: string | null
+          chase_snoozed_by: string | null
+          chase_snoozed_until: string | null
           closed_out_at: string | null
           company_id: string
           coupon: string | null
@@ -2047,6 +2138,9 @@ export type Database = {
           venue: string
         }
         Insert: {
+          chase_snoozed_at?: string | null
+          chase_snoozed_by?: string | null
+          chase_snoozed_until?: string | null
           closed_out_at?: string | null
           company_id: string
           coupon?: string | null
@@ -2085,6 +2179,9 @@ export type Database = {
           venue?: string
         }
         Update: {
+          chase_snoozed_at?: string | null
+          chase_snoozed_by?: string | null
+          chase_snoozed_until?: string | null
           closed_out_at?: string | null
           company_id?: string
           coupon?: string | null
@@ -4300,6 +4397,7 @@ export type Database = {
       }
       roster_files: {
         Row: {
+          source_ref: string | null
           company_id: string
           file_name: string
           id: string
@@ -4312,6 +4410,7 @@ export type Database = {
           uploaded_by: string | null
         }
         Insert: {
+          source_ref?: string | null
           company_id: string
           file_name: string
           id?: string
@@ -4324,6 +4423,7 @@ export type Database = {
           uploaded_by?: string | null
         }
         Update: {
+          source_ref?: string | null
           company_id?: string
           file_name?: string
           id?: string
@@ -4999,6 +5099,9 @@ export type Database = {
           gmail_thread_id: string | null
           id: string
           job_id: string | null
+          kind: string
+          kind_set_at: string | null
+          kind_set_by: string | null
           last_inbound_at: string | null
           last_message_at: string | null
           mailbox: string
@@ -5021,6 +5124,9 @@ export type Database = {
           gmail_thread_id?: string | null
           id?: string
           job_id?: string | null
+          kind?: string
+          kind_set_at?: string | null
+          kind_set_by?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox: string
@@ -5043,6 +5149,9 @@ export type Database = {
           gmail_thread_id?: string | null
           id?: string
           job_id?: string | null
+          kind?: string
+          kind_set_at?: string | null
+          kind_set_by?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox?: string
@@ -6030,6 +6139,12 @@ export type Database = {
         }
         Returns: string
       }
+      chase_replies_scan: { Args: { p_company: string; p_today: string }; Returns: number }
+      chase_read_begin: { Args: { p_company: string; p_reply: string }; Returns: Json }
+      chase_snooze_accept: { Args: { p_reply: string }; Returns: string }
+      chase_suggestion_dismiss: { Args: { p_reply: string }; Returns: undefined }
+      chase_snooze_clear: { Args: { p_job: string }; Returns: undefined }
+      chase_reply_assign: { Args: { p_reply: string; p_job: string }; Returns: undefined }
       confirm_league_logo: { Args: { p_job_id: string }; Returns: undefined }
       set_schedule_status: {
         Args: { p_schedule_id: string; p_status: string }
@@ -6070,6 +6185,7 @@ export type Database = {
         }
         Returns: Json
       }
+      support_reclassify: { Args: never; Returns: number }
       support_set_attachments: {
         Args: { p_company: string; p_items: Json }
         Returns: number

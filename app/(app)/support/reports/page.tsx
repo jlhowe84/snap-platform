@@ -30,6 +30,7 @@ export default async function SupportReportsPage({ searchParams }: PageProps<"/s
     const { data } = await supabase
       .from("support_conversations")
       .select(COLUMNS)
+      .eq("kind", "customer")
       .or(`first_message_at.gte.${from},closed_at.gte.${from}`)
       .order("id")
       .range(at, at + PAGE - 1);
@@ -38,10 +39,10 @@ export default async function SupportReportsPage({ searchParams }: PageProps<"/s
   }
 
   const [{ data: replies }, { data: people }, { count: backlog }, { data: oldest }] = await Promise.all([
-    supabase.from("support_messages").select("author_id").eq("direction", "out").not("author_id", "is", null).gte("sent_at", from).limit(10000),
+    supabase.from("support_messages").select("author_id, support_conversations!inner(kind)").eq("support_conversations.kind", "customer").eq("direction", "out").not("author_id", "is", null).gte("sent_at", from).limit(10000),
     supabase.from("profiles").select("id, full_name"),
-    supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"]),
-    supabase.from("support_conversations").select("id, last_inbound_at").in("status", ["new", "open"])
+    supabase.from("support_conversations").select("id", { count: "exact", head: true }).eq("kind", "customer").in("status", ["new", "open"]),
+    supabase.from("support_conversations").select("id, last_inbound_at").eq("kind", "customer").in("status", ["new", "open"])
       .not("last_inbound_at", "is", null).order("last_inbound_at", { ascending: true }).limit(1),
   ]);
 
@@ -59,6 +60,7 @@ export default async function SupportReportsPage({ searchParams }: PageProps<"/s
           Back to the desk
         </Link>
       </PageHeader>
+      <p className="mb-4 text-sm text-muted">These numbers count customer support only. Planning mail with leagues has no reply-time target and is left out.</p>
 
       <nav className="mb-4 flex flex-wrap gap-2" aria-label="Period">
         {REPORT_PERIODS.map((d) => (

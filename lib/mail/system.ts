@@ -5,6 +5,7 @@ import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/g
 import { guardMail, mailSettingsFrom } from "./guard";
 import { buildMime, isPlainAddress, toRaw, type MailAttachment } from "./mime";
 import { senderMailbox } from "./send";
+import { fromAddress, type MailKind } from "./from";
 
 // Mail the platform sends on its own because a person asked for it by doing
 // something: a booking confirmation, an alert to the office. It is not an
@@ -14,7 +15,10 @@ import { senderMailbox } from "./send";
 //
 // It never throws. A message that cannot go out must not undo the booking
 // that caused it, so the caller gets true or false and carries on.
-export async function sendSystemMail(companyId: string, mail: { to: string[]; subject: string; body: string; attachments?: MailAttachment[] }): Promise<boolean> {
+//
+// `as` picks the From address (lib/mail/from.ts): "planning" for mail to a
+// league contact, "support" (the default) for parents, crew and the office.
+export async function sendSystemMail(companyId: string, mail: { to: string[]; subject: string; body: string; attachments?: MailAttachment[]; as?: MailKind }): Promise<boolean> {
   try {
     const to = [...new Set(mail.to.map((a) => a.trim().toLowerCase()).filter(isPlainAddress))].slice(0, 30);
     if (!to.length) return false;
@@ -23,15 +27,16 @@ export async function sendSystemMail(companyId: string, mail: { to: string[]; su
       .from("settings")
       .select("key, value")
       .eq("company_id", companyId)
-      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.send_from"]);
+      .in("key", ["mail.test_mode", "mail.test_recipient", "mail.mailboxes", "mail.send_from", "mail.from_planning", "mail.from_support"]);
     const settings = mailSettingsFrom(rows ?? []);
     if (settings.testMode && !settings.testRecipient) return false;
-    const from = senderMailbox(rows ?? []);
-    if (!from) return false;
+    const mailbox = senderMailbox(rows ?? []);
+    if (!mailbox) return false;
+    const from = fromAddress(rows ?? [], mail.as ?? "support", mailbox);
     const sa = await loadServiceAccount(companyId);
     if (!sa) return false;
     const guarded = guardMail({ to, subject: mail.subject.replace(/[\r\n]+/g, " ").slice(0, 300) }, settings);
-    const gmail = createGmailClient(sa, from, allowedMailboxes(rows ?? []));
+    const gmail = createGmailClient(sa, mailbox, allowedMailboxes(rows ?? []));
     await gmail.sendRaw(toRaw(buildMime({ from, to: guarded.to, subject: guarded.subject, body: mail.body, attachments: mail.attachments })));
     return true;
   } catch {

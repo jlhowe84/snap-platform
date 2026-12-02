@@ -9,6 +9,8 @@ import { STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { setTaskStatus } from "./tasks/actions";
 import { SubmitButton } from "@/components/submit-button";
 import { jobsWaitingOnOffice } from "@/lib/portal/messages";
+import { openReplies } from "@/lib/chase/open";
+import { ReplyList } from "./chase/reply-list";
 
 export default async function TodayPage() {
   const viewer = await requireStaff();
@@ -73,6 +75,8 @@ export default async function TodayPage() {
         .limit(400)
     : { data: null };
   const leagueWaiting = jobsWaitingOnOffice(recentMessages ?? []);
+  // Replies to chase emails with a promised date to accept, or a job to pick (RLS: staff only).
+  const chaseReplies = desk ? await openReplies(supabase) : [];
   const readyBy = new Map((ready ?? []).map((r) => [r.photo_day_id, r]));
   const crewOf = (d: { shifts: { status: string }[] | null }) => {
     const live = (d.shifts ?? []).filter((x) => x.status !== "cancelled");
@@ -160,6 +164,12 @@ export default async function TodayPage() {
             <Empty>Nothing assigned to you right now.</Empty>
           )}
         </Card>
+
+        {chaseReplies.length > 0 && (
+          <Card title={`League replies to look at (${chaseReplies.length})`} className="xl:col-span-2">
+            <ReplyList replies={chaseReplies} timeZone={viewer.timeZone} canAct={office} showJob />
+          </Card>
+        )}
 
         {leagueWaiting.length > 0 && (
           <Card title={`Leagues waiting for a reply (${leagueWaiting.length})`} className="xl:col-span-2">

@@ -10,6 +10,9 @@ import { RosterCheck } from "./roster-check";
 import { readRosterDiff } from "@/lib/rosters/diff";
 import { formatDate, formatTime, todayIn } from "@/lib/dates";
 import { MoneyTermsList } from "@/components/money-terms";
+import { openReplies } from "@/lib/chase/open";
+import { ReplyList } from "../../chase/reply-list";
+import { clearSnooze } from "../../chase/actions";
 import { logoUrl } from "@/lib/logos/files";
 import { LOGO_TYPES, logoSettledFor, logoShowsInline } from "@/lib/logos/types";
 import { OfficeLogoUpload } from "../../leagues/logo-upload";
@@ -144,6 +147,9 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .eq("job_id", id)
       .order("created_at", { ascending: false }),
   ]);
+  // Replies to the chase that are waiting on a person, and whether reminders are snoozed.
+  const chaseReplies = await openReplies(supabase, { jobId: id });
+  const snoozed = !!job.chase_snoozed_until && job.chase_snoozed_until >= todayIn(viewer.timeZone);
   // The league's logo: one per league, shown here so the job has it at hand.
   const { data: logo } = job.org_id
     ? await supabase.from("organization_logos").select("storage_path, file_name, mime_type, uploaded_at, confirmed_at").eq("org_id", job.org_id).maybeSingle()
@@ -171,6 +177,16 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .limit(1)
       .maybeSingle(),
   ]);
+  // Planning mail tied to this job, newest first. Only the support desk's roles can open one.
+  const { data: planningMail } = office
+    ? await supabase
+        .from("support_conversations")
+        .select("id, subject, customer_name, customer_email, status, last_message_at")
+        .eq("job_id", id)
+        .eq("kind", "planning")
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(8)
+    : { data: null };
   const [{ data: schedules }, { data: scheduleSlots }, { data: scheduleTeams }] = await Promise.all([
     supabase.from("schedules").select("id, photo_day_id, status, stations").eq("job_id", id),
     supabase.from("schedule_slots").select("id, schedule_id, station, starts_at, minutes, kind, team_id, label").eq("job_id", id),
@@ -489,6 +505,23 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               </ul>
             ) : (
               <Empty>No photo day yet.</Empty>
+            )}
+            {snoozed && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm">
+                <p>
+                  Reminders are snoozed through <span className="font-medium">{formatDate(job.chase_snoozed_until, { weekday: true })}</span>, the day the league promised.
+                </p>
+                {office && (
+                  <form action={clearSnooze.bind(null, id)}>
+                    <SubmitButton className="rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent">Start reminders again</SubmitButton>
+                  </form>
+                )}
+              </div>
+            )}
+            {chaseReplies.length > 0 && (
+              <div className="mt-3 rounded-lg border border-accent/60 bg-accent/10 px-3 py-1">
+                <ReplyList replies={chaseReplies} timeZone={viewer.timeZone} canAct={office} />
+              </div>
             )}
             {clock && clock.length > 0 && (
               <p className="mt-3 text-xs text-muted">
@@ -894,6 +927,25 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             )}
             {office && <DayPageForm jobId={id} page={dayPage ?? null} />}
           </Card>
+
+          {(planningMail?.length ?? 0) > 0 && (
+            <Card title="Planning mail" action={<Link href="/support?kind=planning" className="text-sm text-muted hover:text-accent">All planning mail</Link>}>
+              <ul className="divide-y divide-line text-sm">
+                {planningMail!.map((m) => (
+                  <li key={m.id}>
+                    <Link href={`/support/${m.id}`} className="block py-2 hover:text-accent">
+                      <span className="block truncate font-medium">{m.subject}</span>
+                      <span className="block text-xs text-muted">
+                        {m.customer_name ?? m.customer_email ?? "Unknown sender"}
+                        {m.last_message_at ? ` · ${new Date(m.last_message_at).toLocaleDateString("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric" })}` : ""}
+                        {m.status === "new" || m.status === "open" ? " · needs a reply" : ""}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
 
           <Card title="Links">
             {(() => {

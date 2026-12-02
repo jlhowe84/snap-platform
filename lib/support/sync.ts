@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { attachmentsOf, parseThread, type Attachment } from "./parse";
+import { fromAddresses } from "@/lib/mail/from";
 
 // Brings mail from the company's support mailboxes into the support desk.
 // A server job, so it uses the service role. It only reads Gmail: nothing is
@@ -103,7 +104,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
       .from("settings")
       .select("key, value")
       .eq("company_id", company.id)
-      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules"]);
+      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules", "mail.from_planning", "mail.from_support"]);
     const settings = syncSettings(rows ?? []);
     if (!onlyCompanyId && !settings.enabled) continue;
     const boxes = allowedMailboxes(rows ?? []);
@@ -139,7 +140,9 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
         if (settings.quietRules.length > 0) {
           await admin.rpc("support_drop_quiet_rules", { p_company: company.id, p_rules: settings.quietRules });
         }
-        const own = [...boxes, ...settings.ownAddresses];
+        // The From addresses the platform sends as belong to the mailbox too.
+        const sendsAs = fromAddresses(rows ?? []);
+        const own = [...boxes, ...sendsAs, ...settings.ownAddresses];
         const started = Date.now();
 
         for (const window of syncWindows(state?.last_synced_at ?? null, settings.firstDays, started)) {
@@ -158,7 +161,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
           for (let i = 0; i < ids.length; i += AT_ONCE) {
             await Promise.all(
               ids.slice(i, i + AT_ONCE).map(async (id) => {
-                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], boxes);
+                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], [...boxes, ...sendsAs]);
                 result.threads += 1;
                 if (thread.messages.length === 0) return;
                 const { data, error: ingestError } = await admin.rpc("support_ingest", {

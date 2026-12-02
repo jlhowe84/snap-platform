@@ -63,3 +63,14 @@ export async function rosterText(path: string): Promise<string | null> {
   if (error || !data) return null;
   return await data.text();
 }
+
+/**
+ * Stores a roster file the server already holds (one that came by email).
+ * Returns its path. The caller records the row and has checked type and size.
+ */
+export async function storeRosterBytes(companyId: string, jobId: string, fileName: string, mime: string, bytes: Uint8Array) {
+  const path = `${rosterPrefix(companyId, jobId)}email/${randomUUID()}-${safeName(fileName)}`;
+  const { error } = await createAdminClient().storage.from(ROSTER_BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+  if (error) throw new Error("could not store the file");
+  return path;
+}
