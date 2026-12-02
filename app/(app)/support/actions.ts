@@ -147,11 +147,20 @@ export async function sendReply(id: string, _prev: SupportState, form: FormData)
   revalidatePath(`/support/${conversationId.data}`);
   if (!result.ok) return result;
   if (result.testMode) {
-    return { ok: true, message: `Test mode is on, so this went only to ${result.sentTo.join(", ")}. The customer did not get it.` };
+    // Nothing reached the customer, so the conversation stays where it is,
+    // unless the person asked to close it.
+    if (after.data === "closed") {
+      await supabase.from("support_conversations").update({ status: "closed" }).eq("id", conversationId.data);
+      revalidatePath("/support");
+    }
+    return {
+      ok: true,
+      message: `Test mode is on, so this went only to ${result.sentTo.join(", ")}. The customer did not get it.${after.data === "closed" ? " The conversation is closed." : ""}`,
+    };
   }
   await supabase.from("support_conversations").update({ status: after.data }).eq("id", conversationId.data);
   revalidatePath("/support");
-  return { ok: true, message: "Reply sent." };
+  return { ok: true, message: after.data === "closed" ? "Reply sent and conversation closed." : "Reply sent." };
 }
 
 const Compose = z.object({

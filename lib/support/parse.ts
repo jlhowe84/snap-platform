@@ -67,6 +67,8 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 export function htmlToText(html: string): string {
   return html
     .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
+    // A link keeps its address beside its words; the desk folds it back.
+    .replace(/<a\s[^>]*?href\s*=\s*["'](https?:\/\/[^"'\s<>()]+)["'][^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|tr|li|h[1-6]|blockquote)>/gi, "\n")
     .replace(/<[^>]+>/g, "")

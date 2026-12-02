@@ -13,7 +13,7 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
     threadId: "e2e-thread-1",
     from: "Parent Person <parent@family.e2e.test>",
     subject: "Where is my order?",
-    body: "Hi, I ordered photos for my son two weeks ago. When will they arrive?",
+    body: "Hi, I ordered photos for my son two weeks ago. When will they arrive?\n\nMy order (https://shop.e2e.test/orders/very/long/tracking/link/that/nobody/wants/to/read/1234567890 )",
   });
 
   await page.goto("/support");
@@ -27,7 +27,9 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
 
   const before = (await sentMail()).length;
   await page.getByRole("textbox", { name: "Reply", exact: true }).fill("Hi, thanks for writing. Your order shipped yesterday and should arrive this week.");
-  await page.getByRole("button", { name: "Send test" }).click();
+  // A written-out link is folded behind its words.
+  await expect(page.getByRole("link", { name: "My order", exact: true })).toHaveAttribute("href", /shop\.e2e\.test\/orders/);
+  await page.getByRole("button", { name: "Send test", exact: true }).click();
   await expect(page.getByRole("main").getByText(/Test mode is on, so this went only to josh-test@e2e.test/)).toBeVisible();
 
   const sent = (await sentMail()).slice(before);
@@ -36,6 +38,13 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   expect(sent[0].to).toBe("josh-test@e2e.test");
   expect(sent[0].raw).not.toContain("To: parent@family.e2e.test");
   expect(sent[0].body).toContain("Your order shipped yesterday");
+
+  // Send & close sends the same way and closes the conversation.
+  await page.getByRole("textbox", { name: "Reply", exact: true }).fill("One more thing: your tracking number is on its way.");
+  if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT, fullPage: true });
+  await page.getByRole("button", { name: "Send test & close" }).click();
+  await expect(page.getByRole("main").getByText(/The conversation is closed\./)).toBeVisible();
+  await expect.poll(async () => (await admin().from("support_conversations").select("status").eq("id", convo!.id).single()).data?.status).toBe("closed");
 });
 
 test("a drafted offer is approved in the queue and sent to the test address", async ({ page }) => {

@@ -177,3 +177,10 @@ describe("website form mail", () => {
     expect(same.messages[0].direction).toBe("out");
   });
 });
+
+describe("links in an HTML body", () => {
+  it("keeps a link's address beside its words", () => {
+    expect(htmlToText('<p>See <a class="b" href="https://shop.example.com/x?y=1">our shop</a> today</p>')).toBe("See our shop (https://shop.example.com/x?y=1) today");
+    expect(htmlToText('<a href="javascript:alert(1)">bad</a>')).toBe("bad");
+  });
+});

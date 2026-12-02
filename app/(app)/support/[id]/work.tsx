@@ -203,23 +203,16 @@ export function ReplyForm({
       )}
       {testMode && (
         <p className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm">
-          Test mode is on. Sending goes only to the test address and is kept here as a note. The customer gets nothing.
+          Test mode is on. Sending goes only to the test address and is kept here as a note. The customer gets nothing. Send & close still closes the conversation.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button disabled={pending || notes.length > 0} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+        <button name="after" value="waiting_customer" disabled={pending || notes.length > 0} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
           {pending ? "Sending…" : testMode ? "Send test" : "Send reply"}
         </button>
-        {!testMode && (
-          <label className="flex items-center gap-2 text-sm text-muted">
-            Then mark it
-            <select name="after" defaultValue="waiting_customer" className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-sm text-text">
-              <option value="waiting_customer">Waiting on customer</option>
-              <option value="open">Open</option>
-              <option value="closed">Closed</option>
-            </select>
-          </label>
-        )}
+        <button name="after" value="closed" disabled={pending || notes.length > 0} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60">
+          {testMode ? "Send test & close" : "Send & close"}
+        </button>
         <Message state={state} />
       </div>
     </form>
