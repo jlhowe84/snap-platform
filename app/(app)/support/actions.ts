@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SUPPORT_ROLES, isSupportKind, isSupportStatus } from "@/lib/support/labels";
 import { unfilledNotes } from "@/lib/support/saved";
 import { splitAddresses } from "@/lib/mail/addresses";
+import { OUTBOX_MAX_BYTES, outboxMime } from "@/lib/support/outbox-types";
 
 // The support desk. People work a conversation (who has it, where it stands,
 // what it is about) and add notes. RLS and a database guard keep the mail
@@ -113,6 +114,53 @@ export async function addNote(id: string, _prev: SupportState, form: FormData): 
   return { ok: true, message: "Note added." };
 }
 
+const Waiting = z.array(z.object({ path: z.string().min(1).max(400), name: z.string().min(1).max(200) })).max(8);
+
+/** The files the form says are waiting, or null when the field is not what the form writes. */
+function waitingFiles(form: FormData) {
+  const raw = form.get("files");
+  if (raw === null || raw === "") return [];
+  try {
+    const parsed = Waiting.safeParse(JSON.parse(String(raw)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The formatted version of a message, cleaned, or null when it is plain. */
+async function formatted(form: FormData, field: string) {
+  const raw = String(form.get(`${field}_html`) ?? "");
+  if (!raw.trim() || raw.length > 200_000) return null;
+  const { cleanHtml, hasFormatting, richToText } = await import("@/lib/mail/rich");
+  const clean = cleanHtml(raw);
+  return hasFormatting(clean) ? { html: clean, text: richToText(clean) } : null;
+}
+
+export type AttachStart = { ok: true; path: string; token: string; mime: string } | { ok: false; message: string };
+
+/** Gives the browser a one-time link to upload one file that will go out on an email. */
+export async function startAttachment(file: { name: string; size: number }): Promise<AttachStart> {
+  const viewer = await requireStaff(SUPPORT_ROLES);
+  const parsed = z.object({ name: z.string().trim().min(1).max(200), size: z.number().int().positive().max(OUTBOX_MAX_BYTES) }).safeParse(file);
+  if (!parsed.success) return { ok: false, message: "That file is empty or over 10 MB." };
+  if (!outboxMime(parsed.data.name)) return { ok: false, message: "That kind of file cannot be sent from here." };
+  try {
+    const { outboxUploadLink } = await import("@/lib/support/outbox");
+    return { ok: true, ...(await outboxUploadLink(viewer.companyId, viewer.id, parsed.data.name)) };
+  } catch {
+    return { ok: false, message: "The upload could not start. Try again." };
+  }
+}
+
+/** Removes a waiting file the person took off the email. */
+export async function removeAttachment(path: string) {
+  const viewer = await requireStaff(SUPPORT_ROLES);
+  if (typeof path !== "string" || path.length > 400) return;
+  const { removeOutboxFiles } = await import("@/lib/support/outbox");
+  await removeOutboxFiles(viewer.companyId, viewer.id, [path]);
+}
+
 const AFTER = ["waiting_customer", "open", "closed"] as const;
 
 /**
@@ -137,15 +185,26 @@ export async function sendReply(id: string, _prev: SupportState, form: FormData)
   const { data: mine } = await supabase.from("support_conversations").select("id").eq("id", conversationId.data).maybeSingle();
   if (!mine) return { ok: false, message: "That conversation was not found." };
 
+  const waiting = waitingFiles(form);
+  if (!waiting) return { ok: false, message: "The attachments could not be read. Remove them and attach them again." };
+  const { loadOutboxFiles, removeOutboxFiles } = await import("@/lib/support/outbox");
+  const files = await loadOutboxFiles(viewer.companyId, viewer.id, waiting);
+  if (!files.ok) return files;
+  const rich = await formatted(form, "body");
+
   const { sendSupportReply } = await import("@/lib/mail/reply");
   const result = await sendSupportReply({
     companyId: viewer.companyId,
     authorId: viewer.id,
     conversationId: conversationId.data,
-    body: body.data,
+    body: rich?.text || body.data,
+    html: rich?.html ?? null,
+    attachments: files.files,
   });
   revalidatePath(`/support/${conversationId.data}`);
   if (!result.ok) return result;
+  // The email has left with its files; the waiting copies are no longer needed.
+  await removeOutboxFiles(viewer.companyId, viewer.id, waiting.map((f) => f.path));
   if (result.testMode) {
     // Nothing reached the customer, so the conversation stays where it is,
     // unless the person asked to close it.
@@ -187,6 +246,13 @@ export async function composeEmail(_prev: SupportState, form: FormData): Promise
   const { data: job } = await supabase.from("jobs").select("id").eq("id", parsed.data.job).maybeSingle();
   if (!job) return { ok: false, message: "That job was not found." };
 
+  const waiting = waitingFiles(form);
+  if (!waiting) return { ok: false, message: "The attachments could not be read. Remove them and attach them again." };
+  const { loadOutboxFiles, removeOutboxFiles } = await import("@/lib/support/outbox");
+  const files = await loadOutboxFiles(viewer.companyId, viewer.id, waiting);
+  if (!files.ok) return files;
+  const rich = await formatted(form, "body");
+
   const { sendPlanningEmail } = await import("@/lib/mail/compose");
   const result = await sendPlanningEmail({
     companyId: viewer.companyId,
@@ -194,9 +260,12 @@ export async function composeEmail(_prev: SupportState, form: FormData): Promise
     jobId: job.id,
     to,
     subject: parsed.data.subject,
-    body: parsed.data.body,
+    body: rich?.text || parsed.data.body,
+    html: rich?.html ?? null,
+    attachments: files.files,
   });
   if (!result.ok) return result;
+  await removeOutboxFiles(viewer.companyId, viewer.id, waiting.map((f) => f.path));
   revalidatePath("/support");
   revalidatePath(`/jobs/${job.id}`);
   if (result.conversationId) redirect(`/support/${result.conversationId}`);

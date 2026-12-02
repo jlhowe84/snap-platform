@@ -34,7 +34,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .maybeSingle(),
     supabase
       .from("support_messages")
-      .select("id, direction, from_name, from_address, to_addresses, body_text, author_id, sent_at, attachments")
+      .select("id, direction, gmail_message_id, from_name, from_address, to_addresses, body_text, author_id, sent_at, attachments")
       .eq("conversation_id", id.data)
       .order("sent_at"),
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
@@ -160,6 +160,13 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                     ),
                   )}
                 </p>
+                {!note && m.gmail_message_id && (
+                  <p className="px-4 pb-3 text-xs">
+                    <a href={`/support/original/${m.id}`} target="_blank" rel="noopener noreferrer" className="text-muted underline-offset-2 hover:text-accent hover:underline">
+                      Show original
+                    </a>
+                  </p>
+                )}
                 {files.length > 0 && (
                   <div className="space-y-3 border-t border-line px-4 py-3">
                     {pictures.length > 0 && (

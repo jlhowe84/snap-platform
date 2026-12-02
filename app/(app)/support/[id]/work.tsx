@@ -1,5 +1,8 @@
 "use client";
 
+import { RichText, type RichTextHandle } from "@/components/rich-text";
+import type { OutboxFile } from "@/lib/support/outbox-types";
+import { AttachFiles } from "../attach";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/toast";
 import { addNote, draftReply, saveConversation, sendReply, type SupportState } from "../actions";
@@ -111,12 +114,16 @@ export function ReplyForm({
 }) {
   // The text is kept here so a reply that fails to send is not lost.
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<OutboxFile[]>([]);
   const [state, action, pending] = useActionState<SupportState, FormData>(async (prev, form) => {
     const result = await sendReply(id, prev, form);
-    if (result?.ok) setText("");
+    if (result?.ok) {
+      box.current?.clear();
+      setFiles([]);
+    }
     return result;
   }, null);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<RichTextHandle>(null);
   const [drafting, startDraft] = useTransition();
   const [draftNote, setDraftNote] = useState<SupportState>(null);
   const [found, setFound] = useState<string[]>([]);
@@ -131,7 +138,7 @@ export function ReplyForm({
         return;
       }
       // What the person already typed is kept above the draft.
-      setText((now) => (now.trim() ? `${now.replace(/\s+$/, "")}\n\n${result.draft}` : result.draft));
+      box.current?.append(result.draft);
       setFound(result.found);
       setDraftNote({ ok: true, message: "Draft added. Read it, fix anything in [brackets], then send." });
       box.current?.focus();
@@ -142,7 +149,7 @@ export function ReplyForm({
     const reply = saved.find((r) => r.id === savedId);
     if (!reply) return;
     const filled = fillSavedReply(reply.body, { customerName, myName });
-    setText((now) => (now.trim() ? `${now.replace(/\s+$/, "")}\n\n${filled}` : filled));
+    box.current?.append(filled);
     box.current?.focus();
   }
 
@@ -195,7 +202,8 @@ export function ReplyForm({
           </ul>
         </div>
       )}
-      <textarea ref={box} name="body" rows={8} maxLength={20000} required aria-label="Reply" value={text} onChange={(e) => setText(e.target.value)} className={field} />
+      <RichText ref={box} name="body" label="Reply" rows={8} onText={setText} />
+      <AttachFiles files={files} onChange={setFiles} />
       {notes.length > 0 && (
         <p role="alert" className="rounded-lg border border-risk/40 bg-risk/5 px-3 py-2 text-sm">
           Fill in or remove before sending: <span className="font-semibold">{notes.join(", ")}</span>
@@ -207,10 +215,10 @@ export function ReplyForm({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button name="after" value="waiting_customer" disabled={pending || notes.length > 0} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+        <button name="after" value="waiting_customer" disabled={pending || notes.length > 0 || !text.trim()} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
           {pending ? "Sending…" : testMode ? "Send test" : "Send reply"}
         </button>
-        <button name="after" value="closed" disabled={pending || notes.length > 0} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60">
+        <button name="after" value="closed" disabled={pending || notes.length > 0 || !text.trim()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60">
           {testMode ? "Send test & close" : "Send & close"}
         </button>
         <Message state={state} />

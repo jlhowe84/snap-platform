@@ -6,6 +6,8 @@ export type PlainMail = {
   to: string[];
   subject: string;
   body: string;
+  /** A formatted version of the body, already cleaned (lib/mail/rich.ts). */
+  html?: string | null;
   /** Shown beside the sender's address, like "John at SNAP Photo". */
   fromName?: string | null;
   /** The Message-ID this answers, so the reply joins the other person's thread. */
@@ -83,7 +85,24 @@ export function buildMime(mail: PlainMail) {
     ...(answers ? [`In-Reply-To: ${answers}`, `References: ${answers}`] : []),
     "MIME-Version: 1.0",
   ];
-  const text = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", body];
+  const plain = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", body];
+  // With a formatted version, the body is both: mail apps show the best one they can.
+  const alt = `=_alt_${Buffer.from(`${mail.subject}:${mail.body.length}`, "utf8").toString("hex").slice(0, 24)}_=`;
+  const text = mail.html
+    ? [
+        `Content-Type: multipart/alternative; boundary="${alt}"`,
+        "",
+        `--${alt}`,
+        ...plain,
+        `--${alt}`,
+        'Content-Type: text/html; charset="UTF-8"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        wrap76(Buffer.from(mail.html, "utf8").toString("base64")),
+        `--${alt}--`,
+        "",
+      ]
+    : plain;
   const files = mail.attachments ?? [];
   if (!files.length) return [...head, ...text].join("\r\n");
 

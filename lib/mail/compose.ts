@@ -3,7 +3,8 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
-import { buildMime, isPlainAddress, toRaw } from "./mime";
+import { buildMime, type MailAttachment, isPlainAddress, toRaw } from "./mime";
+import { attachedNote, emailHtml } from "./rich";
 import { fromAddress } from "./from";
 import { senderName } from "./reply";
 
@@ -37,6 +38,9 @@ export async function sendPlanningEmail(input: {
   to: string[];
   subject: string;
   body: string;
+  /** The formatted version, already cleaned (lib/mail/rich.ts). */
+  html?: string | null;
+  attachments?: MailAttachment[];
 }): Promise<ComposeResult> {
   const body = input.body.replace(/\r\n/g, "\n").trim();
   const subject = input.subject.replace(/[\r\n]+/g, " ").trim();
@@ -47,6 +51,7 @@ export async function sendPlanningEmail(input: {
   if (to.length > COMPOSE_MAX_TO) return { ok: false, message: `Send to ${COMPOSE_MAX_TO} addresses at most.` };
   if (to.some((a) => !isPlainAddress(a))) return { ok: false, message: "One of the addresses is not an email address." };
 
+  const attachments = input.attachments ?? [];
   const admin = createAdminClient();
   const [{ data: job }, { data: rows }, { data: author }, { data: company }, { data: people }] = await Promise.all([
     admin.from("jobs").select("id, org_id").eq("id", input.jobId).eq("company_id", input.companyId).maybeSingle(),
@@ -82,7 +87,7 @@ export async function sendPlanningEmail(input: {
     const guarded = guardMail({ to, subject }, settings);
     const gmail = createGmailClient(sa, mailbox, boxes);
     const sent = await gmail.sendRaw(
-      toRaw(buildMime({ from, fromName: senderName(author?.full_name, company?.name), to: guarded.to, subject: guarded.subject, body })),
+      toRaw(buildMime({ from, fromName: senderName(author?.full_name, company?.name), to: guarded.to, subject: guarded.subject, body, html: input.html ? emailHtml(input.html) : null, attachments })),
     );
 
     // The first address is who the conversation is with; a contact's name is
@@ -117,7 +122,7 @@ export async function sendPlanningEmail(input: {
           conversation_id: conversation.id,
           direction: "note",
           author_id: input.authorId,
-          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it.\n\n${body}`,
+          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it.\n\n${body}${attachedNote(attachments)}`,
         })
       : await admin.from("support_messages").insert({
           company_id: input.companyId,

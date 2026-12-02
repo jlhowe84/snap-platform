@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import { RichText } from "@/components/rich-text";
+import type { OutboxFile } from "@/lib/support/outbox-types";
+import { AttachFiles } from "../attach";
 import { composeEmail, type SupportState } from "../actions";
 
 const field = "mt-1 w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm normal-case tracking-normal text-text";
@@ -20,6 +23,8 @@ export function ComposeForm({
   testTo: string | null;
 }) {
   const [state, action, pending] = useActionState<SupportState, FormData>(composeEmail, null);
+  const [files, setFiles] = useState<OutboxFile[]>([]);
+  const [text, setText] = useState("");
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="job" value={jobId} />
@@ -49,10 +54,11 @@ export function ComposeForm({
         Subject
         <input name="subject" type="text" required maxLength={200} className={field} />
       </label>
-      <label className={label}>
-        Message
-        <textarea name="body" required rows={12} maxLength={20000} className={field} />
-      </label>
+      <div>
+        <p className={`${label} mb-1`}>Message</p>
+        <RichText name="body" label="Message" rows={12} onText={setText} />
+      </div>
+      <AttachFiles files={files} onChange={setFiles} />
       <p className="text-sm text-muted">
         {from ? `It leaves from ${from} in your name.` : "It leaves from the shared mailbox in your name."} The first person
         picked is who the conversation is with; replies come back to Planning mail on this job.
@@ -65,7 +71,7 @@ export function ComposeForm({
       {state && !state.ok && (
         <p role="alert" className="rounded-lg border border-risk/40 bg-risk/5 px-3 py-2 text-sm">{state.message}</p>
       )}
-      <button disabled={pending} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+      <button disabled={pending || !text.trim()} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
         {pending ? "Sending…" : "Send email"}
       </button>
     </form>

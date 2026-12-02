@@ -80,7 +80,13 @@ test("a new planning email to a job's contact starts a planning conversation, he
   await expect(page.getByRole("heading", { name: "New email" })).toBeVisible();
   await expect(page.getByRole("checkbox").first()).toBeChecked();
   await page.getByRole("textbox", { name: "Subject" }).fill("Field map for photo day");
-  await page.getByRole("textbox", { name: "Message" }).fill("Hi, could you send the field map before Friday?");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Hi, could you send the field map before Friday?");
+  // Formatted, with a file attached.
+  await message.press("ControlOrMeta+a");
+  await page.getByRole("button", { name: "Bold" }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "field notes.txt", mimeType: "text/plain", buffer: Buffer.from("Gate 3, north lot.") });
+  await expect(page.getByText("field notes.txt")).toBeVisible();
   await page.getByRole("button", { name: "Send email" }).click();
 
   // It lands on the new conversation, kept as a test note.
@@ -90,7 +96,13 @@ test("a new planning email to a job's contact starts a planning conversation, he
   const sent = (await sentMail()).slice(before);
   expect(sent).toHaveLength(1);
   expect(sent[0].to).toBe("josh-test@e2e.test");
-  expect(sent[0].body).toContain("send the field map");
+  // Both versions of the body go out, with the file around them.
+  expect(sent[0].raw).toContain("multipart/mixed");
+  expect(sent[0].raw).toContain("multipart/alternative");
+  expect(sent[0].raw).toContain(Buffer.from("Hi, could you send the field map before Friday?").toString("base64").slice(0, 40));
+  expect(sent[0].raw).toContain('filename="field notes.txt"');
+  expect(sent[0].raw).toContain(Buffer.from("Gate 3, north lot.").toString("base64"));
+  await expect(page.getByRole("paragraph").filter({ hasText: "Attached: field notes.txt" })).toBeVisible();
   const { data: convo } = await admin().from("support_conversations").select("kind, job_id, gmail_thread_id, status").eq("subject", "Field map for photo day").single();
   expect(convo).toMatchObject({ kind: "planning", job_id: JOB, gmail_thread_id: null, status: "waiting_customer" });
 });

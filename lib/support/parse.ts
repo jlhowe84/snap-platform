@@ -79,6 +79,12 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+/** The HTML version of a message as the sender wrote it, or null when it has none. Shown only inside a sandbox. */
+export function htmlBody(payload: GmailPart | undefined): string | null {
+  const html = decode(findPart(payload, "text/html")?.body?.data);
+  return html.trim() ? html.slice(0, 2_000_000) : null;
+}
+
 export function bodyText(payload: GmailPart | undefined): string {
   const plain = findPart(payload, "text/plain");
   const raw = plain ? decode(plain.body?.data) : "";
