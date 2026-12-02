@@ -15,12 +15,14 @@ export function ComposeForm({
   from,
   testMode,
   testTo,
+  signature,
 }: {
   jobId: string;
   people: { name: string; email: string; where: string }[];
   from: string | null;
   testMode: boolean;
   testTo: string | null;
+  signature: string;
 }) {
   const [state, action, pending] = useActionState<SupportState, FormData>(composeEmail, null);
   const [files, setFiles] = useState<OutboxFile[]>([]);
@@ -56,7 +58,7 @@ export function ComposeForm({
       </label>
       <div>
         <p className={`${label} mb-1`}>Message</p>
-        <RichText name="body" label="Message" rows={12} onText={setText} />
+        <RichText name="body" label="Message" rows={12} onText={setText} signature={signature || undefined} />
       </div>
       <AttachFiles files={files} onChange={setFiles} />
       <p className="text-sm text-muted">

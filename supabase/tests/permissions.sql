@@ -1982,6 +1982,14 @@ select t.count_is($$select count(*) from (select public.support_unblock_sender((
 select t.count_is($$select count(*) from (select public.support_unblock_sender((select id from public.support_blocked_senders where kind = 'domain')) as n) x where n = 2$$, 1, 'lifting the domain block brings both back');
 select t.count_is($$select count(*) from public.support_conversations where id in ('cb000000-0000-0000-0000-0000000000a1', 'cb000000-0000-0000-0000-0000000000a2') and blocked_at is null and status = 'closed'$$, 2, 'they come back closed');
 select t.fails($$delete from public.support_blocked_senders$$, 'a block is not deleted by hand');
+
+-- Email signatures live on the profile: yours to change, or an owner's or admin's.
+select t.login('support');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>Sam</div>' where id = auth.uid() returning 1) select count(*) from u$$, 1, 'support saves their own signature');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>x</div>' where id <> auth.uid() returning 1) select count(*) from u$$, 0, 'support cannot change another person''s signature');
+select t.fails($$update public.profiles set signature_html = repeat('x', 9000) where id = auth.uid()$$, 'a signature has a length limit');
+select t.login('admin');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>Team</div>' where id = '10000000-0000-0000-0000-000000000004' returning 1) select count(*) from u$$, 1, 'an admin sets a team member''s signature');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

@@ -343,3 +343,27 @@ export async function unblockSender(blockId: string) {
   revalidatePath("/support");
   revalidatePath("/support/blocked");
 }
+
+/**
+ * Saves an email signature: your own, or (for an owner or admin) someone
+ * else's. The HTML is rebuilt from the allow-list before it is stored, and
+ * RLS has the last word on whose row may change.
+ */
+export async function saveSignature(personId: string, _prev: SupportState, form: FormData): Promise<SupportState> {
+  const viewer = await requireStaff(SUPPORT_ROLES);
+  const id = z.uuid().safeParse(personId);
+  if (!id.success) return { ok: false, message: "That person was not found." };
+  const { ADMIN_ROLES, hasAnyRole } = await import("@/lib/auth");
+  if (id.data !== viewer.id && !hasAnyRole(viewer, ADMIN_ROLES)) return { ok: false, message: "Only an owner or admin can change someone else's signature." };
+  const raw = String(form.get("signature_html") ?? "");
+  if (raw.length > 100_000) return { ok: false, message: "That signature is too long." };
+  const { cleanHtml, richToText } = await import("@/lib/mail/rich");
+  const clean = cleanHtml(raw);
+  const empty = !richToText(clean).trim();
+  if (!empty && clean.length > 8000) return { ok: false, message: "That signature is too long. Shorten it and save again." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("profiles").update({ signature_html: empty ? null : clean }).eq("id", id.data).select("id");
+  if (error || !data?.length) return { ok: false, message: "The signature could not be saved." };
+  revalidatePath("/support");
+  return { ok: true, message: empty ? "Signature removed." : "Signature saved." };
+}

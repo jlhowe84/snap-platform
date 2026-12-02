@@ -28,6 +28,7 @@ export default async function SavedRepliesPage() {
       <p className="mb-6 max-w-2xl text-sm text-muted">
         Answers you send often. Pick one in a conversation and it drops into the reply box, where you can still change it.
         Write <code>{"{first_name}"}</code> where the customer&apos;s first name goes and <code>{"{my_name}"}</code> for yours.
+        <code>{" {signature}"}</code> marks where the sender&apos;s signature belongs; it is filled with whoever is sending.
       </p>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

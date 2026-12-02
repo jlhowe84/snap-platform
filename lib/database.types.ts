@@ -4363,6 +4363,7 @@ export type Database = {
           email: string
           full_name: string | null
           id: string
+          signature_html: string | null
           updated_at: string
         }
         Insert: {
@@ -4383,6 +4384,7 @@ export type Database = {
           email?: string
           full_name?: string | null
           id?: string
+          signature_html?: string | null
           updated_at?: string
         }
         Relationships: [

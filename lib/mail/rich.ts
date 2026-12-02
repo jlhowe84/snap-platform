@@ -1,11 +1,54 @@
 // Formatted mail a person writes in the reply box: bold, italic, underline,
-// lists and links. The browser hands over HTML; nothing from it is trusted.
-// cleanHtml() rebuilds it from an allow-list, so the email carries only these
-// tags, with no attributes except a link's http(s) or mailto address.
+// lists, links, text size, text color and simple tables. The browser hands
+// over HTML; nothing from it is trusted. cleanHtml() rebuilds it from an
+// allow-list, so the email carries only these tags. The only attributes are a
+// link's http(s) or mailto address, a size or color written here from a
+// checked value, and the fixed look of a table.
 // richToText() is the plain version for the stored copy and for mail apps
 // that do not show formatting.
 
 const PLAIN: Record<string, string> = { b: "strong", strong: "strong", i: "em", em: "em", u: "u", ul: "ul", ol: "ol", li: "li", p: "p", div: "div", br: "br" };
+// Table tags, each with the one look it is given.
+const CELL = "border:1px solid #999999;padding:4px 8px;vertical-align:top;text-align:left";
+const TABLE: Record<string, string> = { table: "border-collapse:collapse", thead: "", tbody: "", tr: "", td: CELL, th: `${CELL};font-weight:bold` };
+
+/** The text sizes the editor offers, in pixels. 14 is the normal size and needs no mark. */
+export const TEXT_SIZES = [12, 14, 18, 24] as const;
+// What browsers write for a size: <font size="1..7"> or a CSS keyword.
+const FONT_SIZE: Record<string, number> = { "1": 12, "2": 12, "3": 14, "4": 18, "5": 18, "6": 24, "7": 24 };
+const SIZE_WORD: Record<string, number> = { "x-small": 12, small: 12, medium: 14, large: 18, "x-large": 24, "xx-large": 24 };
+
+/** A color as #rrggbb, from #rgb, #rrggbb or rgb(r, g, b). Null for anything else. */
+export function textColor(raw: string): string | null {
+  const v = raw.trim().toLowerCase();
+  let m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v);
+  if (m) return `#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}`;
+  if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[\d.]+\s*)?\)$/.exec(v);
+  if (!m) return null;
+  const parts = [m[1], m[2], m[3]].map(Number);
+  return parts.every((n) => n <= 255) ? `#${parts.map((n) => n.toString(16).padStart(2, "0")).join("")}` : null;
+}
+
+const attr = (attrs: string, name: string) => {
+  const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attrs);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+};
+
+/** The size and color a <font> or <span> asks for, as a style built only from checked values. */
+function spanStyle(attrs: string): string {
+  const style = decode(attr(attrs, "style") ?? "");
+  const css = (prop: string) => new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, "i").exec(style)?.[1]?.trim() ?? "";
+  const color = textColor(decode(attr(attrs, "color") ?? "")) ?? textColor(css("color"));
+  const asked = css("font-size").toLowerCase();
+  const px = /^(\d{1,2})px$/.exec(asked);
+  const size = FONT_SIZE[attr(attrs, "size") ?? ""] ?? SIZE_WORD[asked] ?? (px ? Number(px[1]) : undefined);
+  const out: string[] = [];
+  if (color) out.push(`color:${color}`);
+  if (size && size !== 14 && (TEXT_SIZES as readonly number[]).includes(size)) out.push(`font-size:${size}px`);
+  return out.join(";");
+}
+
 const DROP_WHOLE = /<(script|style|head|title|iframe|object|embed|svg|math|template|noscript)\b[\s\S]*?(<\/\1\s*>|$)/gi;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
@@ -34,6 +77,8 @@ export function linkHref(raw: string): string | null {
 export function cleanHtml(html: string): string {
   const source = html.replace(/<!--[\s\S]*?-->/g, "").replace(DROP_WHOLE, "");
   const open: string[] = [];
+  // Each <font> or <span> met, and whether it was kept, so its closing tag closes the right thing.
+  const spans: boolean[] = [];
   let out = "";
   let last = 0;
   const tag = /<\/?([a-zA-Z][a-zA-Z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
@@ -61,6 +106,36 @@ export function cleanHtml(html: string): string {
       }
       continue;
     }
+    if (name === "font" || name === "span") {
+      if (!closing) {
+        const style = spanStyle(m[2]);
+        spans.push(!!style);
+        if (style) {
+          out += `<span style="${escapeAttr(style)}">`;
+          open.push("span");
+        }
+      } else if (spans.pop() && open.includes("span")) {
+        while (open.length) {
+          const t = open.pop()!;
+          out += `</${t}>`;
+          if (t === "span") break;
+        }
+      }
+      continue;
+    }
+    if (name in TABLE) {
+      if (!closing) {
+        out += TABLE[name] ? `<${name} style="${TABLE[name]}">` : `<${name}>`;
+        open.push(name);
+      } else if (open.includes(name)) {
+        while (open.length) {
+          const t = open.pop()!;
+          out += `</${t}>`;
+          if (t === name) break;
+        }
+      }
+      continue;
+    }
     const mapped = PLAIN[name];
     if (!mapped) continue;
     if (mapped === "br") {
@@ -85,7 +160,7 @@ export function cleanHtml(html: string): string {
 
 /** True when the cleaned HTML has formatting a plain email could not carry. */
 export function hasFormatting(clean: string): boolean {
-  return /<(strong|em|u|ul|ol|a)\b/.test(clean);
+  return /<(strong|em|u|ul|ol|a|span|table)\b/.test(clean);
 }
 
 /** The plain version of cleaned HTML: lists as lines, a link as "words (address)". */
@@ -107,6 +182,12 @@ export function richToText(clean: string): string {
       const address = decode(href).replace(/^mailto:/i, "");
       return !label || label === address || decode(label) === address ? address : `${label} (${address})`;
     })
+    // A table row becomes one line, its cells set apart.
+    // A line break that only holds an empty cell open is not a line.
+    .replace(/(?:<br>)+((?:<\/span>)*<\/t[dh]>)/g, "$1")
+    .replace(/<\/t[dh]>\s*<t[dh][^>]*>/g, " | ")
+    .replace(/<\/tr>/g, "\n")
+    .replace(/<\/table>/g, "\n")
     .replace(/<br>/g, "\n")
     .replace(/<\/(p|div)>/g, "\n")
     .replace(/<[^>]+>/g, "");

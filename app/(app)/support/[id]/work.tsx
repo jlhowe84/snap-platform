@@ -110,11 +110,14 @@ export function ReplyForm({
   customerName,
   myName,
   canDraft,
+  signature,
 }: {
   id: string;
   to: string | null;
   testMode: boolean;
   canDraft: boolean;
+  /** The sender's signature, already cleaned, or empty. */
+  signature: string;
   saved: { id: string; title: string; body: string }[];
   customerName: string | null;
   myName: string;
@@ -155,7 +158,7 @@ export function ReplyForm({
   function insert(savedId: string) {
     const reply = saved.find((r) => r.id === savedId);
     if (!reply) return;
-    const filled = fillSavedReply(reply.body, { customerName, myName });
+    const filled = fillSavedReply(reply.body, { customerName, myName, hasSignature: !!signature });
     box.current?.append(filled);
     box.current?.focus();
   }
@@ -209,7 +212,7 @@ export function ReplyForm({
           </ul>
         </div>
       )}
-      <RichText ref={box} name="body" label="Reply" rows={8} onText={setText} />
+      <RichText ref={box} name="body" label="Reply" rows={8} onText={setText} signature={signature || undefined} />
       <AttachFiles files={files} onChange={setFiles} />
       {notes.length > 0 && (
         <p role="alert" className="rounded-lg border border-risk/40 bg-risk/5 px-3 py-2 text-sm">

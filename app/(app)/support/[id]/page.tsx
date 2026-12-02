@@ -9,6 +9,7 @@ import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind
 import { moveConversation, takeConversation } from "../actions";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
 import { bodyPieces, linkSite } from "@/lib/support/display";
+import { cleanHtml } from "@/lib/mail/rich";
 import { categoriesFrom, isSentiment, orderLink, SENTIMENT_LABEL } from "@/lib/support/file-read";
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
@@ -45,6 +46,9 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
     supabase.from("support_saved_replies").select("id, title, body").eq("active", true).order("title"),
   ]);
   if (!c) notFound();
+  const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
+  // Cleaned again on the way out: what is stored is never trusted as it stands.
+  const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
   // Only an owner or admin can read the test set, so for anyone else this stays false.
   const { count: caseCount } = await supabase.from("eval_cases").select("id", { count: "exact", head: true }).eq("source_conversation_id", c.id);
   const inTestSet = (caseCount ?? 0) > 0;
@@ -220,8 +224,14 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               </details>
             );
           })}
-          <Card title="Reply" action={<Link href="/support/replies" className="text-sm text-muted hover:text-accent">Saved replies</Link>}>
-            <ReplyForm id={c.id} to={c.customer_email} testMode={testMode} saved={saved ?? []} customerName={c.customer_name} myName={viewer.name} canDraft={(messages ?? []).some((m) => m.direction === "in")} />
+          <Card title="Reply" action={
+              <span className="flex gap-3">
+                <Link href="/support/signature" className="text-sm text-muted hover:text-accent">My signature</Link>
+                <Link href="/support/replies" className="text-sm text-muted hover:text-accent">Saved replies</Link>
+              </span>
+            }
+          >
+            <ReplyForm id={c.id} to={c.customer_email} testMode={testMode} saved={saved ?? []} customerName={c.customer_name} myName={viewer.name} canDraft={(messages ?? []).some((m) => m.direction === "in")} signature={signature} />
           </Card>
           <Card>
             <NoteForm id={c.id} />
