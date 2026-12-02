@@ -255,10 +255,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <SupportFilingForm
             categories={categoriesFrom((settings ?? []).find((x) => x.key === "support.categories")?.value)}
             autoFile={(settings ?? []).find((x) => x.key === "support.auto_file")?.value !== false}
-            orderUrl={(() => {
-              const v = (settings ?? []).find((x) => x.key === "captura.order_url")?.value;
-              return typeof v === "string" ? v : "";
-            })()}
           />
         </Card>
         )}

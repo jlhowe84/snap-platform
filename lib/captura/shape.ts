@@ -270,3 +270,172 @@ export function playerSummary(found: PlayerSearch, name: string): string {
   const total = found.players.length + found.more;
   return `Player "${name}" in ${where}: ${total} ${total === 1 ? "match" : "matches"}${total === 1 ? ` (${found.players[0].name})` : ""}.`;
 }
+
+export type OrderDetailPerson = {
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  /** Street lines, then "City, ST 12345". */
+  address: string[];
+};
+
+export type OrderDetailItem = {
+  name: string;
+  quantity: number | null;
+  unit_price: number | null;
+  total: number | null;
+  notes: string | null;
+  /** What a package holds, by name. */
+  contains: string[];
+  /** The file names of the photos chosen for this item. */
+  images: string[];
+  options: string[];
+};
+
+export type OrderDetail = {
+  order_number: string;
+  bill_to: OrderDetailPerson;
+  ship_to: OrderDetailPerson;
+  orders: {
+    id: string | null;
+    ordered: string | null;
+    type: string | null;
+    delivery: string | null;
+    payment_status: string | null;
+    payment_type: string | null;
+    notes: string | null;
+    subtotal: number | null;
+    discount: number | null;
+    discount_code: string | null;
+    tax: number | null;
+    shipping: number | null;
+    handling: number | null;
+    total: number | null;
+    refunded: number | null;
+    /** What Captura kept and paid out. Shown to the office only. */
+    fees: number | null;
+    lab_fees: number | null;
+    net_pay: number | null;
+    pay_date: string | null;
+    galleries: { id: string | null; title: string | null; player: string | null; price_sheet: string | null }[];
+    items: OrderDetailItem[];
+    shipments: {
+      name: string | null;
+      status: string | null;
+      lab_order: string | null;
+      released_to_lab: string | null;
+      ship_via: string | null;
+      tracking: string | null;
+    }[];
+  }[];
+};
+
+function person(v: unknown): OrderDetailPerson {
+  const p = obj(v);
+  const cityLine = [[str(p.city), str(p.state)].filter(Boolean).join(", "), str(p.zip)].filter(Boolean).join(" ");
+  return {
+    name: personName(p),
+    email: str(p.email),
+    phone: str(p.phone),
+    address: [str(p.address1), str(p.address2), cityLine || null].filter((x): x is string => !!x),
+  };
+}
+
+function detailItem(v: unknown): OrderDetailItem {
+  const item = obj(v);
+  const product = obj(item.catalogProduct);
+  return {
+    name: str(item.name) ?? str(product.name) ?? "Item",
+    quantity: num(item.quantity),
+    unit_price: num(item.unitPrice),
+    total: num(item.total),
+    notes: str(item.notes),
+    contains: arr(item.items)
+      .slice(0, 20)
+      .map((c) => {
+        const child = obj(c);
+        const qty = str(child.quantity);
+        return [qty && qty !== "1" ? `${qty} x` : null, str(child.name) ?? str(obj(child.catalogProduct).name) ?? "item"].filter(Boolean).join(" ");
+      }),
+    images: [
+      ...new Set(
+        [item, ...arr(item.items).map(obj)]
+          .flatMap((i) => arr(i.collectionImages))
+          .map((c) => str(obj(c).origName) ?? str(obj(c).image))
+          .filter((x): x is string => !!x),
+      ),
+    ].slice(0, 12),
+    options: arr(item.options)
+      .slice(0, 10)
+      .map((o) => {
+        const opt = obj(o);
+        const value = str(opt.value);
+        return [str(opt.name), value].filter(Boolean).join(": ");
+      })
+      .filter(Boolean),
+  };
+}
+
+/**
+ * Everything the office needs to answer a question about one order: who
+ * bought it, where it ships, what was bought and where each shipment stands.
+ * Shown on a page and never stored. Returns null when Captura's answer holds
+ * no order.
+ */
+export function orderDetail(raw: unknown, orderNumber: string): OrderDetail | null {
+  const data = obj(raw);
+  const inner = arr(data.orders).length > 0 ? arr(data.orders).map(obj) : data.id !== undefined || data.items || data.serviceOrders ? [data] : [];
+  if (inner.length === 0) return null;
+  return {
+    order_number: orderNumber,
+    bill_to: person(data.billTo),
+    ship_to: person(data.shipTo),
+    orders: inner.slice(0, 5).map((order) => ({
+      id: str(order.id),
+      ordered: day(order.orderDate),
+      type: str(order.orderType),
+      delivery: str(order.shipmentType),
+      payment_status: str(order.paymentStatus),
+      payment_type: str(order.paymentType),
+      notes: str(order.notes),
+      subtotal: num(order.subtotal),
+      discount: num(order.discount),
+      discount_code: str(order.discountCode),
+      tax: num(order.tax),
+      shipping: num(order.shipping),
+      handling: num(order.handling),
+      total: num(order.total),
+      refunded: num(order.amountRefunded),
+      // On a card order processingFee already equals commission, so it is not added to it.
+      fees: plus(num(order.processingFee) ?? num(order.commission), num(order.transactionFee), num(order.digitalProductFee)),
+      lab_fees: plus(num(order.labPrintingFee), num(order.labShippingFee)),
+      net_pay: num(order.netPay) ?? num(order.photogNet),
+      pay_date: day(order.payDate),
+      galleries: arr(order.galleryOrders)
+        .slice(0, 6)
+        .map((g) => {
+          const row = obj(g);
+          return {
+            id: str(row.galleryID) ?? str(row.galleryId) ?? str(obj(row.gallery).id),
+            title: str(row.title) ?? str(row.galleryTitle) ?? str(obj(row.gallery).title),
+            player: personName(obj(row.subject)),
+            price_sheet: str(row.priceSheetName),
+          };
+        }),
+      items: arr(order.items).slice(0, 40).map(detailItem),
+      shipments: arr(order.serviceOrders)
+        .slice(0, 8)
+        .map((s) => {
+          const ship = obj(s);
+          return {
+            name: str(ship.name),
+            status: str(ship.status) ?? str(ship.orderStatus),
+            lab_order: str(ship.labOrderID),
+            released_to_lab: day(ship.releaseDate),
+            ship_via: str(ship.shipVia),
+            tracking: str(ship.trackingNumber),
+          };
+        }),
+    })),
+  };
+}

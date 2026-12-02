@@ -10,7 +10,7 @@ import { moveConversation, takeConversation } from "../actions";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
 import { bodyPieces, linkSite } from "@/lib/support/display";
 import { cleanHtml } from "@/lib/mail/rich";
-import { categoriesFrom, isSentiment, orderLink, SENTIMENT_LABEL } from "@/lib/support/file-read";
+import { categoriesFrom, isSentiment, SENTIMENT_LABEL } from "@/lib/support/file-read";
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { BlockSender } from "./block";
@@ -42,7 +42,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .eq("conversation_id", id.data)
       .order("sent_at"),
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
-    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning", "captura.order_url"]),
+    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning"]),
     supabase.from("support_saved_replies").select("id, title, body").eq("active", true).order("title"),
   ]);
   if (!c) notFound();
@@ -88,7 +88,6 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const categories = categoriesFrom(listed);
   // Orders this conversation concerns: the numbers the customer wrote, and orders bought with their address.
   const { data: orders } = await supabase.rpc("support_conversation_orders", { p_conversation: c.id });
-  const orderPattern = settings?.find((r) => r.key === "captura.order_url")?.value;
   const unknownOrders = c.order_numbers.filter((n) => !(orders ?? []).some((o) => String(o.order_id) === n));
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const orderDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
@@ -278,15 +277,10 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                     <dd>
                       <ul className="mt-1 space-y-2">
                         {(orders ?? []).map((o) => {
-                          const href = orderLink(orderPattern, o.order_id);
                           return (
                             <li key={o.order_id} className="rounded-lg border border-line px-3 py-2">
                               <p className="flex flex-wrap items-baseline justify-between gap-2">
-                                {href ? (
-                                  <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline-offset-2 hover:underline">Order {o.order_id}</a>
-                                ) : (
-                                  <span className="font-medium">Order {o.order_id}</span>
-                                )}
+                                <a href={`/orders/${o.order_id}`} target="_blank" rel="noopener" className="font-medium text-accent underline-offset-2 hover:underline">Order {o.order_id}</a>
                                 <span className="text-xs text-muted">{o.source === "written" ? "Written in the email" : "Same email address"}</span>
                               </p>
                               <p className="text-xs text-muted">
@@ -312,7 +306,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                         })}
                         {unknownOrders.map((n) => (
                           <li key={n} className="rounded-lg border border-line px-3 py-2">
-                            <span className="font-medium">Order {n}</span>
+                            <a href={`/orders/${n}`} target="_blank" rel="noopener" className="font-medium text-accent underline-offset-2 hover:underline">Order {n}</a>
                             <span className="block text-xs text-muted">Written in the email. Not in the order ledger yet.</span>
                           </li>
                         ))}

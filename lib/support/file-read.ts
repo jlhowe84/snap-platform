@@ -100,18 +100,3 @@ export function parseFiling(raw: string, check: { categories: string[]; text: st
   }
   return { category: listed, sentiment, orders: orders.slice(0, 5) };
 }
-
-/** A company's link to one order in its order system, from a pattern holding {order}. Null when none is set. */
-export function orderLink(pattern: unknown, orderId: number | string): string | null {
-  if (typeof pattern !== "string" || !isOrderPattern(pattern)) return null;
-  return pattern.replace("{order}", encodeURIComponent(String(orderId)));
-}
-
-export function isOrderPattern(pattern: string): boolean {
-  if (!pattern.includes("{order}") || pattern.length > 300) return false;
-  try {
-    return new URL(pattern.replace("{order}", "1")).protocol === "https:";
-  } catch {
-    return false;
-  }
-}

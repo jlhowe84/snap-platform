@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchGalleries, matchPlayers, orderSummary, pageRows, playerSummary, shapeOrder } from "@/lib/captura/shape";
+import { matchGalleries, matchPlayers, orderDetail, orderSummary, pageRows, playerSummary, shapeOrder } from "@/lib/captura/shape";
 
 const order = {
   billTo: { firstName: "Pat", lastName: "Parent", email: "Pat@Example.org", phone: "555-0100", address1: "1 Main St" },
@@ -92,5 +92,68 @@ describe("captura facts for a support reply", () => {
     expect(matchPlayers(gallery, "77", "parent", null, 1)).toMatchObject({ more: 1 });
     expect(playerSummary(matchPlayers(gallery, "77", "jose", null), "jose")).toBe('Player "jose" in Example League Fall 2026: 1 match (José Núñez).');
     expect(playerSummary(matchPlayers(gallery, "77", "x y", null), "x y")).toContain("no match");
+  });
+});
+
+describe("order detail for the order page", () => {
+  const full = {
+    billTo: { firstName: "Pat", lastName: "Parent", email: "pat@example.org", phone: "555-0100", address1: "1 Main St", address2: "Apt 2", city: "Exampleville", state: "PA", zip: "19000" },
+    shipTo: { firstName: "Pat", lastName: "Parent", address1: "1 Main St", city: "Exampleville", state: "PA", zip: "19000" },
+    orders: [
+      {
+        id: 5001,
+        orderDate: "2026-11-02T14:03:00Z",
+        orderType: "vando",
+        shipmentType: "direct",
+        paymentStatus: "processed",
+        paymentType: "credit",
+        notes: "Please rush",
+        subtotal: 40,
+        discount: 5,
+        discountCode: "FALL5",
+        tax: 2.4,
+        shipping: 5.1,
+        total: 42.5,
+        amountRefunded: 0,
+        commission: 6.1,
+        processingFee: 6.1,
+        transactionFee: 0.3,
+        netPay: 30,
+        payDate: "2026-11-09T00:00:00Z",
+        galleryOrders: [{ galleryID: 77, priceSheetName: "Fall", gallery: { id: 77, title: "Example League Fall 2026" }, subject: { firstName: "Sam", lastName: "Parent" } }],
+        items: [
+          {
+            name: "Package A",
+            quantity: 1,
+            unitPrice: 30,
+            total: 30,
+            items: [{ name: "8x10", quantity: 2, collectionImages: [{ origName: "IMG_0001.jpg" }] }, { name: "Wallets", quantity: 1, collectionImages: [{ origName: "IMG_0001.jpg" }] }],
+            options: [{ name: "Name on photo", value: "Sam" }],
+          },
+          { catalogProduct: { name: "Digital download" }, quantity: 1, total: 10 },
+        ],
+        serviceOrders: [{ name: "Lab", status: "shipped", labOrderID: "L-9", releaseDate: "2026-11-05T00:00:00Z", shipVia: "USPS", trackingNumber: "9400" }],
+      },
+    ],
+  };
+
+  it("keeps who bought it, what was bought and where it stands", () => {
+    const d = orderDetail(full, "5001")!;
+    expect(d.bill_to).toEqual({ name: "Pat Parent", email: "pat@example.org", phone: "555-0100", address: ["1 Main St", "Apt 2", "Exampleville, PA 19000"] });
+    expect(d.ship_to.address).toEqual(["1 Main St", "Exampleville, PA 19000"]);
+    const o = d.orders[0];
+    expect(o).toMatchObject({ id: "5001", ordered: "2026-11-02", payment_status: "processed", payment_type: "credit", notes: "Please rush", subtotal: 40, discount: 5, discount_code: "FALL5", total: 42.5, refunded: 0, fees: 6.4, net_pay: 30, pay_date: "2026-11-09" });
+    expect(o.galleries).toEqual([{ id: "77", title: "Example League Fall 2026", player: "Sam Parent", price_sheet: "Fall" }]);
+    expect(o.items[0]).toMatchObject({ name: "Package A", quantity: 1, total: 30, contains: ["2 x 8x10", "Wallets"], images: ["IMG_0001.jpg"], options: ["Name on photo: Sam"] });
+    expect(o.items[1].name).toBe("Digital download");
+    expect(o.shipments).toEqual([{ name: "Lab", status: "shipped", lab_order: "L-9", released_to_lab: "2026-11-05", ship_via: "USPS", tracking: "9400" }]);
+  });
+
+  it("answers null for nothing and survives a bare order", () => {
+    expect(orderDetail(null, "1")).toBeNull();
+    expect(orderDetail({ orders: [] }, "1")).toBeNull();
+    const bare = orderDetail({ id: 9, total: 12, items: [] }, "9")!;
+    expect(bare.orders).toHaveLength(1);
+    expect(bare.bill_to).toEqual({ name: null, email: null, phone: null, address: [] });
   });
 });
