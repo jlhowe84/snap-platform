@@ -3,7 +3,9 @@ import Link from "next/link";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill, cx } from "@/components/ui";
-import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, SUPPORT_VIEWS, supportView } from "@/lib/support/labels";
+import { cookies } from "next/headers";
+import { SUPPORT_KINDS, SUPPORT_KIND_COOKIE, SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, SUPPORT_VIEWS, supportHref, supportKind, supportView } from "@/lib/support/labels";
+import { RememberKind } from "./remember-kind";
 import { messagePreview, searchTerm, waitingSince } from "@/lib/support/preview";
 import { CheckMail } from "./check-mail";
 
@@ -15,33 +17,41 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
   const viewer = await requireStaff(SUPPORT_ROLES);
   const sp = await searchParams;
   const view = supportView(typeof sp.view === "string" ? sp.view : undefined);
+  // Two desks: customer support and planning mail. Support opens on the one this person used last.
+  const kind = supportKind(typeof sp.kind === "string" ? sp.kind : undefined, (await cookies()).get(SUPPORT_KIND_COOKIE)?.value);
+  const planning = kind === "planning";
   const term = searchTerm(typeof sp.q === "string" ? sp.q : undefined);
   const supabase = await createClient();
 
   let q = supabase
     .from("support_conversations")
-    .select("id, subject, customer_name, customer_email, status, category, assignee_id, last_message_at, last_inbound_at, organizations(name)")
+    .select("id, subject, customer_name, customer_email, status, category, kind, assignee_id, last_message_at, last_inbound_at, organizations(name), jobs(name)")
     .order("last_message_at", { ascending: !term && view.key !== "closed", nullsFirst: false })
     .limit(100);
   if (term) {
     // A search looks through every list, closed ones included.
     q = q.or(`subject.ilike.%${term}%,customer_name.ilike.%${term}%,customer_email.ilike.%${term}%`);
   } else {
-    q = q.in("status", [...view.statuses]);
+    q = q.eq("kind", kind).in("status", [...view.statuses]);
     if (view.key === "mine") q = q.eq("assignee_id", viewer.id);
     if (view.key === "unassigned") q = q.is("assignee_id", null);
   }
 
   // How many conversations sit in each list, shown beside its name.
   const countFor = (v: (typeof SUPPORT_VIEWS)[number]) => {
-    let c = supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", [...v.statuses]);
+    let c = supabase.from("support_conversations").select("id", { count: "exact", head: true }).eq("kind", kind).in("status", [...v.statuses]);
     if (v.key === "mine") c = c.eq("assignee_id", viewer.id);
     if (v.key === "unassigned") c = c.is("assignee_id", null);
     return c;
   };
-  const [{ data: rows }, { data: people }, ...counts] = await Promise.all([
+  // How many wait on a reply at each desk, shown on the switch between them.
+  const deskNeeds = (k: string) =>
+    supabase.from("support_conversations").select("id", { count: "exact", head: true }).eq("kind", k).in("status", ["new", "open"]);
+  const [{ data: rows }, { data: people }, { count: customerNeeds }, { count: planningNeeds }, ...counts] = await Promise.all([
     q,
     supabase.from("profiles").select("id, full_name"),
+    deskNeeds("customer"),
+    deskNeeds("planning"),
     ...SUPPORT_VIEWS.map(countFor),
   ]);
   const countOf = new Map(SUPPORT_VIEWS.map((v, i) => [v.key, counts[i]?.count ?? 0]));
@@ -66,7 +76,8 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
 
   return (
     <>
-      <PageHeader eyebrow="Customers · Support" title={needs ? `${needs} need a reply` : "All answered"}>
+      <RememberKind kind={kind} />
+      <PageHeader eyebrow={planning ? "Leagues · Planning mail" : "Customers · Support"} title={needs ? `${needs} need a reply` : "All answered"}>
         <Link href="/support/reports" className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:border-accent hover:text-accent">
           Reports
         </Link>
@@ -76,7 +87,25 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
         <CheckMail />
       </PageHeader>
 
+      <nav className="mb-4 inline-flex rounded-lg border border-line p-1" aria-label="Desk">
+        {SUPPORT_KINDS.map((k) => {
+          const waiting = (k.key === "planning" ? planningNeeds : customerNeeds) ?? 0;
+          return (
+            <Link
+              key={k.key}
+              href={supportHref(k.key)}
+              aria-current={k.key === kind ? "page" : undefined}
+              className={cx("rounded-md px-4 py-2 text-sm font-semibold", k.key === kind ? "bg-accent text-accent-ink" : "text-muted hover:text-accent")}
+            >
+              {k.label}
+              {waiting > 0 && <span className="ml-1.5 tabular-nums opacity-80">({waiting})</span>}
+            </Link>
+          );
+        })}
+      </nav>
+
       <form action="/support" className="mb-4 flex gap-2">
+        <input type="hidden" name="kind" value={kind} />
         <input
           type="search"
           name="q"
@@ -89,8 +118,8 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
       </form>
       {term && (
         <p className="mb-4 text-sm text-muted">
-          {rows?.length ?? 0} found for &ldquo;{term}&rdquo; across every list.{" "}
-          <Link href="/support" className="text-accent hover:underline">Clear search</Link>
+          {rows?.length ?? 0} found for &ldquo;{term}&rdquo; across every list, planning and customer support.{" "}
+          <Link href={supportHref(kind)} className="text-accent hover:underline">Clear search</Link>
         </p>
       )}
 
@@ -98,7 +127,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
         {SUPPORT_VIEWS.map((v) => (
           <Link
             key={v.key}
-            href={v.key === "needs" ? "/support" : `/support?view=${v.key}`}
+            href={supportHref(kind, v.key)}
             aria-current={!term && v.key === view.key ? "page" : undefined}
             className={cx(
               "rounded-lg border px-3 py-1.5 text-sm font-medium",
@@ -115,7 +144,10 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
           <ul className="divide-y divide-line">
             {rows.map((c) => {
               const league = (c.organizations as { name: string } | null)?.name;
+              const job = (c.jobs as { name: string } | null)?.name;
               const waits = c.status === "new" || c.status === "open" ? waitingSince(c.last_inbound_at, now) : null;
+              // Planning mail has no reply-time target, so its wait is shown without a warning color.
+              const waitTone = c.kind === "planning" ? null : waits?.tone;
               const first = preview.get(c.id);
               return (
                 <li key={c.id}>
@@ -123,18 +155,20 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 text-sm">
                         <Pill tone={SUPPORT_STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Pill>
+                        {term && <Pill tone="muted">{c.kind === "planning" ? "Planning" : "Customer"}</Pill>}
                         <span className="truncate font-medium">{c.subject}</span>
                       </p>
                       <p className="mt-0.5 text-sm text-muted">
                         {c.customer_name ?? c.customer_email ?? "Unknown sender"}
                         {league ? ` · ${league}` : ""}
+                        {c.kind === "planning" && job ? ` · ${job}` : ""}
                         {c.category ? ` · ${c.category}` : ""}
                       </p>
                       {first && <p className="mt-0.5 line-clamp-2 text-sm text-muted/80">{first}</p>}
                     </div>
                     <div className="text-right text-xs text-muted">
                       {waits && (
-                        <p className={cx("font-semibold", waits.tone === "risk" ? "text-risk" : waits.tone === "warn" ? "text-warn" : "")}>{waits.label}</p>
+                        <p className={cx("font-semibold", waitTone === "risk" ? "text-risk" : waitTone === "warn" ? "text-warn" : "")}>{waits.label}</p>
                       )}
                       <p>{c.last_message_at ? when.format(new Date(c.last_message_at)) : ""}</p>
                       <p>{c.assignee_id ? (nameOf.get(c.assignee_id) ?? "Assigned") : "Unassigned"}</p>

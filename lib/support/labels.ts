@@ -40,5 +40,34 @@ export function supportView(key: string | undefined) {
   return SUPPORT_VIEWS.find((v) => v.key === key) ?? SUPPORT_VIEWS[0];
 }
 
+// The two desks inside Support. Planning is mail with a league about a photo
+// day; customer support is everything else. Planning has no reply-time target.
+export const SUPPORT_KINDS = [
+  { key: "customer", label: "Customer support" },
+  { key: "planning", label: "Planning" },
+] as const;
+export type SupportKind = (typeof SUPPORT_KINDS)[number]["key"];
+
+export function isSupportKind(v: unknown): v is SupportKind {
+  return v === "customer" || v === "planning";
+}
+
+/** The cookie that remembers which desk a person last had open, so Support opens there. */
+export const SUPPORT_KIND_COOKIE = "support_kind";
+
+/** The desk to show: the one asked for, else the one last used, else customer support. */
+export function supportKind(asked: string | undefined, remembered?: string | undefined): SupportKind {
+  if (isSupportKind(asked)) return asked;
+  if (isSupportKind(remembered)) return remembered;
+  return "customer";
+}
+
+/** The Support list address for a desk and list. */
+export function supportHref(kind: SupportKind, view: string = "needs") {
+  const q = new URLSearchParams({ kind });
+  if (view !== "needs") q.set("view", view);
+  return `/support?${q}`;
+}
+
 /** Who may work the support desk. The database enforces the same list. */
 export const SUPPORT_ROLES = ["owner", "admin", "office", "support"] as const;

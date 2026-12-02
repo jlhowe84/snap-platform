@@ -1104,6 +1104,30 @@ select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000
 select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and mailbox = 'help@test.invalid' and subject = 'Picture day question' and customer_email = 'c@test.invalid' and organization_id = '20000000-0000-0000-0000-0000000000a1' and status = 'waiting_customer' and first_response_at = '2027-02-02 16:00+00' and first_message_at = '2027-02-02 15:00+00'$$, 1, 'the conversation knows its customer, league and times');
 select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-in', 'Picture day question', '[{"id":"g-in-1","direction":"in","from_address":"c@test.invalid","body":"When is it?","sent_at":"2027-02-02T15:00:00Z"},{"id":"g-in-3","direction":"in","from_address":"c@test.invalid","body":"Thanks","sent_at":"2027-02-03T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'reading a thread again adds only the new mail');
 select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id in ('thread-in', 'thread-out')$$, 1, 'a thread is one conversation');
+
+-- Planning mail and customer support. Still the server here.
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'planning' and job_id in (select job_id from public.job_contacts where contact_id = '30000000-0000-0000-0000-0000000000a1')$$, 1, 'mail from a job contact is planning mail, tied to the job');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and kind = 'customer' and job_id is null$$, 1, 'mail from a parent is customer support');
+select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-plan-0', 'Dates', '[{"id":"g-plan-0","direction":"in","from_address":"stranger0@test.invalid","to":["planning@test.invalid"],"body":"Hi","sent_at":"2027-02-04T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'mail arrives before a planning address is set');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-0' and kind = 'customer'$$, 1, 'with no planning address set, a stranger''s mail is customer support');
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'mail.from_planning', '"Planning@test.invalid"'::jsonb);
+select t.count_is($$select (public.support_ingest('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-plan-1', 'Dates', '[{"id":"g-plan-1","direction":"in","from_address":"stranger1@test.invalid","to":["someone@test.invalid"],"cc":["PLANNING@other.invalid"],"body":"Hi","sent_at":"2027-02-04T15:00:00Z"}]'::jsonb)->>'added')::int$$, 1, 'mail arrives written to the planning address');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-1' and kind = 'planning' and job_id is null and kind_set_by is null$$, 1, 'mail written to the planning address is planning mail');
+select t.login('crew');
+select t.fails($$select public.support_reclassify()$$, 'crew cannot sort the support desk again');
+select t.login('support');
+select t.fails($$select public.support_reclassify()$$, 'support cannot sort the support desk again');
+select t.works($$update public.support_conversations set kind = 'customer', kind_set_by = '10000000-0000-0000-0000-000000000001' where gmail_thread_id = 'thread-in'$$, 'support moves a conversation to customer support');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'customer' and kind_set_by = '10000000-0000-0000-0000-000000000004' and kind_set_at is not null$$, 1, 'the move is recorded as the person who made it');
+select t.works($$update public.support_conversations set kind_set_by = null, kind_set_at = null where gmail_thread_id = 'thread-in'$$, 'an update that tries to clear who set the kind runs');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind_set_by = '10000000-0000-0000-0000-000000000004'$$, 1, 'who set the kind cannot be cleared by a person');
+select t.fails($$update public.support_conversations set kind = 'other' where gmail_thread_id = 'thread-in'$$, 'a conversation is planning or customer, nothing else');
+select t.login('owner');
+select t.count_is($$select public.support_reclassify()$$, 1, 'an owner sorts the desk again: the older mail to the planning address moves');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-plan-0' and kind = 'planning'$$, 1, 'older mail written to the planning address is now planning mail');
+select t.count_is($$select count(*) from public.support_conversations where gmail_thread_id = 'thread-in' and kind = 'customer'$$, 1, 'a kind set by hand is left alone');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
 select t.works($$select public.support_sync_mark('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', '2027-02-03 00:00+00')$$, 'the server records the sync point');
 select t.works($$select public.support_sync_mark('a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', null, 'Gmail GET failed (500)')$$, 'the server records a failed run');
 select t.count_is($$select count(*) from public.support_sync_state where mailbox = 'help@test.invalid' and last_synced_at = '2027-02-03 00:00+00' and last_error is not null$$, 1, 'a failed run keeps the last good point');

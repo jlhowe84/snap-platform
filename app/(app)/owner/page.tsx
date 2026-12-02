@@ -64,7 +64,8 @@ export default async function OwnerHomePage() {
       .limit(200),
     supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed"),
     supabase.from("agent_actions").select("created_at").eq("status", "proposed").order("created_at").limit(1).maybeSingle(),
-    supabase.from("support_conversations").select("id, last_inbound_at, assignee_id").in("status", ["new", "open"]).limit(2000),
+    // Customer support only: planning mail has no reply-time target.
+    supabase.from("support_conversations").select("id, last_inbound_at, assignee_id").eq("kind", "customer").in("status", ["new", "open"]).limit(2000),
     supabase.from("lab_invoices").select("total").gte("invoice_date", monthAgo).limit(5000),
     supabase.from("lab_invoices").select("id", { count: "exact", head: true }).eq("needs_check", true),
     supabase.from("settings").select("key, value").in("key", SWITCHES.map(([k]) => k)),

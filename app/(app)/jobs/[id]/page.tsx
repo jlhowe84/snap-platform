@@ -177,6 +177,16 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .limit(1)
       .maybeSingle(),
   ]);
+  // Planning mail tied to this job, newest first. Only the support desk's roles can open one.
+  const { data: planningMail } = office
+    ? await supabase
+        .from("support_conversations")
+        .select("id, subject, customer_name, customer_email, status, last_message_at")
+        .eq("job_id", id)
+        .eq("kind", "planning")
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(8)
+    : { data: null };
   const [{ data: schedules }, { data: scheduleSlots }, { data: scheduleTeams }] = await Promise.all([
     supabase.from("schedules").select("id, photo_day_id, status, stations").eq("job_id", id),
     supabase.from("schedule_slots").select("id, schedule_id, station, starts_at, minutes, kind, team_id, label").eq("job_id", id),
@@ -917,6 +927,25 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             )}
             {office && <DayPageForm jobId={id} page={dayPage ?? null} />}
           </Card>
+
+          {(planningMail?.length ?? 0) > 0 && (
+            <Card title="Planning mail" action={<Link href="/support?kind=planning" className="text-sm text-muted hover:text-accent">All planning mail</Link>}>
+              <ul className="divide-y divide-line text-sm">
+                {planningMail!.map((m) => (
+                  <li key={m.id}>
+                    <Link href={`/support/${m.id}`} className="block py-2 hover:text-accent">
+                      <span className="block truncate font-medium">{m.subject}</span>
+                      <span className="block text-xs text-muted">
+                        {m.customer_name ?? m.customer_email ?? "Unknown sender"}
+                        {m.last_message_at ? ` · ${new Date(m.last_message_at).toLocaleDateString("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric" })}` : ""}
+                        {m.status === "new" || m.status === "open" ? " · needs a reply" : ""}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
 
           <Card title="Links">
             {(() => {

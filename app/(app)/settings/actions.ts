@@ -297,6 +297,10 @@ export async function saveMailFrom(_prev: MailFromState, form: FormData): Promis
   const supabase = await createClient();
   const { error } = await supabase.from("settings").upsert(rows, { onConflict: "company_id,key" });
   if (error) return { ok: false, message: "The addresses could not be saved." };
+  // Mail already stored that was written to the planning address moves to the planning desk.
+  const { data: moved } = await supabase.rpc("support_reclassify");
   revalidatePath("/settings");
-  return { ok: true, message: "Saved. New mail leaves from these addresses." };
+  revalidatePath("/support");
+  const extra = typeof moved === "number" && moved > 0 ? ` ${moved} stored ${moved === 1 ? "conversation" : "conversations"} moved to planning mail.` : "";
+  return { ok: true, message: `Saved. New mail leaves from these addresses.${extra}` };
 }

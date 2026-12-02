@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { SUPPORT_ROLES, isSupportStatus } from "@/lib/support/labels";
+import { SUPPORT_ROLES, isSupportKind, isSupportStatus } from "@/lib/support/labels";
 import { unfilledNotes } from "@/lib/support/saved";
 
 // The support desk. People work a conversation (who has it, where it stands,
@@ -71,6 +71,17 @@ export async function saveConversation(id: string, _prev: SupportState, form: Fo
   revalidatePath("/support");
   revalidatePath(`/support/${conversationId.data}`);
   return { ok: true, message: "Saved." };
+}
+
+/** Moves a conversation between planning mail and customer support. The database records who moved it. */
+export async function moveConversation(id: string, kind: string) {
+  await requireStaff(SUPPORT_ROLES);
+  const conversationId = z.uuid().parse(id);
+  if (!isSupportKind(kind)) return;
+  const supabase = await createClient();
+  await supabase.from("support_conversations").update({ kind }).eq("id", conversationId);
+  revalidatePath("/support");
+  revalidatePath(`/support/${conversationId}`);
 }
 
 export async function takeConversation(id: string) {

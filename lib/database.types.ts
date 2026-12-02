@@ -5099,6 +5099,9 @@ export type Database = {
           gmail_thread_id: string | null
           id: string
           job_id: string | null
+          kind: string
+          kind_set_at: string | null
+          kind_set_by: string | null
           last_inbound_at: string | null
           last_message_at: string | null
           mailbox: string
@@ -5121,6 +5124,9 @@ export type Database = {
           gmail_thread_id?: string | null
           id?: string
           job_id?: string | null
+          kind?: string
+          kind_set_at?: string | null
+          kind_set_by?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox: string
@@ -5143,6 +5149,9 @@ export type Database = {
           gmail_thread_id?: string | null
           id?: string
           job_id?: string | null
+          kind?: string
+          kind_set_at?: string | null
+          kind_set_by?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox?: string
@@ -6176,6 +6185,7 @@ export type Database = {
         }
         Returns: Json
       }
+      support_reclassify: { Args: never; Returns: number }
       support_set_attachments: {
         Args: { p_company: string; p_items: Json }
         Returns: number
