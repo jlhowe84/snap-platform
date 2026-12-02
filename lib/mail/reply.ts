@@ -3,8 +3,9 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
-import { buildMime, isPlainAddress, replySubject, toRaw } from "./mime";
+import { buildMime, type MailAttachment, isPlainAddress, replySubject, toRaw } from "./mime";
 import { firstNameOf } from "@/lib/support/saved";
+import { attachedNote, emailHtml } from "./rich";
 import { fromAddress, replyKind } from "./from";
 import { labeledMailboxes, openLabeledMailbox } from "@/lib/gmail/labeled";
 
@@ -32,10 +33,14 @@ export async function sendSupportReply(input: {
   authorId: string;
   conversationId: string;
   body: string;
+  /** The formatted version, already cleaned (lib/mail/rich.ts). */
+  html?: string | null;
+  attachments?: MailAttachment[];
 }): Promise<ReplyResult> {
   const body = input.body.replace(/\r\n/g, "\n").trim();
   if (!body || body.length > MAX_BODY) return { ok: false, message: "Write a reply first (20,000 characters at most)." };
 
+  const attachments = input.attachments ?? [];
   const admin = createAdminClient();
   const [{ data: conversation }, { data: rows }, { data: author }, { data: company }] = await Promise.all([
     admin
@@ -114,7 +119,7 @@ export async function sendSupportReply(input: {
     }
 
     const sent = await gmail.sendRaw(
-      toRaw(buildMime({ from, fromName: senderName(author?.full_name, company?.name), to: guarded.to, subject: guarded.subject, body, inReplyTo })),
+      toRaw(buildMime({ from, fromName: senderName(author?.full_name, company?.name), to: guarded.to, subject: guarded.subject, body, html: input.html ? emailHtml(input.html) : null, attachments, inReplyTo })),
       threadId,
     );
 
@@ -124,7 +129,7 @@ export async function sendSupportReply(input: {
           conversation_id: conversation.id,
           direction: "note",
           author_id: input.authorId,
-          body_text: `Test reply. It went only to ${guarded.to.join(", ")}; the customer did not get it.\n\n${body}`,
+          body_text: `Test reply. It went only to ${guarded.to.join(", ")}; the customer did not get it.\n\n${body}${attachedNote(attachments)}`,
         })
       : await admin.from("support_messages").insert({
           company_id: input.companyId,
