@@ -175,6 +175,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
                   p_thread_id: thread.threadId,
                   p_subject: thread.subject,
                   p_messages: thread.messages,
+                  p_customer: thread.startedTo ?? undefined,
                 });
                 if (ingestError) throw new Error(`Could not store a thread (${ingestError.code ?? "error"})`);
                 const out = data as { created?: boolean; added?: number } | null;

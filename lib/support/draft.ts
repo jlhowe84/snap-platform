@@ -101,7 +101,9 @@ export async function draftSupportReply(viewer: Viewer & { companyId: string }, 
   try {
     const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 30_000 });
     const who = { companyName: viewer.companyName ?? null, agentFirstName: firstNameOf(viewer.name) };
-    const system = draftSystemPrompt({ ...who, lookups: !!captura });
+    // A person with a signature gets it under the draft, so the draft must not sign off too.
+    const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
+    const system = draftSystemPrompt({ ...who, lookups: !!captura, hasSignature: !!me?.signature_html?.trim() });
     const chat: Anthropic.MessageParam[] = [
       {
         role: "user",

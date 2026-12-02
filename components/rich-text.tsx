@@ -258,7 +258,7 @@ export const RichText = forwardRef<
             document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
           }}
           style={{ minHeight: `${rows * 1.5}rem` }}
-          className="max-h-[32rem] overflow-y-auto px-3 py-2 text-sm outline-none [overflow-wrap:anywhere] [&_a]:text-accent [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6 [&_table]:my-1 [&_table]:border-collapse [&_td]:min-w-16 [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_td]:align-top [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1"
+          className="max-h-[32rem] overflow-y-auto rounded-b-lg bg-surface-3 px-3 py-2 text-sm outline-none [overflow-wrap:anywhere] [&_a]:text-accent [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6 [&_table]:my-1 [&_table]:border-collapse [&_td]:min-w-16 [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_td]:align-top [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1"
         />
         <input type="hidden" name={name} value={text} />
         <input type="hidden" name={`${name}_html`} value={html} />

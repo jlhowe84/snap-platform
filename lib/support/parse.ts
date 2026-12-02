@@ -18,7 +18,16 @@ export type ParsedMessage = {
 /** A file that came with a message. `part` is the mailbox's part number, used to fetch it. */
 export type Attachment = { part: string; name: string; type: string; size: number; inline: boolean };
 
-export type ParsedThread = { threadId: string; subject: string; messages: ParsedMessage[] };
+export type ParsedThread = {
+  threadId: string;
+  subject: string;
+  messages: ParsedMessage[];
+  /**
+   * Set when the thread holds only our own mail and a staff member started it
+   * from a shared address outside the platform: the person they wrote to.
+   */
+  startedTo: string | null;
+};
 
 const MAX_BODY = 100_000;
 
@@ -220,9 +229,16 @@ export function parseThread(
   ) {
     opener.direction = "in";
   }
+  // Only our own mail so far. Mail the platform sent itself (from a mailbox or
+  // an address it sends as) is not a conversation; mail a staff member sent
+  // from another of our addresses is one, with the first outside recipient.
+  let startedTo: string | null = null;
+  if (opener && opener.from_address && !boxes.has(opener.from_address) && messages.every((m) => m.direction === "out")) {
+    startedTo = [...opener.to, ...opener.cc].find((a) => !own.has(a) && !boxes.has(a) && !isBlocked(a, blocked)) ?? null;
+  }
   const first = (thread.messages ?? [])[0];
   const subject = header(first?.payload, "Subject").replace(/\s+/g, " ").trim();
-  return { threadId: thread.id, subject, messages };
+  return { threadId: thread.id, subject, messages, startedTo };
 }
 
 /** True when someone outside the company wrote in this thread. */
