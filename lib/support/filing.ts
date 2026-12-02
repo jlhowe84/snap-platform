@@ -68,6 +68,7 @@ export async function runSupportFiling(onlyCompanyId?: string): Promise<FilingRe
       .eq("company_id", company.id)
       .eq("kind", "customer")
       .eq("file_status", "pending")
+      .is("blocked_at", null)
       .lt("file_attempts", MAX_ATTEMPTS)
       .not("last_inbound_at", "is", null)
       .gte("last_message_at", since)

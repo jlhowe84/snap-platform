@@ -12,6 +12,8 @@ import { bodyPieces, linkSite } from "@/lib/support/display";
 import { categoriesFrom, isSentiment, orderLink, SENTIMENT_LABEL } from "@/lib/support/file-read";
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
+import { BlockSender } from "./block";
+import { blockableDomain } from "@/lib/support/blocked";
 import { SubmitButton } from "@/components/submit-button";
 import { ADMIN_ROLES, hasAnyRole, requireStaff } from "@/lib/auth";
 import { AddToTestSet } from "../../settings/test-set/add-case";
@@ -30,7 +32,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const [{ data: c }, { data: messages }, { data: people }, { data: settings }, { data: saved }] = await Promise.all([
     supabase
       .from("support_conversations")
-      .select("id, subject, customer_name, customer_email, status, category, category_by, sentiment, order_numbers, file_status, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
+      .select("id, subject, customer_name, customer_email, status, blocked_at, category, category_by, sentiment, order_numbers, file_status, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
       .eq("id", id.data)
       .maybeSingle(),
     supabase
@@ -67,6 +69,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
         .select("id, subject, status, category, kind, last_message_at")
         .ilike("customer_email", c.customer_email.replace(/[\\%_]/g, "\\$&"))
         .neq("id", c.id)
+        .is("blocked_at", null)
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(6)
     : { data: null };
@@ -119,6 +122,12 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
         <Pill tone={SUPPORT_STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Pill>
       </PageHeader>
 
+      {c.blocked_at && (
+        <p className="mb-4 rounded-lg border border-risk/40 bg-risk/5 px-3 py-2 text-sm">
+          This sender is blocked, so this conversation is hidden from the lists and reports.{" "}
+          <Link href="/support/blocked" className="text-accent hover:underline">Blocked senders</Link>
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="min-w-0 space-y-4 xl:col-span-2">
           {(messages ?? []).map((m, i, all) => {
@@ -310,6 +319,11 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                 <dt className="text-xs text-muted">From</dt>
                 <dd>{c.customer_name ?? "Unknown"}</dd>
                 {c.customer_email && <dd className="break-all text-muted">{c.customer_email}</dd>}
+                {c.customer_email && !c.blocked_at && (
+                  <dd className="mt-1">
+                    <BlockSender id={c.id} email={c.customer_email} domain={blockableDomain(c.customer_email)} />
+                  </dd>
+                )}
               </div>
               <div>
                 <dt className="text-xs text-muted">League</dt>

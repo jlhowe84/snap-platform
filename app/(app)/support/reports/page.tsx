@@ -31,6 +31,7 @@ export default async function SupportReportsPage({ searchParams }: PageProps<"/s
       .from("support_conversations")
       .select(COLUMNS)
       .eq("kind", "customer")
+      .is("blocked_at", null)
       .or(`first_message_at.gte.${from},closed_at.gte.${from}`)
       .order("id")
       .range(at, at + PAGE - 1);

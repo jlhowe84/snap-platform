@@ -26,6 +26,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
   let q = supabase
     .from("support_conversations")
     .select("id, subject, customer_name, customer_email, status, category, sentiment, kind, assignee_id, last_message_at, last_inbound_at, organizations(name), jobs(name)")
+    .is("blocked_at", null)
     .order("last_message_at", { ascending: !term && view.key !== "closed", nullsFirst: false })
     .limit(100);
   if (term) {
@@ -39,7 +40,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
 
   // How many conversations sit in each list, shown beside its name.
   const countFor = (v: (typeof SUPPORT_VIEWS)[number]) => {
-    let c = supabase.from("support_conversations").select("id", { count: "exact", head: true }).eq("kind", kind).in("status", [...v.statuses]);
+    let c = supabase.from("support_conversations").select("id", { count: "exact", head: true }).eq("kind", kind).is("blocked_at", null).in("status", [...v.statuses]);
     if (v.key === "mine") c = c.eq("assignee_id", viewer.id);
     if (v.key === "unassigned") c = c.is("assignee_id", null);
     return c;
@@ -88,6 +89,9 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
         </Link>
         <Link href="/support/replies" className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:border-accent hover:text-accent">
           Saved replies
+        </Link>
+        <Link href="/support/blocked" className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:border-accent hover:text-accent">
+          Blocked
         </Link>
         <CheckMail />
       </PageHeader>

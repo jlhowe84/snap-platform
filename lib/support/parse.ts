@@ -148,7 +148,17 @@ function isQuiet(address: string | null, subject: string, rules: QuietRule[]): b
   return rules.some((r) => r.from === address && (!r.subject || s.includes(r.subject)));
 }
 
-function parseMessage(m: GmailMessage, own: Set<string>, quiet: QuietRule[]): ParsedMessage | null {
+/** A sender the desk blocked: one address, or everyone at a domain. */
+export type BlockedSender = { kind: "address" | "domain"; value: string };
+
+export function isBlocked(address: string | null, blocked: BlockedSender[]): boolean {
+  if (!address) return false;
+  const a = address.toLowerCase();
+  const domain = a.slice(a.lastIndexOf("@") + 1);
+  return blocked.some((b) => (b.kind === "address" ? b.value === a : b.value === domain));
+}
+
+function parseMessage(m: GmailMessage, own: Set<string>, quiet: QuietRule[], blocked: BlockedSender[]): ParsedMessage | null {
   if (m.labelIds?.some((l) => SKIP_LABELS.has(l))) return null;
   const sentBy = parseAddress(header(m.payload, "From"));
   // Automatic notices (order receipts and the like) are not support mail.
@@ -157,6 +167,8 @@ function parseMessage(m: GmailMessage, own: Set<string>, quiet: QuietRule[]): Pa
   // with the person's address as Reply-To. The person is who wrote.
   const replyTo = parseAddress(header(m.payload, "Reply-To"));
   const from = replyTo.address && replyTo.address !== sentBy.address && !own.has(replyTo.address) ? replyTo : sentBy;
+  // A blocked sender's mail is not brought in, whether they wrote directly or through a website form.
+  if (isBlocked(sentBy.address, blocked) || isBlocked(from.address, blocked)) return null;
   const ms = Number(m.internalDate);
   if (!m.id || !Number.isFinite(ms) || ms <= 0) return null;
   return {
@@ -185,13 +197,15 @@ export function parseThread(
   ownAddresses: Iterable<string>,
   quietRules: Iterable<string | QuietRule> = [],
   mailboxes: Iterable<string> = [],
+  blockedSenders: Iterable<BlockedSender> = [],
 ): ParsedThread {
+  const blocked = [...blockedSenders].map((b) => ({ kind: b.kind, value: b.value.trim().toLowerCase() }));
   const own = new Set([...ownAddresses].map((a) => a.toLowerCase()));
   const quiet = [...quietRules]
     .map((r) => (typeof r === "string" ? { from: r } : r))
     .map((r) => ({ from: r.from.trim().toLowerCase(), subject: r.subject?.trim().toLowerCase() || undefined }));
   const messages = (thread.messages ?? [])
-    .map((m) => parseMessage(m, own, quiet))
+    .map((m) => parseMessage(m, own, quiet, blocked))
     .filter((m): m is ParsedMessage => m !== null)
     .sort((a, b) => a.sent_at.localeCompare(b.sent_at));
   // A colleague who starts a thread by writing to the support mailbox is

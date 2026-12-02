@@ -69,6 +69,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
         supabase
           .from("support_conversations")
           .select("id, subject, customer_name, customer_email, status, last_message_at")
+          .is("blocked_at", null)
           .or(`subject.ilike.${like},customer_name.ilike.${like},customer_email.ilike.${like}`)
           .order("last_message_at", { ascending: false, nullsFirst: false })
           .limit(EACH),

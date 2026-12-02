@@ -123,3 +123,45 @@ test("a new planning email to a job's contact starts a planning conversation, he
   const { data: convo } = await admin().from("support_conversations").select("kind, job_id, gmail_thread_id, status").eq("subject", "Field map for photo day").single();
   expect(convo).toMatchObject({ kind: "planning", job_id: JOB, gmail_thread_id: null, status: "waiting_customer" });
 });
+
+test("a marketing sender is blocked, hidden, and stays out when mail is checked again", async ({ page }) => {
+  await deliverEmail({
+    mailbox: "support@e2e.test",
+    threadId: "e2e-thread-promo",
+    from: "Growth Team <sales@promo.e2e.test>",
+    subject: "Grow your studio 10x",
+    body: "Hi there, we help studios like yours get more leads.",
+  });
+  await page.goto("/support");
+  await page.getByRole("button", { name: "Check for new mail" }).click();
+  await page.getByRole("link", { name: /Grow your studio 10x/ }).first().click();
+  await page.getByRole("button", { name: "Block sender" }).click();
+  await page.getByRole("button", { name: /Block everyone at promo\.e2e\.test/ }).click();
+  await expect(page.getByRole("heading", { name: "Blocked senders" })).toBeVisible();
+  await expect(page.getByText("Everyone at promo.e2e.test")).toBeVisible();
+
+  const { data: hidden } = await admin().from("support_conversations").select("status, blocked_at").eq("gmail_thread_id", "e2e-thread-promo").single();
+  expect(hidden?.status).toBe("closed");
+  expect(hidden?.blocked_at).not.toBeNull();
+
+  // More mail from the domain is not brought in.
+  await deliverEmail({
+    mailbox: "support@e2e.test",
+    threadId: "e2e-thread-promo-2",
+    from: "Other Rep <rep@promo.e2e.test>",
+    subject: "Following up on growth",
+    body: "Just bumping this.",
+  });
+  await page.goto("/support");
+  await page.getByRole("button", { name: "Check for new mail" }).click();
+  await expect(page.getByRole("main").getByText(/No new mail\.|new message/)).toBeVisible();
+  const { count } = await admin().from("support_conversations").select("id", { count: "exact", head: true }).eq("gmail_thread_id", "e2e-thread-promo-2");
+  expect(count).toBe(0);
+  await expect(page.getByRole("link", { name: /Grow your studio 10x/ })).toHaveCount(0);
+
+  // Unblocking brings the conversation back.
+  await page.goto("/support/blocked");
+  await page.getByRole("button", { name: "Unblock" }).click();
+  await expect(page.getByText("No sender is blocked.")).toBeVisible();
+  await expect.poll(async () => (await admin().from("support_conversations").select("blocked_at").eq("gmail_thread_id", "e2e-thread-promo").single()).data?.blocked_at).toBeNull();
+});
