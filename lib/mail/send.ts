@@ -9,6 +9,7 @@ import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
 import { buildMime, isPlainAddress, toRaw } from "./mime";
 import { fieldHasAddress } from "@/lib/mail/addresses";
 import { fromAddress, mailKindForAction } from "./from";
+import { senderName } from "./reply";
 
 // The one place an approved draft becomes an email. It runs on the server
 // with the service role, after the caller has checked the signed-in person.
@@ -98,12 +99,20 @@ export async function sendApprovedAction(companyId: string, actionId: string, ba
     const guarded = guardMail({ to: intended, subject: claim.draft.subject }, settings);
     const from = fromAddress(rows ?? [], mailKindForAction(claim.action_type_key), mailbox);
     const gmail = createGmailClient(sa, mailbox, allowedMailboxes(rows ?? []));
-    const sent = await gmail.sendRaw(toRaw(buildMime({ from, to: guarded.to, subject: guarded.subject, body })));
+    // The person who approved the draft is named beside the shared address,
+    // like "Alisa at SNAP Photo", the same as a reply from the support desk.
+    const [{ data: approver }, { data: company }] = await Promise.all([
+      admin.from("profiles").select("full_name").eq("id", claim.decided_by).eq("company_id", companyId).maybeSingle(),
+      admin.from("companies").select("name").eq("id", companyId).maybeSingle(),
+    ]);
+    const fromName = senderName(approver?.full_name, company?.name);
+    const sent = await gmail.sendRaw(toRaw(buildMime({ from, fromName, to: guarded.to, subject: guarded.subject, body })));
 
     await finish(true, {
       sent_at: new Date().toISOString(),
       message_id: sent.id,
       from,
+      from_name: fromName,
       mailbox,
       sent_to: guarded.to,
       intended_to: intended,
