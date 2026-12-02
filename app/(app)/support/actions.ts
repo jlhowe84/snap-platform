@@ -1,15 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { SUPPORT_ROLES, isSupportKind, isSupportStatus } from "@/lib/support/labels";
 import { unfilledNotes } from "@/lib/support/saved";
+import { splitAddresses } from "@/lib/mail/addresses";
 
 // The support desk. People work a conversation (who has it, where it stands,
 // what it is about) and add notes. RLS and a database guard keep the mail
-// itself out of reach. Nothing here sends mail.
+// itself out of reach. Mail leaves only through lib/mail (reply, compose).
 
 export type SupportState = { ok: boolean; message: string } | null;
 
@@ -150,6 +152,46 @@ export async function sendReply(id: string, _prev: SupportState, form: FormData)
   await supabase.from("support_conversations").update({ status: after.data }).eq("id", conversationId.data);
   revalidatePath("/support");
   return { ok: true, message: "Reply sent." };
+}
+
+const Compose = z.object({
+  job: z.uuid(),
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(20000),
+});
+
+/**
+ * Sends a new planning email to a job's contacts, from the planning address.
+ * While test mode is on it goes to the test address only. It starts a
+ * planning conversation tied to the job.
+ */
+export async function composeEmail(_prev: SupportState, form: FormData): Promise<SupportState> {
+  const viewer = await requireStaff(SUPPORT_ROLES);
+  const parsed = Compose.safeParse({ job: form.get("job"), subject: form.get("subject") ?? "", body: form.get("body") ?? "" });
+  if (!parsed.success) return { ok: false, message: "Write a subject and a message first." };
+  const to = [...form.getAll("to").map(String), ...splitAddresses(String(form.get("other") ?? ""))];
+  if (to.length === 0) return { ok: false, message: "Pick at least one person to send to." };
+  const notes = unfilledNotes(parsed.data.body);
+  if (notes.length > 0) return { ok: false, message: `Not sent. Fill in or remove ${notes.join(", ")} first.` };
+  // RLS decides whether this person can see the job at all.
+  const supabase = await createClient();
+  const { data: job } = await supabase.from("jobs").select("id").eq("id", parsed.data.job).maybeSingle();
+  if (!job) return { ok: false, message: "That job was not found." };
+
+  const { sendPlanningEmail } = await import("@/lib/mail/compose");
+  const result = await sendPlanningEmail({
+    companyId: viewer.companyId,
+    authorId: viewer.id,
+    jobId: job.id,
+    to,
+    subject: parsed.data.subject,
+    body: parsed.data.body,
+  });
+  if (!result.ok) return result;
+  revalidatePath("/support");
+  revalidatePath(`/jobs/${job.id}`);
+  if (result.conversationId) redirect(`/support/${result.conversationId}`);
+  return { ok: true, message: "Email sent." };
 }
 
 export type DraftState = { ok: true; draft: string; found: string[] } | { ok: false; message: string };

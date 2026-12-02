@@ -62,3 +62,26 @@ test("a drafted offer is approved in the queue and sent to the test address", as
     .poll(async () => (await admin().from("agent_actions").select("status").eq("action_type_key", "offers.send").single()).data?.status)
     .toBe("sent");
 });
+
+test("a new planning email to a job's contact starts a planning conversation, held to the test address", async ({ page }) => {
+  const JOB = "e2e00000-0000-4000-8000-0000000000b1";
+  const before = (await sentMail()).length;
+  await page.goto(`/jobs/${JOB}`);
+  await page.getByRole("link", { name: "New email" }).click();
+  await expect(page.getByRole("heading", { name: "New email" })).toBeVisible();
+  await expect(page.getByRole("checkbox").first()).toBeChecked();
+  await page.getByRole("textbox", { name: "Subject" }).fill("Field map for photo day");
+  await page.getByRole("textbox", { name: "Message" }).fill("Hi, could you send the field map before Friday?");
+  await page.getByRole("button", { name: "Send email" }).click();
+
+  // It lands on the new conversation, kept as a test note.
+  await expect(page).toHaveURL(/\/support\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("paragraph").filter({ hasText: /Test email\. It went only to josh-test@e2e\.test/ })).toBeVisible();
+
+  const sent = (await sentMail()).slice(before);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].to).toBe("josh-test@e2e.test");
+  expect(sent[0].body).toContain("send the field map");
+  const { data: convo } = await admin().from("support_conversations").select("kind, job_id, gmail_thread_id, status").eq("subject", "Field map for photo day").single();
+  expect(convo).toMatchObject({ kind: "planning", job_id: JOB, gmail_thread_id: null, status: "waiting_customer" });
+});

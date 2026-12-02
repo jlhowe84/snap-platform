@@ -78,6 +78,11 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
     <>
       <RememberKind kind={kind} />
       <PageHeader eyebrow={planning ? "Leagues · Planning mail" : "Customers · Support"} title={needs ? `${needs} need a reply` : "All answered"}>
+        {planning && (
+          <Link href="/support/new" className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink hover:brightness-110">
+            New email
+          </Link>
+        )}
         <Link href="/support/reports" className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:border-accent hover:text-accent">
           Reports
         </Link>
