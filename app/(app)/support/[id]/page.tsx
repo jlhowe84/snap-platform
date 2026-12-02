@@ -231,7 +231,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               </span>
             }
           >
-            <ReplyForm id={c.id} to={c.customer_email} testMode={testMode} saved={saved ?? []} customerName={c.customer_name} myName={viewer.name} canDraft={(messages ?? []).some((m) => m.direction === "in")} signature={signature} />
+            <ReplyForm id={c.id} to={c.customer_email} testMode={testMode} saved={saved ?? []} customerName={c.customer_name} myName={viewer.name} canDraft={(messages ?? []).some((m) => m.direction === "in")} signature={signature} closed={c.status === "closed"} />
           </Card>
           <Card>
             <NoteForm id={c.id} />

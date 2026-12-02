@@ -167,6 +167,24 @@ const AFTER = ["waiting_customer", "open", "closed"] as const;
  * Sends a reply to the customer from the conversation's mailbox. While test
  * mode is on it goes to the test address only and is kept as a note.
  */
+/** Closes a conversation without sending anything. */
+export async function closeConversation(id: string): Promise<SupportState> {
+  await requireStaff(SUPPORT_ROLES);
+  const conversationId = z.uuid().safeParse(id);
+  if (!conversationId.success) return { ok: false, message: "That conversation was not found." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("support_conversations")
+    .update({ status: "closed" })
+    .eq("id", conversationId.data)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { ok: false, message: "The conversation could not be closed." };
+  revalidatePath("/support");
+  revalidatePath(`/support/${conversationId.data}`);
+  return { ok: true, message: "Conversation closed. Nothing was sent." };
+}
+
 export async function sendReply(id: string, _prev: SupportState, form: FormData): Promise<SupportState> {
   const viewer = await requireStaff(SUPPORT_ROLES);
   const conversationId = z.uuid().safeParse(id);

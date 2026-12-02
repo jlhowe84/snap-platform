@@ -5,7 +5,7 @@ import type { OutboxFile } from "@/lib/support/outbox-types";
 import { AttachFiles } from "../attach";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/toast";
-import { addNote, draftReply, saveConversation, sendReply, type SupportState } from "../actions";
+import { addNote, closeConversation, draftReply, saveConversation, sendReply, type SupportState } from "../actions";
 import { fillSavedReply, unfilledNotes } from "@/lib/support/saved";
 import { SUPPORT_STATUSES, SUPPORT_STATUS_LABEL, type SupportStatus } from "@/lib/support/labels";
 
@@ -111,8 +111,11 @@ export function ReplyForm({
   myName,
   canDraft,
   signature,
+  closed,
 }: {
   id: string;
+  /** The conversation is already closed, so the Close button is not offered. */
+  closed: boolean;
   to: string | null;
   testMode: boolean;
   canDraft: boolean;
@@ -134,6 +137,8 @@ export function ReplyForm({
     return result;
   }, null);
   const box = useRef<RichTextHandle>(null);
+  const [closing, startClose] = useTransition();
+  const [closeNote, setCloseNote] = useState<SupportState>(null);
   const [drafting, startDraft] = useTransition();
   const [draftNote, setDraftNote] = useState<SupportState>(null);
   const [found, setFound] = useState<string[]>([]);
@@ -231,7 +236,20 @@ export function ReplyForm({
         <button name="after" value="closed" disabled={pending || notes.length > 0 || !text.trim()} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60">
           {testMode ? "Send test & close" : "Send & close"}
         </button>
-        <Message state={state} />
+        {!closed && (
+          <button
+            type="button"
+            disabled={pending || closing}
+            onClick={() => {
+              setCloseNote(null);
+              startClose(async () => setCloseNote(await closeConversation(id)));
+            }}
+            className="rounded-lg border border-line px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60"
+          >
+            {closing ? "Closing…" : "Close"}
+          </button>
+        )}
+        <Message state={closeNote ?? state} />
       </div>
     </form>
   );

@@ -39,6 +39,15 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   expect(sent[0].raw).not.toContain("To: parent@family.e2e.test");
   expect(sent[0].body).toContain("Your order shipped yesterday");
 
+  // Close on its own closes the conversation and sends nothing.
+  await page.getByRole("main").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("main").getByText("Conversation closed. Nothing was sent.")).toBeVisible();
+  await expect.poll(async () => (await admin().from("support_conversations").select("status").eq("id", convo!.id).single()).data?.status).toBe("closed");
+  await expect(page.getByRole("main").getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  expect((await sentMail()).slice(before)).toHaveLength(1);
+  await admin().from("support_conversations").update({ status: "open" }).eq("id", convo!.id);
+  await page.reload();
+
   // Send & close sends the same way and closes the conversation.
   await page.getByRole("textbox", { name: "Reply", exact: true }).fill("One more thing: your tracking number is on its way.");
   if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT, fullPage: true });
