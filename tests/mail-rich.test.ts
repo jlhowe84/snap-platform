@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanHtml, hasFormatting, linkHref, richToText } from "@/lib/mail/rich";
+import { cleanHtml, hasFormatting, linkHref, richToText, textColor } from "@/lib/mail/rich";
 import { buildMime } from "@/lib/mail/mime";
 
 describe("formatted mail", () => {
@@ -38,5 +38,40 @@ describe("formatted mail", () => {
     });
     expect(both.indexOf("multipart/mixed")).toBeLessThan(both.indexOf("multipart/alternative"));
     expect(both).toContain('filename="a.pdf"');
+  });
+});
+
+describe("size, color and tables", () => {
+  it("keeps a size and a color only as checked values", () => {
+    expect(cleanHtml('<font size="5" color="#B91C1C" face="Comic Sans">Big</font>')).toBe('<span style="color:#b91c1c;font-size:18px">Big</span>');
+    expect(cleanHtml('<span style="font-size: x-large; color: rgb(29, 78, 216); position:fixed; background:url(x)">Hi</span>')).toBe(
+      '<span style="color:#1d4ed8;font-size:24px">Hi</span>',
+    );
+    expect(cleanHtml('<span style="font-size:300px;color:expression(alert(1))">x</span> y')).toBe("x y");
+    expect(cleanHtml('<span style="color:red&quot; onmouseover=&quot;x">x</span>')).toBe("x");
+  });
+
+  it("closes the right thing when a plain span sits inside a kept one", () => {
+    expect(cleanHtml('<font color="#000000">a<span>b</span>c</font>d')).toBe('<span style="color:#000000">abc</span>d');
+    expect(textColor("#abc")).toBe("#aabbcc");
+    expect(textColor("rgb(300, 0, 0)")).toBeNull();
+    expect(textColor("url(javascript:x)")).toBeNull();
+  });
+
+  it("keeps a table with a fixed look and writes it as lines in the plain version", () => {
+    const clean = cleanHtml('<table class="x" style="width:7777px" onclick="y"><tbody><tr><th>Team</th><th>Time</th></tr><tr><td>U8 Red</td><td>9:00</td></tr></tbody></table>');
+    expect(clean).toContain('<table style="border-collapse:collapse">');
+    expect(clean).not.toContain("7777");
+    expect(clean).not.toContain("onclick");
+    expect(richToText(clean)).toBe("Team | Time\nU8 Red | 9:00");
+    expect(hasFormatting(clean)).toBe(true);
+  });
+});
+
+describe("saved reply signature blank", () => {
+  it("is taken out when the signature is already in the box, else becomes the sender's name", async () => {
+    const { fillSavedReply } = await import("@/lib/support/saved");
+    expect(fillSavedReply("Hi {first_name},\n\nDone.\n\n{signature}", { customerName: "Pat Lee", myName: "Sam Ray", hasSignature: true })).toBe("Hi Pat,\n\nDone.");
+    expect(fillSavedReply("Done.\n\n{signature}", { myName: "Sam Ray" })).toBe("Done.\n\nSam Ray");
   });
 });

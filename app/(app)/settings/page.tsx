@@ -242,6 +242,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         </Card>
         )}
 
+        {tab === "integrations" && (
+        <Card title="Blocked senders" action={<Link href="/support/blocked" className="text-sm text-accent hover:underline">Open the list</Link>}>
+          <p className="text-sm text-muted">
+            Anyone on the support desk can block a sender from a conversation. The list shows who blocked what, and has the Unblock button.
+          </p>
+        </Card>
+        )}
+
         {tab === "assistant" && (
         <Card title="Support desk filing" className="xl:col-span-2">
           <SupportFilingForm

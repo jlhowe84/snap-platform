@@ -333,6 +333,7 @@ declare
     array['photo_day_readiness',   '2','2','2','2','0','1','0','1'],
     array['chase_replies',         '1','1','1','1','0','0','0','0'],
     array['support_conversations', '1','1','1','1','0','0','0','1'],
+    array['support_blocked_senders','0','0','0','0','0','0','0','0'],
     array['support_messages',      '1','1','1','1','0','0','0','1'],
     array['support_saved_replies', '1','1','1','1','0','0','0','0'],
     array['lab_invoices',          '1','1','1','0','0','0','0','1'],
@@ -1950,6 +1951,45 @@ reset role;
 select set_config('request.jwt.claim.sub', '', true);
 select public.support_file_finish('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'Order status', 'neutral', '{}');
 select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and category = 'Refund or cancel' and category_by = 'person' and sentiment = 'neutral'$$, 1, 'the server never changes a person''s category');
+
+-- ---------------------------------------------------------------------------
+-- Blocked senders: the desk blocks and unblocks; conversations are hidden,
+-- never deleted.
+-- ---------------------------------------------------------------------------
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+insert into public.support_conversations (id, company_id, mailbox, gmail_thread_id, subject, customer_email) values
+  ('cb000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-blk1', 'Grow your business', 'sales@promo.invalid'),
+  ('cb000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-blk2', 'Last chance', 'deals@promo.invalid'),
+  ('cb000000-0000-0000-0000-0000000000a3', 'a0000000-0000-0000-0000-00000000000a', 'help@test.invalid', 'thread-blk3', 'Question', 'parent@gmail.com');
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'mail.mailboxes', '["help@test.invalid"]')
+  on conflict (company_id, key) do update set value = excluded.value;
+select t.login('crew');
+select t.fails($$select public.support_block_sender('cb000000-0000-0000-0000-0000000000a1', 'address')$$, 'crew cannot block a sender');
+select t.login('owner_b');
+select t.fails($$select public.support_block_sender('cb000000-0000-0000-0000-0000000000a1', 'address')$$, 'another company cannot block this sender');
+select t.login('support');
+select t.fails($$insert into public.support_blocked_senders (company_id, kind, value) values ('a0000000-0000-0000-0000-00000000000a', 'address', 'x@y.invalid')$$, 'a block is not written by hand');
+select t.fails($$update public.support_conversations set blocked_at = now() where id = 'cb000000-0000-0000-0000-0000000000a1'$$, 'a conversation is not hidden by hand');
+select t.fails($$select public.support_block_sender('cb000000-0000-0000-0000-0000000000a3', 'domain')$$, 'a public mail domain cannot be blocked');
+select t.fails($$select public.support_block_sender('c0000000-0000-0000-0000-0000000000a1', 'domain')$$, 'the company''s own domain cannot be blocked');
+select t.count_is($$select count(*) from (select public.support_block_sender('cb000000-0000-0000-0000-0000000000a1', 'address') as n) x where n = 1$$, 1, 'support blocks one address');
+select t.count_is($$select count(*) from public.support_conversations where id = 'cb000000-0000-0000-0000-0000000000a1' and blocked_at is not null and status = 'closed'$$, 1, 'its conversation is closed and hidden');
+select t.count_is($$select count(*) from public.support_conversations where id = 'cb000000-0000-0000-0000-0000000000a2' and blocked_at is null$$, 1, 'another address at the domain is untouched');
+select t.count_is($$select count(*) from (select public.support_block_sender('cb000000-0000-0000-0000-0000000000a2', 'domain') as n) x where n = 1$$, 1, 'support blocks the whole domain');
+select t.count_is($$select count(*) from public.support_blocked_senders where blocked_by = auth.uid()$$, 2, 'the list shows who blocked what');
+select t.count_is($$select count(*) from (select public.support_unblock_sender((select id from public.support_blocked_senders where kind = 'address')) as n) x where n = 0$$, 1, 'lifting the address block shows nothing while the domain is blocked');
+select t.count_is($$select count(*) from (select public.support_unblock_sender((select id from public.support_blocked_senders where kind = 'domain')) as n) x where n = 2$$, 1, 'lifting the domain block brings both back');
+select t.count_is($$select count(*) from public.support_conversations where id in ('cb000000-0000-0000-0000-0000000000a1', 'cb000000-0000-0000-0000-0000000000a2') and blocked_at is null and status = 'closed'$$, 2, 'they come back closed');
+select t.fails($$delete from public.support_blocked_senders$$, 'a block is not deleted by hand');
+
+-- Email signatures live on the profile: yours to change, or an owner's or admin's.
+select t.login('support');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>Sam</div>' where id = auth.uid() returning 1) select count(*) from u$$, 1, 'support saves their own signature');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>x</div>' where id <> auth.uid() returning 1) select count(*) from u$$, 0, 'support cannot change another person''s signature');
+select t.fails($$update public.profiles set signature_html = repeat('x', 9000) where id = auth.uid()$$, 'a signature has a length limit');
+select t.login('admin');
+select t.count_is($$with u as (update public.profiles set signature_html = '<div>Team</div>' where id = '10000000-0000-0000-0000-000000000004' returning 1) select count(*) from u$$, 1, 'an admin sets a team member''s signature');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

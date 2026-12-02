@@ -39,6 +39,15 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   expect(sent[0].raw).not.toContain("To: parent@family.e2e.test");
   expect(sent[0].body).toContain("Your order shipped yesterday");
 
+  // Close on its own closes the conversation and sends nothing.
+  await page.getByRole("main").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("main").getByText("Conversation closed. Nothing was sent.")).toBeVisible();
+  await expect.poll(async () => (await admin().from("support_conversations").select("status").eq("id", convo!.id).single()).data?.status).toBe("closed");
+  await expect(page.getByRole("main").getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  expect((await sentMail()).slice(before)).toHaveLength(1);
+  await admin().from("support_conversations").update({ status: "open" }).eq("id", convo!.id);
+  await page.reload();
+
   // Send & close sends the same way and closes the conversation.
   await page.getByRole("textbox", { name: "Reply", exact: true }).fill("One more thing: your tracking number is on its way.");
   if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT, fullPage: true });
@@ -122,4 +131,97 @@ test("a new planning email to a job's contact starts a planning conversation, he
   await expect(page.getByRole("paragraph").filter({ hasText: "Attached: field notes.txt" })).toBeVisible();
   const { data: convo } = await admin().from("support_conversations").select("kind, job_id, gmail_thread_id, status").eq("subject", "Field map for photo day").single();
   expect(convo).toMatchObject({ kind: "planning", job_id: JOB, gmail_thread_id: null, status: "waiting_customer" });
+});
+
+test("a marketing sender is blocked, hidden, and stays out when mail is checked again", async ({ page }) => {
+  await deliverEmail({
+    mailbox: "support@e2e.test",
+    threadId: "e2e-thread-promo",
+    from: "Growth Team <sales@promo.e2e.test>",
+    subject: "Grow your studio 10x",
+    body: "Hi there, we help studios like yours get more leads.",
+  });
+  await page.goto("/support");
+  await page.getByRole("button", { name: "Check for new mail" }).click();
+  await page.getByRole("link", { name: /Grow your studio 10x/ }).first().click();
+  await page.getByRole("button", { name: "Block sender" }).click();
+  await page.getByRole("button", { name: /Block everyone at promo\.e2e\.test/ }).click();
+  await expect(page.getByRole("heading", { name: "Blocked senders" })).toBeVisible();
+  await expect(page.getByText("Everyone at promo.e2e.test")).toBeVisible();
+
+  const { data: hidden } = await admin().from("support_conversations").select("status, blocked_at").eq("gmail_thread_id", "e2e-thread-promo").single();
+  expect(hidden?.status).toBe("closed");
+  expect(hidden?.blocked_at).not.toBeNull();
+
+  // More mail from the domain is not brought in.
+  await deliverEmail({
+    mailbox: "support@e2e.test",
+    threadId: "e2e-thread-promo-2",
+    from: "Other Rep <rep@promo.e2e.test>",
+    subject: "Following up on growth",
+    body: "Just bumping this.",
+  });
+  await page.goto("/support");
+  await page.getByRole("button", { name: "Check for new mail" }).click();
+  await expect(page.getByRole("main").getByText(/No new mail\.|new message/)).toBeVisible();
+  const { count } = await admin().from("support_conversations").select("id", { count: "exact", head: true }).eq("gmail_thread_id", "e2e-thread-promo-2");
+  expect(count).toBe(0);
+  await expect(page.getByRole("link", { name: /Grow your studio 10x/ })).toHaveCount(0);
+
+  // Unblocking brings the conversation back.
+  await page.goto("/support/blocked");
+  await page.getByRole("button", { name: "Unblock" }).click();
+  await expect(page.getByText("No sender is blocked.")).toBeVisible();
+  await expect.poll(async () => (await admin().from("support_conversations").select("blocked_at").eq("gmail_thread_id", "e2e-thread-promo").single()).data?.blocked_at).toBeNull();
+});
+
+test("a signature is saved, sits under a reply, and a formatted table goes out", async ({ page }) => {
+  await page.goto("/support/signature");
+  await page.getByRole("textbox", { name: "Signature" }).fill("Josh at SNAP\nhelp@snap.e2e.test");
+  await page.getByRole("button", { name: "Save signature" }).click();
+  await expect(page.getByRole("main").getByText("Signature saved.")).toBeVisible();
+
+  await deliverEmail({
+    mailbox: "support@e2e.test",
+    threadId: "e2e-thread-sig",
+    from: "Sig Parent <sig@family.e2e.test>",
+    subject: "Schedule question",
+    body: "What time is U8 Red?",
+  });
+  await page.goto("/support");
+  await page.getByRole("button", { name: "Check for new mail" }).click();
+  await page.getByRole("link", { name: /Schedule question/ }).first().click();
+
+  const reply = page.getByRole("textbox", { name: "Reply", exact: true });
+  await expect(reply).toContainText("Josh at SNAP");
+  // Only a signature is not a message.
+  await expect(page.getByRole("button", { name: "Send test", exact: true })).toBeDisabled();
+
+  await reply.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("Here are the times.");
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page.getByRole("button", { name: "Add table" }).click();
+  await expect(reply.locator("td")).toHaveCount(4);
+  await reply.locator("td").first().click();
+  await page.keyboard.type("U8 Red");
+  await page.keyboard.press("Control+a");
+  await page.getByRole("button", { name: "Red text" }).click();
+  await page.getByLabel("Text size").selectOption("Large");
+
+  const before = (await sentMail()).length;
+  await page.getByRole("button", { name: "Send test", exact: true }).click();
+  await expect(page.getByRole("main").getByText(/Test mode is on, so this went only to/)).toBeVisible();
+  const sent = (await sentMail()).slice(before);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].raw).toContain("multipart/alternative");
+  const part = sent[0].raw.split(/Content-Type: text\/html[^\n]*\r?\n[^\n]*\r?\n\r?\n/)[1]?.split("--=_")[0] ?? "";
+  const raw = Buffer.from(part.replace(/\s/g, ""), "base64").toString("utf8");
+  expect(raw).toContain("border-collapse:collapse");
+  expect(raw).toMatch(/color:#b91c1c/);
+  expect(raw).toMatch(/font-size:18px/);
+  expect(raw).toContain("Josh at SNAP");
+  // After sending, the box is back to the signature alone.
+  await expect(reply).toContainText("Josh at SNAP");
+  await expect(reply.locator("td")).toHaveCount(0);
 });

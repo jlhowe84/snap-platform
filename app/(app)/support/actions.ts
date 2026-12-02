@@ -167,6 +167,24 @@ const AFTER = ["waiting_customer", "open", "closed"] as const;
  * Sends a reply to the customer from the conversation's mailbox. While test
  * mode is on it goes to the test address only and is kept as a note.
  */
+/** Closes a conversation without sending anything. */
+export async function closeConversation(id: string): Promise<SupportState> {
+  await requireStaff(SUPPORT_ROLES);
+  const conversationId = z.uuid().safeParse(id);
+  if (!conversationId.success) return { ok: false, message: "That conversation was not found." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("support_conversations")
+    .update({ status: "closed" })
+    .eq("id", conversationId.data)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { ok: false, message: "The conversation could not be closed." };
+  revalidatePath("/support");
+  revalidatePath(`/support/${conversationId.data}`);
+  return { ok: true, message: "Conversation closed. Nothing was sent." };
+}
+
 export async function sendReply(id: string, _prev: SupportState, form: FormData): Promise<SupportState> {
   const viewer = await requireStaff(SUPPORT_ROLES);
   const conversationId = z.uuid().safeParse(id);
@@ -314,4 +332,56 @@ export async function setSavedReplyActive(id: string, active: boolean) {
   const supabase = await createClient();
   await supabase.from("support_saved_replies").update({ active }).eq("id", replyId);
   revalidatePath("/support/replies");
+}
+
+/**
+ * Blocks the sender of a conversation: that address, or everyone at its
+ * domain. The database checks what may be blocked, hides the sender's
+ * conversations and records who did it.
+ */
+export async function blockSender(id: string, _prev: SupportState, form: FormData): Promise<SupportState> {
+  await requireStaff(SUPPORT_ROLES);
+  const conversationId = z.uuid().safeParse(id);
+  const scope = form.get("scope");
+  if (!conversationId.success || (scope !== "address" && scope !== "domain")) return { ok: false, message: "Choose what to block." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("support_block_sender", { p_conversation: conversationId.data, p_scope: scope });
+  if (error) {
+    const { blockProblem } = await import("@/lib/support/blocked");
+    return { ok: false, message: blockProblem(error.message) };
+  }
+  revalidatePath("/support");
+  redirect("/support/blocked?done=1");
+}
+
+export async function unblockSender(blockId: string) {
+  await requireStaff(SUPPORT_ROLES);
+  const supabase = await createClient();
+  await supabase.rpc("support_unblock_sender", { p_block: z.uuid().parse(blockId) });
+  revalidatePath("/support");
+  revalidatePath("/support/blocked");
+}
+
+/**
+ * Saves an email signature: your own, or (for an owner or admin) someone
+ * else's. The HTML is rebuilt from the allow-list before it is stored, and
+ * RLS has the last word on whose row may change.
+ */
+export async function saveSignature(personId: string, _prev: SupportState, form: FormData): Promise<SupportState> {
+  const viewer = await requireStaff(SUPPORT_ROLES);
+  const id = z.uuid().safeParse(personId);
+  if (!id.success) return { ok: false, message: "That person was not found." };
+  const { ADMIN_ROLES, hasAnyRole } = await import("@/lib/auth");
+  if (id.data !== viewer.id && !hasAnyRole(viewer, ADMIN_ROLES)) return { ok: false, message: "Only an owner or admin can change someone else's signature." };
+  const raw = String(form.get("signature_html") ?? "");
+  if (raw.length > 100_000) return { ok: false, message: "That signature is too long." };
+  const { cleanHtml, richToText } = await import("@/lib/mail/rich");
+  const clean = cleanHtml(raw);
+  const empty = !richToText(clean).trim();
+  if (!empty && clean.length > 8000) return { ok: false, message: "That signature is too long. Shorten it and save again." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("profiles").update({ signature_html: empty ? null : clean }).eq("id", id.data).select("id");
+  if (error || !data?.length) return { ok: false, message: "The signature could not be saved." };
+  revalidatePath("/support");
+  return { ok: true, message: empty ? "Signature removed." : "Signature saved." };
 }

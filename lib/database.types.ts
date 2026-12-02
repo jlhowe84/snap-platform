@@ -4363,6 +4363,7 @@ export type Database = {
           email: string
           full_name: string | null
           id: string
+          signature_html: string | null
           updated_at: string
         }
         Insert: {
@@ -4383,6 +4384,7 @@ export type Database = {
           email?: string
           full_name?: string | null
           id?: string
+          signature_html?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -5084,9 +5086,48 @@ export type Database = {
           },
         ]
       }
+      support_blocked_senders: {
+        Row: {
+          blocked_at: string
+          blocked_by: string | null
+          company_id: string
+          hidden_count: number
+          id: string
+          kind: string
+          value: string
+        }
+        Insert: {
+          blocked_at?: string
+          blocked_by?: string | null
+          company_id: string
+          hidden_count?: number
+          id?: string
+          kind: string
+          value: string
+        }
+        Update: {
+          blocked_at?: string
+          blocked_by?: string | null
+          company_id?: string
+          hidden_count?: number
+          id?: string
+          kind?: string
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "support_blocked_senders_blocked_by_fkey"
+            columns: ["blocked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       support_conversations: {
         Row: {
           assignee_id: string | null
+          blocked_at: string | null
           category: string | null
           category_by: string | null
           closed_at: string | null
@@ -5118,6 +5159,7 @@ export type Database = {
         }
         Insert: {
           assignee_id?: string | null
+          blocked_at?: string | null
           category?: string | null
           category_by?: string | null
           closed_at?: string | null
@@ -5149,6 +5191,7 @@ export type Database = {
         }
         Update: {
           assignee_id?: string | null
+          blocked_at?: string | null
           category?: string | null
           category_by?: string | null
           closed_at?: string | null
@@ -6204,6 +6247,8 @@ export type Database = {
         Returns: Json
       }
       support_reclassify: { Args: never; Returns: number }
+      support_block_sender: { Args: { p_conversation: string; p_scope: string }; Returns: number }
+      support_unblock_sender: { Args: { p_block: string }; Returns: number }
       support_file_begin: { Args: { p_company: string; p_conversation: string }; Returns: Json }
       support_file_finish: {
         Args: { p_company: string; p_conversation: string; p_category: string | null; p_sentiment: string | null; p_orders: string[] }

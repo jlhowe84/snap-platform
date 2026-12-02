@@ -2,7 +2,7 @@
 // the reply box. Unknown blanks are left as written so nobody sends a reply
 // with a silent gap.
 
-export const SAVED_REPLY_BLANKS = ["{first_name}", "{my_name}"] as const;
+export const SAVED_REPLY_BLANKS = ["{first_name}", "{my_name}", "{signature}"] as const;
 
 export function firstNameOf(name: string | null | undefined): string {
   const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
@@ -10,10 +10,21 @@ export function firstNameOf(name: string | null | undefined): string {
   return /^[\p{L}'-]{2,30}$/u.test(first) ? first : "";
 }
 
-export function fillSavedReply(body: string, who: { customerName?: string | null; myName?: string | null }): string {
+/**
+ * `hasSignature` says the sender's signature already sits at the bottom of
+ * the reply box, so {signature} is simply taken out. Without one it becomes
+ * the sender's name.
+ */
+export function fillSavedReply(body: string, who: { customerName?: string | null; myName?: string | null; hasSignature?: boolean }): string {
   const first = firstNameOf(who.customerName) || "there";
   const mine = firstNameOf(who.myName);
-  return body.replaceAll("{first_name}", first).replaceAll("{my_name}", mine || "{my_name}");
+  const signed = who.hasSignature ? "" : (who.myName ?? "").trim() || "{signature}";
+  return body
+    .replaceAll("{first_name}", first)
+    .replaceAll("{my_name}", mine || "{my_name}")
+    .replaceAll("{signature}", signed)
+    .replace(/\n{3,}/g, "\n\n")
+    .trimEnd();
 }
 
 /**

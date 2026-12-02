@@ -8,6 +8,7 @@ import { SUPPORT_ROLES } from "@/lib/support/labels";
 import { splitAddresses } from "@/lib/mail/addresses";
 import { todayIn } from "@/lib/dates";
 import { ComposeForm } from "./compose-form";
+import { cleanHtml } from "@/lib/mail/rich";
 
 export const metadata: Metadata = { title: "New planning email" };
 
@@ -93,12 +94,15 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
   const testTo = typeof setting("mail.test_recipient") === "string" ? (setting("mail.test_recipient") as string) : null;
   const from = typeof setting("mail.from_planning") === "string" ? (setting("mail.from_planning") as string) : null;
 
+  const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
+  const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
+
   return (
     <>
       <PageHeader eyebrow="Leagues · Planning mail" title="New email" back={{ href: `/jobs/${job.id}`, label: job.name }} />
       <div className="max-w-3xl">
         <Card title={`To the contacts of ${job.name}`}>
-          <ComposeForm jobId={job.id} people={people} from={from} testMode={testMode} testTo={testTo} />
+          <ComposeForm jobId={job.id} people={people} from={from} testMode={testMode} testTo={testTo} signature={signature} />
         </Card>
       </div>
     </>

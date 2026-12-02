@@ -2,7 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
-import { attachmentsOf, parseThread, type Attachment } from "./parse";
+import { attachmentsOf, parseThread, type Attachment, type BlockedSender } from "./parse";
 import { fromAddresses } from "@/lib/mail/from";
 import { labeledMailboxes, openLabeledMailbox } from "@/lib/gmail/labeled";
 
@@ -111,6 +111,10 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
     const boxes = allowedMailboxes(rows ?? []);
     if (boxes.length === 0) continue;
 
+    // Senders the desk blocked: their mail stays in Gmail and is not brought in.
+    const { data: blockRows } = await admin.from("support_blocked_senders").select("kind, value").eq("company_id", company.id);
+    const blocked: BlockedSender[] = (blockRows ?? []).map((b) => ({ kind: b.kind === "domain" ? "domain" : "address", value: b.value }));
+
     let sa: Awaited<ReturnType<typeof loadServiceAccount>> = null;
     let keyError: string | null = null;
     try {
@@ -162,7 +166,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
           for (let i = 0; i < ids.length; i += AT_ONCE) {
             await Promise.all(
               ids.slice(i, i + AT_ONCE).map(async (id) => {
-                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], [...boxes, ...sendsAs]);
+                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], [...boxes, ...sendsAs], blocked);
                 result.threads += 1;
                 if (thread.messages.length === 0) return;
                 const { data, error: ingestError } = await admin.rpc("support_ingest", {
@@ -249,7 +253,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
             ids.slice(i, i + AT_ONCE).map(async (id) => {
               const raw = await reader.thread(id);
               if (!raw) return;
-              const thread = parseThread(raw, own, [], [...boxes, ...sendsAs]);
+              const thread = parseThread(raw, own, [], [...boxes, ...sendsAs], blocked);
               result.threads += 1;
               if (thread.messages.length === 0) return;
               const { data, error: ingestError } = await admin.rpc("support_ingest", {

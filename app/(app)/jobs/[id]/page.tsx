@@ -184,6 +184,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
         .select("id, subject, customer_name, customer_email, status, last_message_at")
         .eq("job_id", id)
         .eq("kind", "planning")
+        .is("blocked_at", null)
         .order("last_message_at", { ascending: false, nullsFirst: false })
         .limit(8)
     : { data: null };
