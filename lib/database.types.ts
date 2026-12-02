@@ -5088,12 +5088,16 @@ export type Database = {
         Row: {
           assignee_id: string | null
           category: string | null
+          category_by: string | null
           closed_at: string | null
           closed_by: string | null
           company_id: string
           created_at: string
           customer_email: string | null
           customer_name: string | null
+          file_attempts: number
+          file_status: string
+          filed_at: string | null
           first_message_at: string | null
           first_response_at: string | null
           gmail_thread_id: string | null
@@ -5105,7 +5109,9 @@ export type Database = {
           last_inbound_at: string | null
           last_message_at: string | null
           mailbox: string
+          order_numbers: string[]
           organization_id: string | null
+          sentiment: string | null
           status: Database["public"]["Enums"]["support_status"]
           subject: string
           updated_at: string
@@ -5113,12 +5119,16 @@ export type Database = {
         Insert: {
           assignee_id?: string | null
           category?: string | null
+          category_by?: string | null
           closed_at?: string | null
           closed_by?: string | null
           company_id: string
           created_at?: string
           customer_email?: string | null
           customer_name?: string | null
+          file_attempts?: number
+          file_status?: string
+          filed_at?: string | null
           first_message_at?: string | null
           first_response_at?: string | null
           gmail_thread_id?: string | null
@@ -5130,7 +5140,9 @@ export type Database = {
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox: string
+          order_numbers?: string[]
           organization_id?: string | null
+          sentiment?: string | null
           status?: Database["public"]["Enums"]["support_status"]
           subject?: string
           updated_at?: string
@@ -5138,12 +5150,16 @@ export type Database = {
         Update: {
           assignee_id?: string | null
           category?: string | null
+          category_by?: string | null
           closed_at?: string | null
           closed_by?: string | null
           company_id?: string
           created_at?: string
           customer_email?: string | null
           customer_name?: string | null
+          file_attempts?: number
+          file_status?: string
+          filed_at?: string | null
           first_message_at?: string | null
           first_response_at?: string | null
           gmail_thread_id?: string | null
@@ -5155,7 +5171,9 @@ export type Database = {
           last_inbound_at?: string | null
           last_message_at?: string | null
           mailbox?: string
+          order_numbers?: string[]
           organization_id?: string | null
+          sentiment?: string | null
           status?: Database["public"]["Enums"]["support_status"]
           subject?: string
           updated_at?: string
@@ -6186,6 +6204,30 @@ export type Database = {
         Returns: Json
       }
       support_reclassify: { Args: never; Returns: number }
+      support_file_begin: { Args: { p_company: string; p_conversation: string }; Returns: Json }
+      support_file_finish: {
+        Args: { p_company: string; p_conversation: string; p_category: string | null; p_sentiment: string | null; p_orders: string[] }
+        Returns: undefined
+      }
+      support_conversation_orders: {
+        Args: { p_conversation: string }
+        Returns: {
+          order_id: number
+          source: string
+          order_date: string
+          order_type: string
+          status: string
+          fulfillment: string
+          delivery: string
+          total: number | null
+          refunded: number | null
+          gallery_title: string | null
+          job_id: string | null
+          job_name: string | null
+          org_id: string | null
+          org_name: string | null
+        }[]
+      }
       support_set_attachments: {
         Args: { p_company: string; p_items: Json }
         Returns: number

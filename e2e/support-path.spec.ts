@@ -45,6 +45,23 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   await page.getByRole("button", { name: "Send test & close" }).click();
   await expect(page.getByRole("main").getByText(/The conversation is closed\./)).toBeVisible();
   await expect.poll(async () => (await admin().from("support_conversations").select("status").eq("id", convo!.id).single()).data?.status).toBe("closed");
+
+  // The server files the conversation; the desk sees the pick and can change it.
+  const { data: owner } = await admin().from("support_conversations").select("company_id").eq("id", convo!.id).single();
+  const filed = await admin().rpc("support_file_finish", {
+    p_company: owner!.company_id, p_conversation: convo!.id, p_category: "Order status", p_sentiment: "upset", p_orders: ["1234567890"],
+  });
+  expect(filed.error).toBeNull();
+  await page.reload();
+  await expect(page.getByLabel("About")).toHaveValue("Order status");
+  await expect(page.getByText("Picked by AI. Change it if it is wrong.")).toBeVisible();
+  await expect(page.getByText("Upset", { exact: true })).toBeVisible();
+  await expect(page.getByText("Order 1234567890")).toBeVisible();
+  await page.getByLabel("About").selectOption("Refund or cancel");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect
+    .poll(async () => (await admin().from("support_conversations").select("category, category_by").eq("id", convo!.id).single()).data)
+    .toEqual({ category: "Refund or cancel", category_by: "person" });
 });
 
 test("a drafted offer is approved in the queue and sent to the test address", async ({ page }) => {

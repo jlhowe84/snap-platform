@@ -26,6 +26,7 @@ export function WorkForm({
   status,
   assigneeId,
   category,
+  categoryBy,
   people,
   categories,
 }: {
@@ -33,6 +34,7 @@ export function WorkForm({
   status: SupportStatus;
   assigneeId: string | null;
   category: string | null;
+  categoryBy: string | null;
   people: { id: string; name: string }[];
   categories: string[];
 }) {
@@ -59,12 +61,17 @@ export function WorkForm({
       </label>
       <label className={label}>
         About
-        <input name="category" defaultValue={category ?? ""} maxLength={60} list="support-categories" placeholder="Order, gallery, refund…" className={field} />
-        <datalist id="support-categories">
+        <select key={String(category ?? "")} name="category" defaultValue={category ?? ""} className={field}>
+          <option value="">Not filed yet</option>
+          {/* A category from before the list changed stays selectable. */}
+          {category && !categories.includes(category) && <option value={category}>{category}</option>}
           {categories.map((c) => (
-            <option key={c} value={c} />
+            <option key={c} value={c}>{c}</option>
           ))}
-        </datalist>
+        </select>
+        {category && categoryBy === "ai" && (
+          <span className="mt-1 block text-xs font-normal normal-case tracking-normal text-muted">Picked by AI. Change it if it is wrong.</span>
+        )}
       </label>
       <div className="flex items-center gap-3">
         <button disabled={pending} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">

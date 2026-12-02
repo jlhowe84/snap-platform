@@ -9,6 +9,7 @@ import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind
 import { moveConversation, takeConversation } from "../actions";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
 import { bodyPieces, linkSite } from "@/lib/support/display";
+import { categoriesFrom, isSentiment, orderLink, SENTIMENT_LABEL } from "@/lib/support/file-read";
 import { savedFrom } from "@/lib/mail/from";
 import { NoteForm, ReplyForm, WorkForm } from "./work";
 import { SubmitButton } from "@/components/submit-button";
@@ -29,7 +30,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const [{ data: c }, { data: messages }, { data: people }, { data: settings }, { data: saved }] = await Promise.all([
     supabase
       .from("support_conversations")
-      .select("id, subject, customer_name, customer_email, status, category, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
+      .select("id, subject, customer_name, customer_email, status, category, category_by, sentiment, order_numbers, file_status, assignee_id, mailbox, organization_id, job_id, kind, first_response_at, last_message_at, organizations(name), jobs(name)")
       .eq("id", id.data)
       .maybeSingle(),
     supabase
@@ -38,7 +39,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .eq("conversation_id", id.data)
       .order("sent_at"),
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
-    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning"]),
+    supabase.from("settings").select("key, value").in("key", ["support.categories", "mail.test_mode", "mail.mailboxes", "mail.label_mailboxes", "mail.from_planning", "captura.order_url"]),
     supabase.from("support_saved_replies").select("id, title, body").eq("active", true).order("title"),
   ]);
   if (!c) notFound();
@@ -77,7 +78,13 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const listed = settings?.find((r) => r.key === "support.categories")?.value;
   // Missing means on, the same rule the mail guard uses.
   const testMode = settings?.find((r) => r.key === "mail.test_mode")?.value !== false;
-  const categories = Array.isArray(listed) ? listed.filter((x): x is string => typeof x === "string") : [];
+  const categories = categoriesFrom(listed);
+  // Orders this conversation concerns: the numbers the customer wrote, and orders bought with their address.
+  const { data: orders } = await supabase.rpc("support_conversation_orders", { p_conversation: c.id });
+  const orderPattern = settings?.find((r) => r.key === "captura.order_url")?.value;
+  const unknownOrders = c.order_numbers.filter((n) => !(orders ?? []).some((o) => String(o.order_id) === n));
+  const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const orderDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
   const wholeBoxes = settings?.find((r) => r.key === "mail.mailboxes")?.value;
   const viaLabel = labeledMailboxes(settings ?? [], Array.isArray(wholeBoxes) ? wholeBoxes.filter((x): x is string => typeof x === "string") : [])
     .find((l) => l.mailbox === c.mailbox.toLowerCase());
@@ -224,11 +231,77 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               ) : undefined
             }
           >
-            <WorkForm id={c.id} status={c.status} assigneeId={c.assignee_id} category={c.category} people={desk} categories={categories} />
+            <WorkForm id={c.id} status={c.status} assigneeId={c.assignee_id} category={c.category} categoryBy={c.category_by} people={desk} categories={categories} />
           </Card>
           {hasAnyRole(viewer, ADMIN_ROLES) && (messages ?? []).some((m) => m.direction === "out") && (
             <Card title="Test set">
               <AddToTestSet conversationId={c.id} already={inTestSet} />
+            </Card>
+          )}
+          {!planning && (
+            <Card title="What we noticed">
+              <dl className="space-y-3 text-sm">
+                <div>
+                  <dt className="text-xs text-muted">Sentiment</dt>
+                  <dd>
+                    {isSentiment(c.sentiment) ? (
+                      <Pill tone={c.sentiment === "upset" ? "risk" : c.sentiment === "positive" ? "ok" : "muted"}>{SENTIMENT_LABEL[c.sentiment]}</Pill>
+                    ) : (
+                      <span className="text-muted">{c.file_status === "pending" ? "Not read yet" : "Not known"}</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Orders</dt>
+                  {(orders?.length ?? 0) === 0 && unknownOrders.length === 0 ? (
+                    <dd className="text-muted">No order number written, and no order found under this address.</dd>
+                  ) : (
+                    <dd>
+                      <ul className="mt-1 space-y-2">
+                        {(orders ?? []).map((o) => {
+                          const href = orderLink(orderPattern, o.order_id);
+                          return (
+                            <li key={o.order_id} className="rounded-lg border border-line px-3 py-2">
+                              <p className="flex flex-wrap items-baseline justify-between gap-2">
+                                {href ? (
+                                  <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline-offset-2 hover:underline">Order {o.order_id}</a>
+                                ) : (
+                                  <span className="font-medium">Order {o.order_id}</span>
+                                )}
+                                <span className="text-xs text-muted">{o.source === "written" ? "Written in the email" : "Same email address"}</span>
+                              </p>
+                              <p className="text-xs text-muted">
+                                {orderDay.format(new Date(`${o.order_date}T00:00:00Z`))}
+                                {o.total !== null ? ` · ${money.format(Number(o.total))}` : ""}
+                                {o.order_type !== "unknown" ? ` · ${o.order_type}` : ""}
+                                {o.status === "refunded" ? " · refunded" : ""}
+                                {o.fulfillment !== "unknown" ? ` · ${o.fulfillment}` : ""}
+                                {o.delivery !== "unknown" ? ` · ${o.delivery === "league" ? "delivered to the league" : o.delivery}` : ""}
+                              </p>
+                              {(o.job_id || o.gallery_title) && (
+                                <p className="text-xs">
+                                  {o.job_id && o.job_name ? (
+                                    <Link href={`/jobs/${o.job_id}`} className="hover:text-accent">{o.job_name}</Link>
+                                  ) : (
+                                    <span className="text-muted">{o.gallery_title}</span>
+                                  )}
+                                  {o.org_name ? <span className="text-muted"> · {o.org_name}</span> : null}
+                                </p>
+                              )}
+                            </li>
+                          );
+                        })}
+                        {unknownOrders.map((n) => (
+                          <li key={n} className="rounded-lg border border-line px-3 py-2">
+                            <span className="font-medium">Order {n}</span>
+                            <span className="block text-xs text-muted">Written in the email. Not in the order ledger yet.</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  )}
+                </div>
+              </dl>
             </Card>
           )}
           <Card title="Who wrote">

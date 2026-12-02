@@ -225,7 +225,7 @@ insert into public.captura_galleries (company_id, gallery_id, title) values
   ('a0000000-0000-0000-0000-00000000000a', 123, '2027 League A1'),
   ('b0000000-0000-0000-0000-00000000000b', 456, '2027 League B1');
 insert into public.captura_orders (company_id, order_id, gallery_id, ordered_at, order_date, order_type, status, total, refunded, net_pay, buyer_key) values
-  ('a0000000-0000-0000-0000-00000000000a', 90000001, 123, '2027-03-01 15:00+00', '2027-03-01', 'prepay', 'placed', 40.00, 0, 36.00, '0123456789abcdef'),
+  ('a0000000-0000-0000-0000-00000000000a', 90000001, 123, '2027-03-01 15:00+00', '2027-03-01', 'prepay', 'placed', 40.00, 0, 36.00, '5af7f1d1f0ec006a'),
   ('a0000000-0000-0000-0000-00000000000a', 90000002, 123, '2027-03-02 15:00+00', '2027-03-02', 'internal', 'placed', 1.00, 0, 0, null),
   ('b0000000-0000-0000-0000-00000000000b', 90000003, 456, '2027-03-02 15:00+00', '2027-03-02', 'gallery', 'refunded', 25.00, 25.00, 22.00, null);
 insert into public.captura_order_sync (company_id, next_from) values
@@ -1918,6 +1918,38 @@ select t.count_is($$select count(*) from jsonb_array_elements(public.clock_due('
 select t.login('office');
 select t.works($$select public.chase_snooze_clear('4c000000-0000-0000-0000-0000000000a1')$$, 'the office starts reminders again');
 select t.fails($$select public.chase_snooze_clear('4c000000-0000-0000-0000-0000000000a1')$$, 'a job that is not snoozed has nothing to clear');
+
+-- ---------------------------------------------------------------------------
+-- Support desk filing: the observations are the server's; a person's choice
+-- of category wins.
+-- ---------------------------------------------------------------------------
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+update public.support_conversations set category = null, category_by = null where id = 'c0000000-0000-0000-0000-0000000000a1';
+update public.job_links set captura_gallery_id = 123 where job_id = '40000000-0000-0000-0000-0000000000a1';
+update public.support_conversations set job_id = null, organization_id = null where id = 'c0000000-0000-0000-0000-0000000000a1';
+select t.works($$select public.support_file_finish('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'Order status', 'upset', '{90000002,abc,90000002}')$$, 'the server files a conversation');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and category = 'Order status' and category_by = 'ai' and sentiment = 'upset' and order_numbers = '{90000002}' and file_status = 'done' and filed_at is not null$$, 1, 'the category, sentiment and order numbers are recorded');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and job_id = '40000000-0000-0000-0000-0000000000a1' and organization_id is not null$$, 1, 'orders that point at one job tie the conversation to it');
+select t.count_is($$select count(*) from public.agent_runs r where r.trigger = 'support_file'$$, 0, 'nothing is spent with no cap set');
+select t.count_is($$select count(*) from (select public.support_file_begin('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1') as b) x where b ? 'stop' or b ? 'run_id'$$, 1, 'filing asks the spending cap first');
+select t.login('support');
+select t.count_is($$select count(*) from public.captura_orders$$, 0, 'support still cannot read the order ledger');
+select t.count_is($$select count(*) from public.support_conversation_orders('c0000000-0000-0000-0000-0000000000a1') where order_id = 90000002 and source = 'written' and job_name is not null$$, 1, 'support sees the order the customer wrote');
+select t.count_is($$select count(*) from public.support_conversation_orders('c0000000-0000-0000-0000-0000000000a1') where order_id = 90000001 and source = 'address'$$, 1, 'and the order bought with the customer''s address');
+select t.fails($$select * from public.support_conversation_orders('c0000000-0000-0000-0000-0000000000b1')$$, 'not the orders of another company''s conversation');
+select t.fails($$select public.support_file_finish('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'Other', 'neutral', '{}')$$, 'people cannot file as the server');
+select t.fails($$select public.support_file_begin('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1')$$, 'people cannot start a filing run');
+select t.fails($$update public.support_conversations set sentiment = 'positive' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'people cannot write the sentiment');
+select t.fails($$update public.support_conversations set order_numbers = '{1234}' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'people cannot write the order numbers');
+select t.works($$update public.support_conversations set category = 'Refund or cancel', category_by = 'ai' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'support changes the category');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and category = 'Refund or cancel' and category_by = 'person'$$, 1, 'which is recorded as a person''s choice');
+select t.login('crew');
+select t.fails($$select * from public.support_conversation_orders('c0000000-0000-0000-0000-0000000000a1')$$, 'crew cannot see a conversation''s orders');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select public.support_file_finish('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'Order status', 'neutral', '{}');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and category = 'Refund or cancel' and category_by = 'person' and sentiment = 'neutral'$$, 1, 'the server never changes a person''s category');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;
