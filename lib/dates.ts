@@ -42,3 +42,29 @@ export function daysBetween(fromIso: string, toIso: string) {
   const b = Date.parse(`${toIso.slice(0, 10)}T00:00:00Z`);
   return Math.round((b - a) / 86_400_000);
 }
+
+/**
+ * The instant a calendar date starts in a time zone: midnight there, as a
+ * Date. Used to ask the database for "since yesterday" in company time.
+ */
+export function startOfDayIn(timeZone: string, isoDate: string): Date {
+  const guess = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  // How far the zone's wall clock is from UTC at about that moment.
+  const offsetAt = (at: Date) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(at);
+    const v = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    return Date.UTC(v("year"), v("month") - 1, v("day"), v("hour"), v("minute"), v("second")) - at.getTime();
+  };
+  const first = new Date(guess.getTime() - offsetAt(guess));
+  // Asked again at the answer, so a day the clocks change still lands on midnight.
+  return new Date(guess.getTime() - offsetAt(first));
+}

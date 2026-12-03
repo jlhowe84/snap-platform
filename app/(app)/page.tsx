@@ -1,83 +1,170 @@
+import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { requireStaff, hasAnyRole, OFFICE_ROLES } from "@/lib/auth";
+import { requireStaff, hasAnyRole, ADMIN_ROLES, OFFICE_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { Card, Empty, PageHeader, Pill, Stat, StatusDot } from "@/components/ui";
-import { daysBetween, formatDate, formatTime, todayIn } from "@/lib/dates";
-import { seasonSortKey } from "@/lib/season";
-import { STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
+import { Card, Empty, PageHeader, Pill } from "@/components/ui";
+import { daysBetween, formatDate, formatTime, startOfDayIn, todayIn } from "@/lib/dates";
 import { setTaskStatus } from "./tasks/actions";
+import { markRead } from "./notices/actions";
 import { SubmitButton } from "@/components/submit-button";
 import { jobsWaitingOnOffice } from "@/lib/portal/messages";
 import { openReplies } from "@/lib/chase/open";
 import { ReplyList } from "./chase/reply-list";
+import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore } from "@/lib/owner/view";
+import { dayBefore, daysOutLabel, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
+import { KIND_LABEL, type Kind } from "@/lib/makeups/schedule";
+import type { DayTotal } from "@/lib/orders/view";
 
+const OPEN_TASKS = ["todo", "in_progress", "waiting"] as const;
+const QUIET = "rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent";
+/** How many coming photo days the list shows before it points at the full page. */
+const DAYS_SHOWN = 12;
+const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
+const none = <T,>(data: T) => Promise.resolve({ data, count: 0 as number | null });
+
+/**
+ * Today: what is happening today, what waits on someone, and what changed
+ * since yesterday. One page for the desk, laid out for the role of the person
+ * looking (lib/today/view.ts). Every read runs as that person, so RLS decides
+ * what comes back, and reads a role cannot make are skipped.
+ */
 export default async function TodayPage() {
   const viewer = await requireStaff();
   // Crew with no office role live on their shifts page.
   if (!hasAnyRole(viewer, ["owner", "admin", "office", "support"])) redirect("/shifts");
   const supabase = await createClient();
   const today = todayIn(viewer.timeZone);
+  const now = new Date();
+  const admin = hasAnyRole(viewer, ADMIN_ROLES);
+  const office = hasAnyRole(viewer, OFFICE_ROLES);
+  const focus = focusFor(viewer.roles);
+  const yesterday = dayBefore(today);
+  const since = startOfDayIn(viewer.timeZone, yesterday).toISOString();
 
-  const [{ data: upcoming }, { data: jobs }] = await Promise.all([
+  const [
+    { data: days },
+    { data: makeupsToday },
+    { data: myTasks },
+    { count: unassigned },
+    { data: oldestTask },
+    { count: drafts },
+    { data: oldestDraft },
+    { count: needReply },
+    { data: oldestMail },
+    { data: notesForMe },
+    { data: answers },
+    { data: recentMessages },
+    chaseReplies,
+    // Since yesterday.
+    { count: newMail },
+    { count: makeupsBooked },
+    { count: tasksDone },
+    { count: signed },
+    { count: rosterFiles },
+    { count: formsIn },
+    { data: orderDays },
+  ] = await Promise.all([
     supabase
       .from("photo_days")
-      .select("id, date, start_time, location_name, city, job_id, jobs(name, organizations(name)), shifts(status)")
+      .select("id, date, start_time, end_time, location_name, city, stations, job_id, jobs(name, organizations(name)), shifts(status)")
       .gte("date", today)
       .eq("status", "scheduled")
       .order("date")
       .order("start_time", { nullsFirst: false })
-      .limit(12),
-    supabase.from("job_overview").select("id, status, season, first_date"),
-  ]);
-
-  // My day: what is mine to do, what nobody has picked up, and what waits
-  // for a decision. RLS already limits each read to what this role may see.
-  const desk = hasAnyRole(viewer, ["owner", "admin", "office", "support"]);
-  const [{ data: myTasks }, { count: unassigned }, { count: waiting }] = await Promise.all([
+      .limit(80),
+    supabase
+      .from("makeup_bookings")
+      .select("id, start_time, player, kind, league, team")
+      .eq("date", today)
+      .eq("status", "booked")
+      .order("start_time")
+      .limit(60),
     supabase
       .from("tasks")
-      .select("id, title, due_on, job_id, jobs(name)")
+      .select("id, title, due_on, job_id, support_conversation_id, jobs(name)")
       .eq("assignee_id", viewer.id)
-      .in("status", ["todo", "in_progress", "waiting"])
+      .in("status", OPEN_TASKS)
       .order("due_on", { nullsFirst: false })
       .order("created_at")
       .limit(12),
-    supabase.from("tasks").select("id", { count: "exact", head: true }).is("assignee_id", null).in("status", ["todo", "in_progress", "waiting"]),
-    desk
-      ? supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed")
-      : Promise.resolve({ count: 0 }),
+    supabase.from("tasks").select("id", { count: "exact", head: true }).is("assignee_id", null).in("status", OPEN_TASKS),
+    supabase.from("tasks").select("created_at").is("assignee_id", null).in("status", OPEN_TASKS).order("created_at").limit(1).maybeSingle(),
+    supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed"),
+    supabase.from("agent_actions").select("created_at").eq("status", "proposed").order("created_at").limit(1).maybeSingle(),
+    supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"]),
+    supabase
+      .from("support_conversations")
+      .select("last_inbound_at")
+      .in("status", ["new", "open"])
+      .not("last_inbound_at", "is", null)
+      .order("last_inbound_at")
+      .limit(1)
+      .maybeSingle(),
+    // Notes a teammate left for this person that nobody has answered yet.
+    supabase
+      .from("support_messages")
+      .select("id, body_text, sent_at, author_id, conversation_id, support_conversations(subject)")
+      .eq("for_profile_id", viewer.id)
+      .is("answered_at", null)
+      .order("sent_at")
+      .limit(20),
+    // Answers to notes this person left, not yet read.
+    supabase
+      .from("notices")
+      .select("id, title, detail, href, created_at")
+      .eq("profile_id", viewer.id)
+      .eq("kind", "support.answered")
+      .is("read_at", null)
+      .order("created_at", { ascending: false })
+      .limit(10),
+    // Leagues whose last portal message has no answer yet. Office-only notes do not count as an answer.
+    office
+      ? supabase.from("job_messages").select("job_id, author_kind, created_at, jobs(name)").eq("internal", false).order("created_at", { ascending: false }).limit(400)
+      : none(null),
+    // Replies to chase emails with a promised date to accept, or a job to pick (RLS: staff only).
+    openReplies(supabase),
+    supabase.from("support_conversations").select("id", { count: "exact", head: true }).gte("created_at", since),
+    supabase.from("makeup_bookings").select("id", { count: "exact", head: true }).gte("created_at", since).neq("status", "cancelled").eq("imported", false),
+    supabase.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done").gte("completed_at", since),
+    office ? supabase.from("agreement_signatures").select("id", { count: "exact", head: true }).gte("signed_at", since) : none(null),
+    office ? supabase.from("roster_files").select("id", { count: "exact", head: true }).gte("uploaded_at", since) : none(null),
+    office ? supabase.from("planning_forms").select("job_id", { count: "exact", head: true }).gte("submitted_at", since) : none(null),
+    office ? supabase.rpc("order_daily_totals", { p_from: yesterday, p_to: today }) : none(null),
   ]);
 
-  // What is waiting, for the tiles at the top. Each read is limited by RLS to
-  // what this role may see, and skipped for roles that cannot open the page.
-  const office = hasAnyRole(viewer, OFFICE_ROLES);
-  const support = office || viewer.roles.includes("support");
-  const soon = (upcoming ?? []).filter((d) => daysBetween(today, d.date) <= 14);
-  const [{ count: needReply }, { data: ready }] = await Promise.all([
-    support
-      ? supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"])
-      : Promise.resolve({ count: 0 }),
-    soon.length
-      ? supabase
-          .from("photo_day_readiness")
-          .select("photo_day_id, agreement_signed, planning_form, roster, schedule")
-          .in("photo_day_id", soon.map((d) => d.id))
-      : Promise.resolve({ data: [] as { photo_day_id: string | null; agreement_signed: boolean | null; planning_form: string | null; roster: string | null; schedule: string | null }[] }),
-  ]);
-  // Leagues whose last portal message has no answer yet. Office-only notes do not count as an answer.
-  const { data: recentMessages } = office
-    ? await supabase
-        .from("job_messages")
-        .select("job_id, author_kind, created_at, jobs(name)")
-        .eq("internal", false)
-        .order("created_at", { ascending: false })
-        .limit(400)
-    : { data: null };
-  const leagueWaiting = jobsWaitingOnOffice(recentMessages ?? []);
-  // Replies to chase emails with a promised date to accept, or a job to pick (RLS: staff only).
-  const chaseReplies = desk ? await openReplies(supabase) : [];
+  const todays = (days ?? []).filter((d) => d.date === today);
+  const coming = (days ?? []).filter((d) => d.date > today);
+  const soon = (days ?? []).filter((d) => daysBetween(today, d.date) <= 14);
+  const authorIds = [...new Set((notesForMe ?? []).map((n) => n.author_id).filter((x): x is string => !!x))];
+
+  // Second round: what depends on the first. The owner's extra reads ride along.
+  const [{ data: ready }, { data: notionRows }, { data: authors }, { data: sync }, { data: syncFlag }, { count: labToCheck }, { count: lateTasks }, { count: openTasks }, { data: customerMail }] =
+    await Promise.all([
+      soon.length
+        ? supabase.from("photo_day_readiness").select("photo_day_id, agreement_signed, planning_form, roster, schedule").in("photo_day_id", soon.map((d) => d.id))
+        : none([]),
+      // Jobs still planned in Notion have nothing to show here yet; that is not a gap.
+      office && soon.length
+        ? supabase.from("notion_job_rows").select("job_id").in("job_id", [...new Set(soon.map((d) => d.job_id))])
+        : none([]),
+      authorIds.length ? supabase.from("profiles").select("id, full_name").in("id", authorIds) : none([]),
+      admin ? supabase.from("captura_order_sync").select("last_run_at, last_error").maybeSingle() : none(null),
+      admin ? supabase.from("settings").select("value").eq("key", "orders.sync_enabled").maybeSingle() : none(null),
+      admin ? supabase.from("lab_invoices").select("id", { count: "exact", head: true }).eq("needs_check", true) : none(null),
+      admin ? supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", OPEN_TASKS).lt("due_on", today) : none(null),
+      admin ? supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", OPEN_TASKS) : none(null),
+      // Customer support only: planning mail has no reply-time target.
+      admin
+        ? supabase.from("support_conversations").select("last_inbound_at, assignee_id").eq("kind", "customer").in("status", ["new", "open"]).limit(2000)
+        : none(null),
+    ]);
+
   const readyBy = new Map((ready ?? []).map((r) => [r.photo_day_id, r]));
+  const inNotion = new Set((notionRows ?? []).map((r) => r.job_id));
+  const authorName = new Map((authors ?? []).map((p) => [p.id, p.full_name]));
+  const leagueWaiting = jobsWaitingOnOffice(recentMessages ?? []);
+
   const crewOf = (d: { shifts: { status: string }[] | null }) => {
     const live = (d.shifts ?? []).filter((x) => x.status !== "cancelled");
     return {
@@ -89,191 +176,368 @@ export default async function TodayPage() {
   const toPublish = soon.reduce((n, d) => n + crewOf(d).drafts, 0);
   const toFill = soon.reduce((n, d) => n + crewOf(d).total - crewOf(d).filled - crewOf(d).drafts, 0);
   const noCrew = soon.filter((d) => crewOf(d).total === 0).length;
-  const missing = (r: { agreement_signed: boolean | null; planning_form: string | null; roster: string | null; schedule: string | null } | undefined) =>
-    !r
-      ? []
-      : [
-          !r.agreement_signed && "agreement",
-          r.planning_form !== "submitted" && "form",
-          (!r.roster || r.roster === "not_received") && "roster",
-          r.schedule !== "submitted" && r.schedule !== "complete" && "schedule",
-        ].filter((x): x is string => !!x);
+  const crewGaps = toPublish + toFill + noCrew;
 
-  const all = jobs ?? [];
-  const inProduction = all.filter((j) => j.status === "in_production" || j.status === "at_lab").length;
-  const planning = all.filter((j) => j.status === "planning").length;
-  const seasons = new Map<string, number>();
-  for (const j of all) if (j.season) seasons.set(j.season, (seasons.get(j.season) ?? 0) + 1);
-  const seasonList = [...seasons.entries()].sort((a, b) => seasonSortKey(b[0]) - seasonSortKey(a[0]));
-  const next14 = (upcoming ?? []).filter((d) => daysBetween(today, d.date) <= 14).length;
+  const jobName = (d: { jobs: unknown }) => (d.jobs as { name: string; organizations: { name: string } | null } | null)?.name ?? "Job";
+  const crewPill = (d: { id: string; shifts: { status: string }[] | null }) => {
+    const c = crewOf(d);
+    const pill = (
+      <Pill tone={!c.total ? "warn" : c.filled === c.total ? "ok" : c.drafts ? "warn" : "info"}>
+        {!c.total ? "No shifts yet" : `Crew ${c.filled} of ${c.total}${c.drafts ? `, ${c.drafts} not published` : ""}`}
+      </Pill>
+    );
+    // Only the office can open the staffing page.
+    return office ? <Link href={`/staffing/${d.id}`}>{pill}</Link> : pill;
+  };
+  const planningPill = (d: { id: string; job_id: string }) => {
+    const gaps = missingFor(readyBy.get(d.id) ?? undefined);
+    if (!gaps.length) return <Pill tone="ok">Planning in</Pill>;
+    // Nothing at all on a job that Notion still plans is expected, not a gap.
+    if (gaps.length === 4 && inNotion.has(d.job_id)) return <span className="text-xs text-muted">Planned in Notion</span>;
+    return <Pill tone="warn">Missing {gaps.join(", ")}</Pill>;
+  };
 
-  return (
-    <>
-      <PageHeader eyebrow={formatDate(today, { weekday: true })} title={`Hi, ${firstName(viewer.name)}`} />
+  // The owner's top needs, by the same rules as Owner home.
+  let needs: ReturnType<typeof pickNeeds> = [];
+  if (admin) {
+    const syncHours = sync?.last_run_at ? hoursBetween(sync.last_run_at, now) : null;
+    const syncOn = syncFlag?.value === true;
+    const waitingMail = customerMail ?? [];
+    const oldestCustomer = waitingMail.map((c) => c.last_inbound_at).filter((x): x is string => !!x).sort()[0] ?? null;
+    const weekRisks = (days ?? [])
+      .map((d) => {
+        const c = crewOf(d);
+        const day = {
+          name: jobName(d),
+          date: d.date,
+          daysOut: daysBetween(today, d.date),
+          missing: missingFor(readyBy.get(d.id) ?? undefined),
+          crewOpen: c.total - c.filled,
+          noCrew: c.total === 0,
+        };
+        return { ...day, score: riskScore(day) };
+      })
+      .filter((d) => d.daysOut <= 7 && d.score > 0)
+      .sort((a, b) => b.score - a.score || a.date.localeCompare(b.date));
+    needs = pickNeeds(
+      ownerNeeds({
+        syncError: !!sync?.last_error,
+        syncStale: syncOn && (syncHours === null || syncHours > 13),
+        syncHours,
+        thisWeek: weekRisks.map((d) => ({ name: d.name, dateLabel: formatDate(d.date) })),
+        drafts: drafts ?? 0,
+        draftHours: oldestDraft?.created_at ? hoursBetween(oldestDraft.created_at, now) : 0,
+        supportOpen: waitingMail.length,
+        supportUnassigned: waitingMail.filter((c) => !c.assignee_id).length,
+        supportHours: oldestCustomer ? hoursBetween(oldestCustomer, now) : 0,
+        labToCheck: labToCheck ?? 0,
+        lateTasks: lateTasks ?? 0,
+        openTasks: openTasks ?? 0,
+        risksHref: "/owner#risks",
+      }),
+    );
+  }
 
-      {/* What needs someone, first. Each tile opens the page where it gets done. */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {support && <Need href="/support" count={needReply ?? 0} label="Support waiting for a reply" />}
-        {desk && <Need href="/queue" count={waiting ?? 0} label="Drafts waiting for a decision" />}
-        <Need href="/tasks?view=unassigned" count={unassigned ?? 0} label="Tasks nobody has picked up" />
+  const orderTotals = ((orderDays ?? []) as DayTotal[]).reduce(
+    (t, d) => ({ orders: t.orders + d.orders, gross: t.gross + (Number(d.gross) || 0) }),
+    { orders: 0, gross: 0 },
+  );
+  const stamp = new Intl.DateTimeFormat("en-US", { timeZone: viewer.timeZone, weekday: "short", hour: "numeric", minute: "2-digit" });
+  const groups = groupDays(coming.slice(0, DAYS_SHOWN), today);
+  const notesCount = (notesForMe?.length ?? 0) + (answers?.length ?? 0);
+
+  const sections: Record<Section, ReactNode> = {
+    today: (
+      <Card
+        key="today"
+        title="Happening today"
+        action={<Link href="/calendar" className="text-sm text-accent hover:underline">Calendar</Link>}
+      >
+        {todays.length || makeupsToday?.length ? (
+          <div className="space-y-4">
+            {todays.length > 0 && (
+              <ul className="divide-y divide-line">
+                {todays.map((d) => {
+                  const org = (d.jobs as { organizations: { name: string } | null } | null)?.organizations?.name;
+                  return (
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm text-accent">
+                          {formatTime(d.start_time) ?? "Time to confirm"}
+                          {d.end_time ? ` to ${formatTime(d.end_time)}` : ""}
+                        </p>
+                        <Link href={`/jobs/${d.job_id}`} className="font-medium hover:text-accent">{jobName(d)}</Link>
+                        <p className="text-sm text-muted">
+                          {[org, d.location_name, d.city, d.stations > 1 && `${d.stations} stations`].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        {crewPill(d)}
+                        <Link href={`/field/${d.id}`} className={QUIET}>Day view</Link>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {makeupsToday && makeupsToday.length > 0 && (
+              <div>
+                <p className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-medium">
+                    {makeupsToday.length} makeup and retake session{makeupsToday.length === 1 ? "" : "s"} at the studio
+                  </span>
+                  <Link href="/production/makeups" className="text-accent hover:underline">Open Makeups</Link>
+                </p>
+                <ul className="divide-y divide-line">
+                  {makeupsToday.slice(0, 8).map((m) => (
+                    <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                      <span className="min-w-0">
+                        <span className="text-accent">{formatTime(m.start_time)}</span> {m.player}
+                        <span className="text-muted">{[m.league, m.team].filter(Boolean).length ? ` · ${[m.league, m.team].filter(Boolean).join(", ")}` : ""}</span>
+                      </span>
+                      <Pill>{KIND_LABEL[m.kind as Kind] ?? m.kind}</Pill>
+                    </li>
+                  ))}
+                </ul>
+                {makeupsToday.length > 8 && <p className="mt-1 text-xs text-muted">And {makeupsToday.length - 8} more.</p>}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">
+            No photo days or makeups today.
+            {coming[0] ? ` Next photo day: ${jobName(coming[0])}, ${formatDate(coming[0].date, { weekday: true })} (${daysOutLabel(today, coming[0].date)}).` : ""}
+          </p>
+        )}
+      </Card>
+    ),
+
+    needs:
+      admin && needs.length > 0 ? (
+        <Card key="needs" title="Needs you" action={<Link href="/owner" className="text-sm text-accent hover:underline">Owner home</Link>}>
+          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            {needs.map((n) => (
+              <li key={n.key}>
+                <Link href={n.href} className="block h-full rounded-xl border border-accent/50 bg-accent/10 p-4 transition-colors hover:border-accent">
+                  <p className="font-medium">{n.title}</p>
+                  {n.detail && <p className="mt-1 text-sm text-muted">{n.detail}</p>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null,
+
+    // What needs someone. Each tile opens the page where it gets done.
+    tiles: (
+      <div key="tiles" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Need href="/support" count={needReply ?? 0} label="Support waiting for a reply" oldest={needReply ? oldestLabel(oldestMail?.last_inbound_at, now) : null} />
+        <Need href="/queue" count={drafts ?? 0} label="Drafts waiting for a decision" oldest={drafts ? oldestLabel(oldestDraft?.created_at, now) : null} />
+        <Need
+          href="/tasks?view=unassigned"
+          count={unassigned ?? 0}
+          label="Tasks nobody has picked up"
+          oldest={unassigned ? oldestLabel(oldestTask?.created_at, now) : null}
+        />
         {office && (
           <Need
             href="/staffing"
-            count={toPublish + toFill + noCrew}
+            count={crewGaps}
             label={
-              toPublish + toFill + noCrew
-                ? [toPublish && `${toPublish} shifts to publish`, toFill && `${toFill} to fill`, noCrew && `${noCrew} days with no shifts`]
-                    .filter(Boolean)
-                    .join(", ") + ", next 14 days"
+              crewGaps
+                ? [toPublish && `${toPublish} shifts to publish`, toFill && `${toFill} to fill`, noCrew && `${noCrew} days with no shifts`].filter(Boolean).join(", ") +
+                  ", next 14 days"
                 : "Crew gaps, next 14 days"
             }
           />
         )}
       </div>
+    ),
 
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card
-          title={`My tasks (${myTasks?.length ?? 0})`}
-          className="xl:col-span-2"
-          action={<Link href="/tasks" className="text-sm text-accent hover:underline">All tasks</Link>}
-        >
-          {myTasks?.length ? (
-            <ul className="divide-y divide-line">
-              {myTasks.map((t) => {
-                const late = !!t.due_on && t.due_on < today;
-                const job = t.jobs as { name: string } | null;
-                return (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-medium">{t.title}</p>
-                      {t.job_id && job && (
-                        <Link href={`/jobs/${t.job_id}`} className="text-muted hover:text-accent">{job.name}</Link>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {t.due_on && <Pill tone={late ? "risk" : "muted"}>{late ? "Was due" : "Due"} {formatDate(t.due_on)}</Pill>}
-                      <form action={setTaskStatus.bind(null, t.id, "done")}>
-                        <SubmitButton className="rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent">Done</SubmitButton>
-                      </form>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <Empty>Nothing assigned to you right now.</Empty>
-          )}
-        </Card>
-
-        {chaseReplies.length > 0 && (
-          <Card title={`League replies to look at (${chaseReplies.length})`} className="xl:col-span-2">
-            <ReplyList replies={chaseReplies} timeZone={viewer.timeZone} canAct={office} showJob />
-          </Card>
-        )}
-
-        {leagueWaiting.length > 0 && (
-          <Card title={`Leagues waiting for a reply (${leagueWaiting.length})`} className="xl:col-span-2">
-            <ul className="divide-y divide-line">
-              {leagueWaiting.map((m) => (
-                <li key={m.job_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
-                  <Link href={`/jobs/${m.job_id}#conversation`} className="font-medium hover:text-accent">
-                    {(m.jobs as { name: string } | null)?.name ?? "Job"}
-                  </Link>
-                  <Pill tone="warn">Wrote in the portal {formatDate(todayIn(viewer.timeZone, new Date(m.created_at)))}</Pill>
+    notes:
+      notesCount > 0 ? (
+        <Card key="notes" title={`Notes for you (${notesCount})`} action={<Link href="/notices" className="text-sm text-accent hover:underline">All notices</Link>}>
+          <ul className="divide-y divide-line">
+            {(notesForMe ?? []).map((n) => {
+              const subject = (n.support_conversations as { subject: string } | null)?.subject ?? "Conversation";
+              return (
+                <li key={n.id} className="py-2.5 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link href={`/support/${n.conversation_id}`} className="min-w-0 font-medium hover:text-accent">{subject}</Link>
+                    <Pill tone="warn">Waiting on you, {stamp.format(new Date(n.sent_at))}</Pill>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-muted">
+                    {(n.author_id && authorName.get(n.author_id)) || "A teammate"}: {n.body_text}
+                  </p>
                 </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-
-        <Card title="Next photo days" className="xl:col-span-2">
-          {upcoming && upcoming.length > 0 ? (
-            <ul className="divide-y divide-line">
-              {upcoming.map((d) => {
-                const job = d.jobs as { name: string; organizations: { name: string } | null } | null;
-                return (
-                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                    <div className="min-w-0">
-                      <Link href={`/jobs/${d.job_id}`} className="font-medium hover:text-accent">
-                        {job?.name ?? "Job"}
-                      </Link>
-                      <p className="text-sm text-muted">
-                        {[job?.organizations?.name, d.location_name, d.city].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                    <div className="text-right text-sm">
-                      <p>{formatDate(d.date, { weekday: true })}</p>
-                      <p className="text-muted">{formatTime(d.start_time) ?? "Time to confirm"}</p>
-                    </div>
-                    {daysBetween(today, d.date) <= 14 && (
-                      <div className="flex w-full flex-wrap gap-2">
-                        {(() => {
-                          const gaps = missing(readyBy.get(d.id));
-                          // Nothing at all here usually means the job was planned in Notion.
-                          if (gaps.length === 4) return <Pill>Planning not tracked here</Pill>;
-                          return gaps.length ? <Pill tone="warn">Missing {gaps.join(", ")}</Pill> : <Pill tone="ok">Planning in</Pill>;
-                        })()}
-                        {office &&
-                          (() => {
-                            const c = crewOf(d);
-                            return (
-                              <Link href={`/staffing/${d.id}`}>
-                                <Pill tone={!c.total ? "warn" : c.filled === c.total ? "ok" : c.drafts ? "warn" : "info"}>
-                                  {!c.total ? "No shifts yet" : `Crew ${c.filled} of ${c.total}${c.drafts ? `, ${c.drafts} not published` : ""}`}
-                                </Pill>
-                              </Link>
-                            );
-                          })()}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <Empty>No photo days on the calendar from today on.</Empty>
-          )}
-        </Card>
-
-        <Card title="Jobs by season">
-          {seasonList.length ? (
-            <ul className="space-y-2">
-              {seasonList.map(([season, count]) => (
-                <li key={season}>
-                  <Link
-                    href={`/jobs?season=${encodeURIComponent(season)}`}
-                    className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-surface-2"
-                  >
-                    <span>{season}</span>
-                    <Pill>{count}</Pill>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>No jobs yet.</Empty>
-          )}
-          <div className="mt-4 flex flex-wrap gap-3 border-t border-line pt-4">
-            {(["planning", "in_production", "complete"] as const).map((s) => (
-              <StatusDot key={s} tone={STATUS_TONE[s]} label={STATUS_LABEL[s]} />
+              );
+            })}
+            {(answers ?? []).map((a) => (
+              <li key={a.id} className="flex flex-wrap items-start justify-between gap-3 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <Pill tone="ok">Answered</Pill>
+                    {a.href ? <Link href={a.href} className="font-medium hover:text-accent">{a.title}</Link> : <span className="font-medium">{a.title}</span>}
+                  </p>
+                  {a.detail && <p className="mt-1 line-clamp-2 text-muted">{a.detail}</p>}
+                </div>
+                <form action={markRead.bind(null, a.id)}>
+                  <SubmitButton className={QUIET}>Got it</SubmitButton>
+                </form>
+              </li>
             ))}
-          </div>
+          </ul>
         </Card>
-      </div>
+      ) : null,
 
-      <h2 className="mb-3 mt-8 font-display text-lg font-semibold uppercase tracking-wider text-muted">The whole book</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Jobs" value={all.length} hint="Every job you can see" />
-        <Stat label="Planning" value={planning} hint="Not yet photographed" />
-        <Stat label="In production" value={inProduction} hint="Editing through the lab" />
-        <Stat label="Photo days, next 14 days" value={next14} />
+    tasks: (
+      <Card key="tasks" title={`My tasks (${myTasks?.length ?? 0})`} action={<Link href="/tasks" className="text-sm text-accent hover:underline">All tasks</Link>}>
+        {myTasks?.length ? (
+          <ul className="divide-y divide-line">
+            {myTasks.map((t) => {
+              const late = !!t.due_on && t.due_on < today;
+              const job = t.jobs as { name: string } | null;
+              return (
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">{t.title}</p>
+                    {t.support_conversation_id ? (
+                      <Link href={`/support/${t.support_conversation_id}`} className="text-muted hover:text-accent">Open the conversation</Link>
+                    ) : (
+                      t.job_id && job && <Link href={`/jobs/${t.job_id}`} className="text-muted hover:text-accent">{job.name}</Link>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {t.due_on && <Pill tone={late ? "risk" : "muted"}>{late ? "Was due" : "Due"} {formatDate(t.due_on)}</Pill>}
+                    <form action={setTaskStatus.bind(null, t.id, "done")}>
+                      <SubmitButton className={QUIET}>Done</SubmitButton>
+                    </form>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Empty>Nothing assigned to you right now.</Empty>
+        )}
+      </Card>
+    ),
+
+    replies:
+      chaseReplies.length > 0 ? (
+        <Card key="replies" title={`League replies to look at (${chaseReplies.length})`}>
+          <ReplyList replies={chaseReplies} timeZone={viewer.timeZone} canAct={office} showJob />
+        </Card>
+      ) : null,
+
+    leagues:
+      leagueWaiting.length > 0 ? (
+        <Card key="leagues" title={`Leagues waiting for a reply (${leagueWaiting.length})`}>
+          <ul className="divide-y divide-line">
+            {leagueWaiting.map((m) => (
+              <li key={m.job_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <Link href={`/jobs/${m.job_id}#conversation`} className="font-medium hover:text-accent">
+                  {(m.jobs as { name: string } | null)?.name ?? "Job"}
+                </Link>
+                <Pill tone="warn">Wrote in the portal {formatDate(todayIn(viewer.timeZone, new Date(m.created_at)))}</Pill>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null,
+
+    days: (
+      <Card
+        key="days"
+        title="Next photo days"
+        action={office ? <Link href="/photo-days" className="text-sm text-accent hover:underline">All photo days</Link> : undefined}
+      >
+        {groups.length ? (
+          <div className="space-y-5">
+            {groups.map((g) => (
+              <div key={g.key}>
+                <h3 className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+                  {g.label} ({g.days.length})
+                </h3>
+                <ul className="divide-y divide-line">
+                  {g.days.map((d) => {
+                    const org = (d.jobs as { organizations: { name: string } | null } | null)?.organizations?.name;
+                    const near = daysBetween(today, d.date) <= 14;
+                    return (
+                      <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <div className="min-w-0">
+                          <Link href={`/jobs/${d.job_id}`} className="font-medium hover:text-accent">{jobName(d)}</Link>
+                          <p className="text-sm text-muted">{[org, d.location_name, d.city].filter(Boolean).join(" · ")}</p>
+                        </div>
+                        <div className="text-right text-sm">
+                          <p>
+                            {formatDate(d.date, { weekday: true })} <span className="text-muted">· {daysOutLabel(today, d.date)}</span>
+                          </p>
+                          <p className="text-muted">{formatTime(d.start_time) ?? "Time to confirm"}</p>
+                        </div>
+                        {near && (
+                          <div className="flex w-full flex-wrap items-center gap-2">
+                            {planningPill(d)}
+                            {crewPill(d)}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+            {coming.length > DAYS_SHOWN && (
+              <p className="text-xs text-muted">
+                Showing the next {DAYS_SHOWN}. {office ? "The rest are on Photo days." : "The rest are on the Calendar."}
+              </p>
+            )}
+          </div>
+        ) : (
+          <Empty>{todays.length ? "No more photo days on the calendar after today." : "No photo days on the calendar from today on."}</Empty>
+        )}
+      </Card>
+    ),
+  };
+
+  return (
+    <>
+      <PageHeader eyebrow={formatDate(today, { weekday: true })} title={`Hi, ${firstName(viewer.name)}`} />
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <div className="min-w-0 space-y-6 xl:col-span-2">{sectionOrder(focus).map((s) => sections[s])}</div>
+
+        <div className="min-w-0 space-y-6">
+          <Card title="Since yesterday">
+            <ul className="divide-y divide-line text-sm">
+              {office && (
+                <Since
+                  href="/orders"
+                  label="Orders"
+                  value={orderTotals.orders}
+                  hint={orderTotals.orders ? usd(orderTotals.gross) : undefined}
+                />
+              )}
+              <Since href="/support" label="New conversations" value={newMail ?? 0} />
+              {office && <Since href="/jobs" label="Agreements signed" value={signed ?? 0} />}
+              {office && <Since href="/jobs" label="Planning forms in" value={formsIn ?? 0} />}
+              {office && <Since href="/jobs" label="Roster files received" value={rosterFiles ?? 0} />}
+              <Since href="/production/makeups" label="Makeups and retakes booked" value={makeupsBooked ?? 0} />
+              <Since href="/tasks?view=done" label="Tasks finished" value={tasksDone ?? 0} />
+            </ul>
+            <p className="mt-3 text-xs text-muted">
+              Counted from the start of {formatDate(yesterday, { weekday: true })}.
+              {office ? " Orders are as of the last order sync." : ""}
+            </p>
+          </Card>
+        </div>
       </div>
     </>
   );
 }
 
 /** One thing waiting: a count that opens the page where it gets done. */
-function Need({ href, count, label }: { href: string; count: number; label: string }) {
+function Need({ href, count, label, oldest }: { href: string; count: number; label: string; oldest?: string | null }) {
   return (
     <Link
       href={href}
@@ -284,7 +548,23 @@ function Need({ href, count, label }: { href: string; count: number; label: stri
     >
       <p className={"font-display text-4xl font-semibold leading-none " + (count ? "" : "text-muted")}>{count}</p>
       <p className="mt-2 text-sm text-muted">{label}</p>
+      {oldest && <p className="mt-1 text-xs text-accent">{oldest}</p>}
     </Link>
+  );
+}
+
+/** One line of what changed: a count that opens where it lives. */
+function Since({ href, label, value, hint }: { href: string; label: string; value: number; hint?: string }) {
+  return (
+    <li>
+      <Link href={href} className="flex items-center justify-between gap-3 py-2.5 hover:text-accent">
+        <span className={value ? "" : "text-muted"}>{label}</span>
+        <span className="flex items-baseline gap-2">
+          {hint && <span className="text-xs text-muted">{hint}</span>}
+          <span className={"font-display text-2xl font-semibold leading-none " + (value ? "" : "text-muted")}>{value}</span>
+        </span>
+      </Link>
+    </li>
   );
 }
 
