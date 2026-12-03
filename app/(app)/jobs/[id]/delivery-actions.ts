@@ -5,6 +5,7 @@ import { z } from "zod";
 import { OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/dates";
+import { jobShopUrl } from "@/lib/captura/shape";
 import { savedMessages } from "@/lib/messages/server";
 import { buildGalleryLive, CLOSEOUT_DAYS_SETTING, closeoutDueOn, GALLERY_LIVE_KEY, readCloseoutDays } from "@/lib/delivery/drafts";
 import { computeJobObligations, jobRecipients, queueCloseout } from "@/lib/delivery/server";
@@ -31,12 +32,12 @@ export async function markGalleriesLive(jobId: string, _prev: DeliveryState, for
   const supabase = await createClient();
   const [{ data: job }, { data: links }] = await Promise.all([
     supabase.from("jobs").select("id, name, coupon, gallery_live_at, organizations(name)").eq("id", jobId).maybeSingle(),
-    supabase.from("job_links").select("online_shop_url").eq("job_id", jobId).maybeSingle(),
+    supabase.from("job_links").select("online_shop_url, captura_gallery_id").eq("job_id", jobId).maybeSingle(),
   ]);
   if (!job) return { ok: false, message: "That job was not found." };
   if (job.gallery_live_at) return { ok: false, message: "Galleries are already marked live on this job." };
-  const galleryLink = links?.online_shop_url?.trim();
-  if (!galleryLink) return { ok: false, message: "Add the gallery or shop link under Links first, so the notice has something to share." };
+  const galleryLink = jobShopUrl(links);
+  if (!galleryLink) return { ok: false, message: "Add the Captura gallery number under Links first, so the notice has a shop link to share." };
   const { to, firstName } = await jobRecipients(supabase, jobId);
   if (!to.length) return { ok: false, message: "No coordinator on this job has an email address, so the notice cannot be drafted." };
 

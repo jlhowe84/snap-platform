@@ -5,6 +5,19 @@
 
 type Raw = Record<string, unknown>;
 
+/** A gallery's shop page. Captura always serves it at this address. */
+export function galleryShopUrl(galleryId: number | string | null | undefined): string | null {
+  const id = galleryId == null ? "" : String(galleryId).trim();
+  return /^\d+$/.test(id) ? `https://shop.imagequix.com/g${id}` : null;
+}
+
+/** The shop link for a job: one entered by hand wins, otherwise the gallery's own. */
+export function jobShopUrl(
+  links: { online_shop_url?: string | null; captura_gallery_id?: number | string | null } | null | undefined,
+): string | null {
+  return links?.online_shop_url?.trim() || galleryShopUrl(links?.captura_gallery_id);
+}
+
 const obj = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string | null => {

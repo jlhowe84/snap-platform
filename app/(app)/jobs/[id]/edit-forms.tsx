@@ -7,6 +7,7 @@ import {
   DELIVERY_METHODS, HAND_STATUSES, HOLD_STATUSES, JOB_TYPES, JOB_TYPE_LABEL, LABS, LAB_LABEL, PROGRAMS, PROGRAM_LABEL,
   SALE_MODES, SALE_MODE_LABEL, STAGE_VALUES, TEAM_PHOTO_LABEL, TEAM_PHOTO_TYPES, VENUES, VENUE_LABEL,
 } from "@/lib/jobs/edit";
+import { galleryShopUrl } from "@/lib/captura/shape";
 import type { Database } from "@/lib/database.types";
 import { saveJobDetails, saveJobLinks, savePhotoDay, type EditState } from "./edit-actions";
 
@@ -292,7 +293,8 @@ export function LinksEditor({
       </label>
       <label className={label}>
         Online shop link
-        <input name="online_shop_url" type="url" maxLength={500} defaultValue={links?.online_shop_url ?? ""} placeholder="https://" className={field} />
+        <input name="online_shop_url" type="url" maxLength={500} defaultValue={links?.online_shop_url ?? ""} placeholder={galleryShopUrl(links?.captura_gallery_id) ?? "https://"} className={field} />
+        <span className="mt-1 block">Leave this empty to use the shop link that comes from the gallery number. Fill it in only when this job needs a different one.</span>
       </label>
       <label className={label}>
         Drive folder link

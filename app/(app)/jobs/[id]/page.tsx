@@ -49,6 +49,7 @@ import { DayEditor, JobDetailsEditor, LinksEditor } from "./edit-forms";
 import { CheckNoPhotos } from "../../production/no-photos/forms";
 import { CaseList } from "../../production/no-photos/case-list";
 import { loadOfferStates } from "@/lib/production/offer-state";
+import { jobShopUrl } from "@/lib/captura/shape";
 import { JOB_TYPE_LABEL, LAB_LABEL, PROGRAM_LABEL, SALE_MODE_LABEL, TEAM_PHOTO_LABEL, VENUE_LABEL } from "@/lib/jobs/edit";
 
 const READY: Record<string, string> = {
@@ -955,7 +956,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               const list = (
             <ul className="space-y-2 text-sm">
               <LinkRow label="Captura gallery" value={links?.captura_gallery_id ? String(links.captura_gallery_id) : null} />
-              <LinkRow label="Online shop" href={links?.online_shop_url} />
+              <LinkRow label="Online shop" href={jobShopUrl(links)} text={jobShopUrl(links)?.replace(/^https:\/\//, "")} />
               <LinkRow label="Notion page" href={links?.notion_page_url} />
               <LinkRow label="Drive folder" href={links?.drive_folder_url} />
             </ul>
@@ -1028,13 +1029,13 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function LinkRow({ label, href, value }: { label: string; href?: string | null; value?: string | null }) {
+function LinkRow({ label, href, value, text }: { label: string; href?: string | null; value?: string | null; text?: string | null }) {
   return (
     <li className="flex justify-between gap-3">
       <span className="text-muted">{label}</span>
       {href ? (
         <a href={href} target="_blank" rel="noreferrer" className="truncate text-accent hover:underline">
-          Open
+          {text ?? "Open"}
         </a>
       ) : (
         <span>{value ?? "None"}</span>
