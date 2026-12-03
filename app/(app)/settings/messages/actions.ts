@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { messageDef, settingKeyOf, templateProblem } from "@/lib/messages/catalog";
@@ -40,4 +41,46 @@ export async function resetMessage(key: string): Promise<MessageState> {
   if (!messageDef(key)) return { ok: false, message: "That message was not found." };
   if (!(await write(key, {}))) return { ok: false, message: "The wording could not be reset." };
   return { ok: true, message: "Back to the original wording." };
+}
+
+// The coordinator guides: PDFs the company uploads, sent with every portal
+// invite. Owner and admin only. The browser uploads straight to a one-time link.
+
+export type GuideStart = { ok: true; path: string; token: string } | { ok: false; message: string };
+
+export async function startGuideUpload(kind: string, file: { name: string; size: number }): Promise<GuideStart> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const { GUIDE_MAX_BYTES, isGuideKind, isGuideName } = await import("@/lib/portal/guide-types");
+  if (!isGuideKind(kind)) return { ok: false, message: "That guide was not found." };
+  const parsed = z.object({ name: z.string().trim().min(1).max(200), size: z.number().int().positive().max(GUIDE_MAX_BYTES) }).safeParse(file);
+  if (!parsed.success) return { ok: false, message: "That file is empty or over 5 MB." };
+  if (!isGuideName(parsed.data.name)) return { ok: false, message: "The guide has to be a PDF." };
+  try {
+    const { guideUploadLink } = await import("@/lib/portal/guide");
+    return { ok: true, ...(await guideUploadLink(viewer.companyId, kind, parsed.data.name)) };
+  } catch {
+    return { ok: false, message: "The upload could not start. Try again." };
+  }
+}
+
+export async function finishGuideUpload(kind: string, path: string): Promise<MessageState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const { isGuideKind } = await import("@/lib/portal/guide-types");
+  if (!isGuideKind(kind) || typeof path !== "string" || path.length > 400) return { ok: false, message: "The upload did not arrive. Try again." };
+  const { settleGuide } = await import("@/lib/portal/guide");
+  const ok = await settleGuide(viewer.companyId, kind, path);
+  revalidatePath("/settings/messages");
+  return ok
+    ? { ok: true, message: "Saved. Portal invites and reminders now carry this guide." }
+    : { ok: false, message: "That file could not be used. It has to be a PDF of 5 MB or less." };
+}
+
+export async function removePortalGuide(kind: string): Promise<MessageState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const { isGuideKind } = await import("@/lib/portal/guide-types");
+  if (!isGuideKind(kind)) return { ok: false, message: "That guide was not found." };
+  const { removeGuide } = await import("@/lib/portal/guide");
+  await removeGuide(viewer.companyId, kind);
+  revalidatePath("/settings/messages");
+  return { ok: true, message: "Removed. Portal invites go out without it." };
 }

@@ -380,6 +380,18 @@ export async function sendInvite(_prev: SupportState, form: FormData): Promise<S
   const { loadOutboxFiles, removeOutboxFiles } = await import("@/lib/support/outbox");
   const files = await loadOutboxFiles(viewer.companyId, viewer.id, waiting);
   if (!files.ok) return files;
+  // The company's coordinator guides ride along unless the sender unticked them.
+  const attachments = [...files.files];
+  const { GUIDE_KINDS, GUIDE_LABEL } = await import("@/lib/portal/guide-types");
+  for (const kind of GUIDE_KINDS) {
+    if (form.get(GUIDE_LABEL[kind].field) !== "on") continue;
+    const { guideAttachment } = await import("@/lib/portal/guide");
+    const guide = await guideAttachment(viewer.companyId, kind);
+    if (!guide) return { ok: false, message: `Not sent. The ${GUIDE_LABEL[kind].name.toLowerCase()} could not be read. Untick it, or add it again in Settings, Messages.` };
+    attachments.push(guide);
+  }
+  const { OUTBOX_MAX_BYTES } = await import("@/lib/support/outbox-types");
+  if (attachments.reduce((n, f) => n + f.content.byteLength, 0) > OUTBOX_MAX_BYTES) return { ok: false, message: "Not sent. The attachments and guides are over 10 MB together." };
 
   const { sendPortalInvites } = await import("@/lib/mail/invite");
   const { liveSiteUrl } = await import("@/lib/site-url");
@@ -392,7 +404,7 @@ export async function sendInvite(_prev: SupportState, form: FormData): Promise<S
     subject: parsed.data.subject,
     body,
     html: rich?.html ?? null,
-    attachments: files.files,
+    attachments,
     baseUrl: liveSiteUrl(await headers()),
   });
   if (!result.ok) return result;

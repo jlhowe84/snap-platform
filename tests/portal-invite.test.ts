@@ -34,8 +34,10 @@ describe("portal invite wording", () => {
       league: "River League",
       photo_day: "Sat, Apr 17, 2027",
       link_expires: "Wed, Jun 16, 2027",
+      guides: "a short portal guide and a planning guide",
       company: "Photo Co",
     });
+    expect(draft.body).toContain("we have attached a short portal guide and a planning guide.");
     expect(inviteProblem(draft.body)).toBeNull();
     expect(unfilledNotes(withoutInviteBlanks(draft.body))).toEqual([]);
     const a = fillInvite(draft.body, { firstName: "Pat", url: "https://x.test/p/aaa" });
@@ -45,6 +47,14 @@ describe("portal invite wording", () => {
     expect(b).toContain("Hi there,");
     expect(b).not.toContain("aaa");
     expect(a + b).not.toMatch(/\{[a-z_]+\}/);
+  });
+
+  it("says nothing about guides when none is on file", () => {
+    for (const key of ["portal.invite", "portal.invite_reminder"]) {
+      const draft = renderMessage(key, { contact: "{contact}", portal_link: "{portal_link}", league: "River League", photo_day: "Sat, Apr 17, 2027", link_expires: "Wed, Jun 16, 2027", guides: "", company: "Photo Co" });
+      expect(draft.body).not.toMatch(/attached|guide/);
+      expect(unfilledNotes(withoutInviteBlanks(draft.body))).toEqual([]);
+    }
   });
 
   it("refuses a message with the link blank removed", () => {

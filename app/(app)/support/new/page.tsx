@@ -109,7 +109,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
   const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
   const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
 
-  let invite: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null } | null = null;
+  let invite: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null; guides: { field: string; label: string; file: string }[] } | null = null;
   if (kind) {
     const today = todayIn(viewer.timeZone);
     const [{ data: days }, { data: saved }, { data: league }, { data: company }] = await Promise.all([
@@ -121,6 +121,12 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
     const live = (days ?? []).filter((d) => d.status === "scheduled");
     const coming = live.find((d) => d.date >= today) ?? live.at(-1) ?? null;
     const expires = formatDate(portalLinkExpiry((days ?? []).at(-1)?.date).toISOString().slice(0, 10), { weekday: true });
+    // The company's coordinator guides on file ride along unless they are unticked.
+    const { portalGuides } = await import("@/lib/portal/guide");
+    const { GUIDE_LABEL } = await import("@/lib/portal/guide-types");
+    const guides = (await portalGuides(viewer.companyId)).map((g) => ({ field: GUIDE_LABEL[g.kind].field, label: GUIDE_LABEL[g.kind].name.toLowerCase(), file: g.name }));
+    // "a short portal guide and a planning guide", or nothing when none is on file.
+    const guideWords = guides.map((g, i) => (i === 0 ? `a short ${g.label}` : `a ${g.label}`)).join(" and ");
     const message = renderMessage(
       INVITE_MESSAGE[kind],
       {
@@ -130,6 +136,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
         league: league?.name ?? job.name,
         photo_day: coming ? (formatDate(coming.date, { weekday: true }) ?? "your photo day") : "a date we are still setting",
         link_expires: expires ?? "",
+        guides: guideWords,
         company: company?.name ?? "",
       },
       Object.fromEntries((saved ?? []).map((r) => [r.key, r.value])),
@@ -138,7 +145,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
     const picked = wanted.success && people.some((p) => p.id === wanted.data) ? [wanted.data] : people.slice(0, 1).map((p) => p.id);
     // With no signature on file, the email still needs a name at the bottom.
     const body = signature ? message.body : `${message.body}\n\nThank you,\n${viewer.name || (company?.name ?? "")}`.trimEnd();
-    invite = { subject: message.subject, body, picked, reminder: kind === "reminder", expires: expires ?? null };
+    invite = { subject: message.subject, body, picked, reminder: kind === "reminder", expires: expires ?? null, guides };
   }
 
   return (

@@ -5,12 +5,18 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill } from "@/components/ui";
 import { GROUP_LABEL, MESSAGES, SENDS_LABEL, readTemplate, settingKeyOf, type MessageGroup } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
+import { guideUrl, portalGuides } from "@/lib/portal/guide";
+import { GUIDE_KINDS, GUIDE_LABEL } from "@/lib/portal/guide-types";
+import { formatDate } from "@/lib/dates";
+import { PortalGuideForm } from "./guide";
 
 export const metadata: Metadata = { title: "Messages" };
 
 /** Every email the platform writes, by who it goes to. Owner and admin edit the wording. */
 export default async function MessagesSettings() {
-  await requireStaff(ADMIN_ROLES);
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const guides = await portalGuides(viewer.companyId);
+  const guideLinks = new Map(await Promise.all(guides.map(async (g) => [g.kind, await guideUrl(g)] as const)));
   const saved = await savedMessages(await createClient());
   const groups = Object.keys(GROUP_LABEL) as MessageGroup[];
 
@@ -26,6 +32,28 @@ export default async function MessagesSettings() {
         The wording of every email the platform writes. Open one to change its subject and message, see it filled in with example details, or go back to
         the original. Some go out on their own; others wait in the approval queue, where a person can still reword that one copy.
       </p>
+
+      <Card title="Coordinator guides" className="mb-6">
+        <p className="mb-4 max-w-3xl text-sm text-muted">
+          Short PDFs for a league&apos;s coordinator. Each one on file is attached to every portal invite and reminder. The person sending can leave one
+          off an email.
+        </p>
+        <ul className="divide-y divide-line">
+          {GUIDE_KINDS.map((kind) => {
+            const guide = guides.find((g) => g.kind === kind);
+            return (
+              <li key={kind} className="py-4 first:pt-0 last:pb-0">
+                <p className="text-sm font-semibold">{GUIDE_LABEL[kind].name}</p>
+                <p className="mb-2 text-sm text-muted">{GUIDE_LABEL[kind].about}</p>
+                <PortalGuideForm
+                  kind={kind}
+                  current={guide ? { name: guide.name, url: guideLinks.get(kind) ?? null, uploaded: guide.uploadedAt ? (formatDate(guide.uploadedAt.slice(0, 10)) ?? null) : null } : null}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
 
       <div className="space-y-6">
         {groups.map((group) => (

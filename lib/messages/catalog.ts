@@ -69,6 +69,7 @@ const f = {
     sample: "The last day we can take a roster and schedule is Wed, Apr 7, 2027. After that we may need to move your photo day.",
   },
   link_expires: { name: "link_expires", what: "The last day the portal link works", sample: "Wed, Feb 10, 2027" },
+  guides: { name: "guides", what: "The coordinator guides attached, such as \"a short portal guide and a planning guide\". Empty when none is on file, and its paragraph is then left out", sample: "a short portal guide and a planning guide" },
 } satisfies Record<string, MessageField>;
 
 /** How each kind of message goes out, for the Messages page. */
@@ -234,7 +235,7 @@ export const MESSAGES: MessageDef[] = [
     label: "Portal invite",
     when: "When someone presses Email portal invite on a job. Each person picked gets their own email and their own link.",
     sends: "compose",
-    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.company],
+    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.guides, f.company],
     subject: "{league}: your photo day portal",
     body: para(
       "Hi {contact},",
@@ -242,6 +243,7 @@ export const MESSAGES: MessageDef[] = [
       "- Sign the photo day agreement\n- Fill in the planning form\n- Upload your rosters\n- Build your photo day schedule",
       "Here is your link:\n{portal_link}",
       "There is no account to create and no password. The link is yours alone, so please do not forward it. If someone else at the league needs access, reply and we will send them their own. It works until {link_expires}, and you can come back to it as often as you like.",
+      "To help you get started, we have attached {guides}. Each one takes just a few minutes to read.",
       "If you have any questions, just reply to this email.",
     ),
   },
@@ -251,12 +253,13 @@ export const MESSAGES: MessageDef[] = [
     label: "Portal invite reminder",
     when: "When someone presses Send a reminder for a portal invite that has not been opened.",
     sends: "compose",
-    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.company],
+    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.guides, f.company],
     subject: "{league}: a reminder about your photo day portal",
     body: para(
       "Hi {contact},",
       "A quick reminder that your photo day portal for {league} is ready. Photo day is {photo_day}, and the portal is where you sign the agreement, fill in the planning form, upload rosters and build your schedule.",
       "Here is a fresh link:\n{portal_link}",
+      "We have attached {guides} again in case they help.",
       "It is yours alone and works until {link_expires}. If the portal is not working for you, or it would be easier to go over things by phone, reply and let us know.",
     ),
   },
