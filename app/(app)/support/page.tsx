@@ -60,14 +60,21 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
   // The opening of each customer's latest message, so rows with the same
   // subject can be told apart without opening them.
   const lastIn = [...new Set((rows ?? []).map((r) => r.last_inbound_at).filter((x): x is string => !!x))];
-  const { data: latest } = lastIn.length
-    ? await supabase
-        .from("support_messages")
-        .select("conversation_id, body_text")
-        .eq("direction", "in")
-        .in("conversation_id", (rows ?? []).map((r) => r.id))
-        .in("sent_at", lastIn)
-    : { data: [] as { conversation_id: string; body_text: string }[] };
+  const rowIds = (rows ?? []).map((r) => r.id);
+  const [{ data: latest }, { data: asked }] = await Promise.all([
+    lastIn.length
+      ? supabase.from("support_messages").select("conversation_id, body_text").eq("direction", "in").in("conversation_id", rowIds).in("sent_at", lastIn)
+      : Promise.resolve({ data: [] as { conversation_id: string; body_text: string }[] }),
+    // Notes left for a teammate that nobody has answered yet.
+    rowIds.length
+      ? supabase.from("support_messages").select("conversation_id, for_profile_id").in("conversation_id", rowIds).not("for_profile_id", "is", null).is("answered_at", null)
+      : Promise.resolve({ data: [] as { conversation_id: string; for_profile_id: string | null }[] }),
+  ]);
+  const waitingOn = new Map<string, Set<string>>();
+  for (const m of asked ?? []) {
+    if (!m.for_profile_id) continue;
+    waitingOn.set(m.conversation_id, (waitingOn.get(m.conversation_id) ?? new Set()).add(m.for_profile_id));
+  }
   const preview = new Map((latest ?? []).map((m) => [m.conversation_id, messagePreview(m.body_text)]));
   const now = new Date();
   const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name]));
@@ -166,6 +173,9 @@ export default async function SupportPage({ searchParams }: PageProps<"/support"
                         <Pill tone={SUPPORT_STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Pill>
                         {term && <Pill tone="muted">{c.kind === "planning" ? "Planning" : "Customer"}</Pill>}
                         {c.sentiment === "upset" && <Pill tone="risk">Upset</Pill>}
+                        {[...(waitingOn.get(c.id) ?? [])].map((pid) => (
+                          <Pill key={pid} tone="warn">Waiting on {pid === viewer.id ? "you" : (nameOf.get(pid) ?? "a teammate")}</Pill>
+                        ))}
                         <span className="truncate font-medium">{c.subject}</span>
                       </p>
                       <p className="mt-0.5 text-sm text-muted">

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { SUPPORT_ROLES, SUPPORT_STATUS_LABEL, SUPPORT_STATUS_TONE, isSupportKind, supportHref } from "@/lib/support/labels";
-import { moveConversation, takeConversation } from "../actions";
+import { markNoteAnswered, moveConversation, takeConversation } from "../actions";
 import { labeledMailboxes } from "@/lib/gmail/labeled";
 import { bodyPieces, linkSite } from "@/lib/support/display";
 import { cleanHtml } from "@/lib/mail/rich";
@@ -40,7 +40,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
       .maybeSingle(),
     supabase
       .from("support_messages")
-      .select("id, direction, gmail_message_id, from_name, from_address, to_addresses, body_text, author_id, sent_at, attachments")
+      .select("id, direction, gmail_message_id, from_name, from_address, to_addresses, body_text, author_id, sent_at, attachments, for_profile_id, task_id, answered_at, answered_by")
       .eq("conversation_id", id.data)
       .order("sent_at"),
     supabase.from("profiles").select("id, full_name, active, profile_roles(role)").order("full_name"),
@@ -97,6 +97,8 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
   const viaLabel = labeledMailboxes(settings ?? [], Array.isArray(wholeBoxes) ? wholeBoxes.filter((x): x is string => typeof x === "string") : [])
     .find((l) => l.mailbox === c.mailbox.toLowerCase());
   const planningFrom = savedFrom(settings ?? [], "planning");
+  // Notes left for a teammate that nobody has answered yet.
+  const waitingOn = [...new Set((messages ?? []).filter((m) => m.for_profile_id && !m.answered_at).map((m) => nameOf.get(m.for_profile_id!) ?? "a teammate"))];
   const league = (c.organizations as { name: string } | null)?.name;
   const jobName = (c.jobs as { name: string } | null)?.name;
   const kind = isSupportKind(c.kind) ? c.kind : "customer";
@@ -133,13 +135,19 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
           <Link href="/support/blocked" className="text-accent hover:underline">Blocked senders</Link>
         </p>
       )}
+      {waitingOn.length > 0 && (
+        <p className="mb-4 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm">
+          Waiting on {waitingOn.join(" and ")} to answer a note below.
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="min-w-0 space-y-4 xl:col-span-2">
           {(messages ?? []).map((m, i, all) => {
             const note = m.direction === "note";
             const ours = m.direction === "out";
+            const forName = m.for_profile_id ? (nameOf.get(m.for_profile_id) ?? "a teammate") : null;
             const who = note
-              ? `${(m.author_id && nameOf.get(m.author_id)) ?? "Staff"} · note`
+              ? `${(m.author_id && nameOf.get(m.author_id)) ?? "Staff"} · note${forName ? ` for ${forName}` : ""}`
               : (m.from_name ?? m.from_address ?? (ours ? "SNAP" : "Customer"));
             const body = m.body_text || "(no text)";
             const files = readAttachments(m.attachments);
@@ -150,7 +158,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
               // thread opens on what needs an answer.
               <details
                 key={m.id}
-                open={i >= all.length - 2 || files.length > 0}
+                open={i >= all.length - 2 || files.length > 0 || (!!m.for_profile_id && !m.answered_at)}
                 className={cx(
                   "group rounded-xl border",
                   note ? "border-warn/40 bg-warn/5" : ours ? "border-accent/40 bg-surface" : "border-line bg-surface",
@@ -181,6 +189,25 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
                     ),
                   )}
                 </p>
+                {note && m.for_profile_id && (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs">
+                    {m.answered_at ? (
+                      <Pill tone="ok">Answered{m.answered_by ? ` by ${nameOf.get(m.answered_by) ?? "a teammate"}` : ""}</Pill>
+                    ) : (
+                      <>
+                        <Pill tone="warn">Waiting on {forName}</Pill>
+                        <form action={markNoteAnswered.bind(null, c.id, m.id)}>
+                          <button className="rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent">Mark answered</button>
+                        </form>
+                      </>
+                    )}
+                    {m.task_id && (
+                      <Link href="/tasks?view=all" className="text-muted underline-offset-2 hover:text-accent hover:underline">
+                        {m.answered_at ? "Task done or answered" : "On their task list"}
+                      </Link>
+                    )}
+                  </div>
+                )}
                 {!note && m.gmail_message_id && (
                   <p className="px-4 pb-3 text-xs">
                     <a href={`/support/original/${m.id}`} target="_blank" rel="noopener noreferrer" className="text-muted underline-offset-2 hover:text-accent hover:underline">
@@ -235,7 +262,7 @@ export default async function ConversationPage({ params }: PageProps<"/support/[
             <ReplyForm id={c.id} to={c.customer_email} testMode={testMode} saved={saved ?? []} customerName={c.customer_name} myName={viewer.name} canDraft={(messages ?? []).some((m) => m.direction === "in")} signature={signature} closed={c.status === "closed"} />
           </Card>
           <Card>
-            <NoteForm id={c.id} />
+            <NoteForm id={c.id} people={desk.filter((p) => p.id !== viewer.id)} />
           </Card>
         </div>
 

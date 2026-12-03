@@ -101,7 +101,23 @@ export async function addNote(id: string, _prev: SupportState, form: FormData): 
   const conversationId = z.uuid().safeParse(id);
   const body = z.string().trim().min(1).max(5000).safeParse(form.get("body"));
   if (!conversationId.success || !body.success) return { ok: false, message: "Write a note first (5,000 characters at most)." };
+  const forWhom = form.get("for");
   const supabase = await createClient();
+  // A note for a teammate: the server checks who can be named, tells them, and adds the task when asked.
+  if (typeof forWhom === "string" && forWhom !== "") {
+    const who = z.uuid().safeParse(forWhom);
+    const due = z.iso.date().safeParse(form.get("due_on"));
+    const task = form.get("task") === "on";
+    if (!who.success) return { ok: false, message: "Pick a person from the list." };
+    const { error } = await supabase.rpc("support_note_for", {
+      p_conversation: conversationId.data, p_for: who.data, p_body: body.data, p_task: task, p_due: task && due.success ? due.data : undefined,
+    });
+    if (error) return { ok: false, message: "Could not save the note. Try again." };
+    revalidatePath(`/support/${conversationId.data}`);
+    revalidatePath("/support");
+    revalidatePath("/tasks");
+    return { ok: true, message: task ? "Note added and task given." : "Note added. They have been told." };
+  }
   const { error } = await supabase.from("support_messages").insert({
     company_id: viewer.companyId,
     conversation_id: conversationId.data,
@@ -111,7 +127,18 @@ export async function addNote(id: string, _prev: SupportState, form: FormData): 
   });
   if (error) return { ok: false, message: "Could not save the note. Try again." };
   revalidatePath(`/support/${conversationId.data}`);
+  revalidatePath("/support");
   return { ok: true, message: "Note added." };
+}
+
+/** Marks a note left for a teammate as answered. */
+export async function markNoteAnswered(conversationId: string, messageId: string) {
+  await requireStaff(SUPPORT_ROLES);
+  if (!z.uuid().safeParse(conversationId).success || !z.uuid().safeParse(messageId).success) return;
+  const supabase = await createClient();
+  await supabase.rpc("support_note_answered", { p_message: messageId });
+  revalidatePath(`/support/${conversationId}`);
+  revalidatePath("/support");
 }
 
 const Waiting = z.array(z.object({ path: z.string().min(1).max(400), name: z.string().min(1).max(200) })).max(8);

@@ -24,7 +24,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
 
   let query = supabase
     .from("tasks")
-    .select("id, title, notes, status, due_on, completed_at, assignee_id, job_id, jobs(name)")
+    .select("id, title, notes, status, due_on, completed_at, assignee_id, job_id, support_conversation_id, jobs(name)")
     .limit(200);
   if (view === "done") query = query.eq("status", "done").order("completed_at", { ascending: false });
   else {
@@ -78,6 +78,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                       ].filter(Boolean).join(" · ")}
                     </p>
                     {t.job_id && <Link href={`/jobs/${t.job_id}`} className="text-xs text-accent hover:underline">Open the job</Link>}
+                    {t.support_conversation_id && <Link href={`/support/${t.support_conversation_id}`} className="text-xs text-accent hover:underline">Open the conversation</Link>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {t.status !== "done" && t.status !== "todo" && <Pill>{STATUS[t.status]}</Pill>}
