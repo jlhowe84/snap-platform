@@ -24,6 +24,8 @@ test("offer to signed agreement to complete schedule", async ({ browser }) => {
 
   // Office: make a portal link for the coordinator.
   await page.goto(`/jobs/${job!.id}`);
+  // The link maker for copying by hand sits folded under the invite button.
+  await page.getByText("Make a link to copy and hand over yourself").click();
   await page.getByRole("button", { name: "Make portal link" }).click();
   const url = await page.locator('input[readonly]').first().inputValue();
   expect(url).toMatch(/\/p\//);
