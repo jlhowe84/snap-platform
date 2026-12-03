@@ -20,8 +20,10 @@ import { senderName } from "./reply";
 // lands in it at the next mail sync.
 //
 // Test mode: the email goes only to the test recipient. The conversation is
-// kept with a note that says so, and no Gmail thread, because the contact did
-// not get anything.
+// kept with a note that says so. It keeps the Gmail thread too, so the tester
+// can answer the test email and see that answer arrive here the way a
+// contact's would (lib/support/parse.ts counts the tester as the contact on
+// such a thread).
 
 export type ComposeResult =
   | { ok: true; testMode: boolean; sentTo: string[]; conversationId: string | null }
@@ -100,7 +102,7 @@ export async function sendPlanningEmail(input: {
       .insert({
         company_id: input.companyId,
         mailbox,
-        gmail_thread_id: settings.testMode ? null : sent.threadId,
+        gmail_thread_id: sent.threadId,
         subject,
         customer_email: to[0],
         customer_name: known?.full_name ?? null,
@@ -122,7 +124,7 @@ export async function sendPlanningEmail(input: {
           conversation_id: conversation.id,
           direction: "note",
           author_id: input.authorId,
-          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it.\n\n${body}${attachedNote(attachments)}`,
+          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it. A reply to it from ${guarded.to.join(", ")} will show here as if the contact had answered.\n\n${body}${attachedNote(attachments)}`,
         })
       : await admin.from("support_messages").insert({
           company_id: input.companyId,

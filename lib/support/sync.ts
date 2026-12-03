@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
 import { attachmentsOf, parseThread, type Attachment, type BlockedSender } from "./parse";
 import { fromAddresses } from "@/lib/mail/from";
+import { mailSettingsFrom } from "@/lib/mail/guard";
 import { labeledMailboxes, openLabeledMailbox } from "@/lib/gmail/labeled";
 
 // Brings mail from the company's support mailboxes into the support desk.
@@ -105,11 +106,14 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
       .from("settings")
       .select("key, value")
       .eq("company_id", company.id)
-      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules", "mail.from_planning", "mail.from_support", "mail.label_mailboxes"]);
+      .in("key", ["mail.mailboxes", "support.sync_enabled", "support.first_sync_days", "support.own_addresses", "support.quiet_senders", "support.quiet_rules", "mail.from_planning", "mail.from_support", "mail.label_mailboxes", "mail.test_mode", "mail.test_recipient"]);
     const settings = syncSettings(rows ?? []);
     if (!onlyCompanyId && !settings.enabled) continue;
     const boxes = allowedMailboxes(rows ?? []);
     if (boxes.length === 0) continue;
+    // While test mode is on, an answer to a test email counts as the contact's answer.
+    const mail = mailSettingsFrom(rows ?? []);
+    const tester = mail.testMode ? mail.testRecipient : null;
 
     // Senders the desk blocked: their mail stays in Gmail and is not brought in.
     const { data: blockRows } = await admin.from("support_blocked_senders").select("kind, value").eq("company_id", company.id);
@@ -166,7 +170,7 @@ export async function runSupportSync(onlyCompanyId?: string): Promise<SyncResult
           for (let i = 0; i < ids.length; i += AT_ONCE) {
             await Promise.all(
               ids.slice(i, i + AT_ONCE).map(async (id) => {
-                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], [...boxes, ...sendsAs], blocked);
+                const thread = parseThread(await gmail.getThread(id), own, [...settings.quietSenders, ...settings.quietRules], [...boxes, ...sendsAs], blocked, tester);
                 result.threads += 1;
                 if (thread.messages.length === 0) return;
                 const { data, error: ingestError } = await admin.rpc("support_ingest", {

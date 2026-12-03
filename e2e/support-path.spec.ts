@@ -172,7 +172,9 @@ test("a new planning email to a job's contact starts a planning conversation, he
   expect(sent[0].raw).toContain(Buffer.from("Gate 3, north lot.").toString("base64"));
   await expect(page.getByRole("paragraph").filter({ hasText: "Attached: field notes.txt" })).toBeVisible();
   const { data: convo } = await admin().from("support_conversations").select("kind, job_id, gmail_thread_id, status").eq("subject", "Field map for photo day").single();
-  expect(convo).toMatchObject({ kind: "planning", job_id: JOB, gmail_thread_id: null, status: "waiting_customer" });
+  expect(convo).toMatchObject({ kind: "planning", job_id: JOB, status: "waiting_customer" });
+  // A test send keeps its thread, so the tester's answer can come back to it.
+  expect(convo!.gmail_thread_id).toMatch(/^fake-thread-/);
 });
 
 test("a marketing sender is blocked, hidden, and stays out when mail is checked again", async ({ page }) => {

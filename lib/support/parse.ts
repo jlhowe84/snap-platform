@@ -207,9 +207,15 @@ export function parseThread(
   quietRules: Iterable<string | QuietRule> = [],
   mailboxes: Iterable<string> = [],
   blockedSenders: Iterable<BlockedSender> = [],
+  /** The address test mail is sent to, while test mode is on. */
+  testRecipient: string | null = null,
 ): ParsedThread {
   const blocked = [...blockedSenders].map((b) => ({ kind: b.kind, value: b.value.trim().toLowerCase() }));
   const own = new Set([...ownAddresses].map((a) => a.toLowerCase()));
+  // A test email the platform sent stands in for mail to a contact, so on
+  // that thread the tester's answer is the contact's answer, even when the
+  // tester writes from one of our own addresses.
+  if (testRecipient && isTestThread(thread, mailboxes, testRecipient)) own.delete(testRecipient.toLowerCase());
   const quiet = [...quietRules]
     .map((r) => (typeof r === "string" ? { from: r } : r))
     .map((r) => ({ from: r.from.trim().toLowerCase(), subject: r.subject?.trim().toLowerCase() || undefined }));
@@ -239,6 +245,26 @@ export function parseThread(
   const first = (thread.messages ?? [])[0];
   const subject = header(first?.payload, "Subject").replace(/\s+/g, " ").trim();
   return { threadId: thread.id, subject, messages, startedTo };
+}
+
+/**
+ * A thread the platform began in test mode: its first message left from one
+ * of the platform's own sending addresses, went only to the test recipient,
+ * and carries the mail guard's "[TEST to ...]" subject.
+ */
+export function isTestThread(thread: GmailThread, mailboxes: Iterable<string>, testRecipient: string): boolean {
+  const first = [...(thread.messages ?? [])].sort((a, b) => Number(a.internalDate) - Number(b.internalDate))[0];
+  if (!first) return false;
+  const boxes = new Set([...mailboxes].map((a) => a.toLowerCase()));
+  const from = parseAddress(header(first.payload, "From")).address;
+  const to = parseAddressList(header(first.payload, "To")).map((a) => a.toLowerCase());
+  return (
+    !!from &&
+    boxes.has(from) &&
+    to.length === 1 &&
+    to[0] === testRecipient.toLowerCase() &&
+    header(first.payload, "Subject").trim().startsWith("[TEST to ")
+  );
 }
 
 /** True when someone outside the company wrote in this thread. */
