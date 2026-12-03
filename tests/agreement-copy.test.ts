@@ -53,7 +53,7 @@ describe("mail attachments", () => {
     expect(parts).toHaveLength(4);
     expect(parts[3]).toBe("--\r\n");
     expect(parts[1]).toContain('Content-Type: text/plain; charset="UTF-8"');
-    expect(Buffer.from(parts[1].split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString()).toBe("Line one");
+    expect(Buffer.from(parts[1].split("\r\n\r\n")[2].split("\r\n--")[0].replace(/\r\n/g, ""), "base64").toString()).toBe("Line one");
     expect(parts[2]).toContain('Content-Disposition: attachment; filename="copy.pdf"');
     const encoded = parts[2].split("\r\n\r\n")[1];
     expect(encoded.split("\r\n").every((line) => line.length <= 76)).toBe(true);

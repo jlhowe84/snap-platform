@@ -34,9 +34,10 @@ export function startFakeGmail(): Promise<Server> {
       if (!m) return json(404, { error: "not faked" });
       const [, box, path] = m;
       if (path === "messages/send" && req.method === "POST") {
+        // Every email is plain words plus an HTML part; body is the plain words.
         const raw = Buffer.from(JSON.parse(data || "{}").raw ?? "", "base64url").toString("utf8");
         const header = (name: string) => raw.match(new RegExp(`^${name}: (.*)$`, "mi"))?.[1]?.trim() ?? "";
-        sent.push({ mailbox: decodeURIComponent(box), raw, to: header("To"), subject: header("Subject"), body: Buffer.from(raw.split(/\r?\n\r?\n/).slice(1).join("").replace(/\s/g, ""), "base64").toString("utf8") });
+        sent.push({ mailbox: decodeURIComponent(box), raw, to: header("To"), subject: header("Subject"), body: Buffer.from((/Content-Type: text\/plain[^\r\n]*\r?\nContent-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]*)/.exec(raw)?.[1] ?? "").replace(/\s/g, ""), "base64").toString("utf8") });
         n += 1;
         return json(200, { id: `fake-${n}`, threadId: `fake-thread-${n}`, labelIds: ["SENT"] });
       }

@@ -199,6 +199,30 @@ export function emailHtml(clean: string): string {
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">${clean}</div>`;
 }
 
+/**
+ * Plain words as HTML: the same lines, with web addresses made into links.
+ * Mail that goes out as plain text only is cut into short lines by Gmail on
+ * the way out, so every email also carries this version, which mail apps
+ * wrap to the width of the window.
+ */
+export function textToHtml(text: string): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const url = /https?:\/\/[^\s<>"]+/g;
+  let out = "";
+  let last = 0;
+  for (let m = url.exec(text); m; m = url.exec(text)) {
+    // A full stop or bracket that ends the sentence is not part of the address.
+    const address = m[0].replace(/[.,;:!?)\]'"]+$/, "");
+    const safe = linkHref(address);
+    out += esc(text.slice(last, m.index));
+    out += safe ? `<a href="${escapeAttr(safe)}">${esc(address)}</a>` : esc(address);
+    last = m.index + address.length;
+    url.lastIndex = last;
+  }
+  out += esc(text.slice(last));
+  return out.replace(/\r?\n/g, "<br>\r\n");
+}
+
 /** A line for a staff note naming the files that went with a test email. */
 export function attachedNote(files: { filename: string }[]): string {
   return files.length ? `\n\nAttached: ${files.map((f) => f.filename).join(", ")}` : "";

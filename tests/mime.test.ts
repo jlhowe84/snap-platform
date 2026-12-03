@@ -4,11 +4,30 @@ import { buildMime, isPlainAddress, toRaw } from "@/lib/mail/mime";
 describe("mime", () => {
   const mail = { from: "box@example.com", to: ["a@example.com"], subject: "Hello", body: "Line one\nLine two" };
 
-  it("builds a plain text message", () => {
+  const part = (mime: string, n: number) => Buffer.from(mime.split("\r\n\r\n")[n].split("\r\n--")[0].replace(/\r\n/g, ""), "base64").toString();
+
+  it("builds a message with the plain words", () => {
     const mime = buildMime(mail);
     expect(mime).toContain("From: box@example.com\r\nTo: a@example.com\r\nSubject: Hello\r\n");
-    const body = mime.split("\r\n\r\n")[1].replace(/\r\n/g, "");
-    expect(Buffer.from(body, "base64").toString()).toBe("Line one\r\nLine two");
+    expect(part(mime, 2)).toBe("Line one\r\nLine two");
+  });
+
+  // Gmail cuts plain-text-only mail into short lines on the way out, so a
+  // long sentence would break in the middle. The HTML part keeps it whole.
+  it("always carries an HTML part, so a long line is not cut short", () => {
+    const long = "You're booked as photographer for Collingswood Youth Wrestling on Wed, Dec 9, 2026, 4:00 PM to 8:00 PM.";
+    const mime = buildMime({ ...mail, body: `Hi Ann,\n\n${long}\n\nYour shifts are here: https://snap.example/shifts?a=1&b=2.\n\nTom & <Co>` });
+    expect(mime).toContain("Content-Type: multipart/alternative;");
+    const html = part(mime, 3);
+    expect(html).toContain(long);
+    expect(html).toContain("Hi Ann,<br>\r\n<br>\r\n");
+    expect(html).toContain('<a href="https://snap.example/shifts?a=1&amp;b=2">https://snap.example/shifts?a=1&amp;b=2</a>.');
+    expect(html).toContain("Tom &amp; &lt;Co&gt;");
+  });
+
+  it("uses the formatted version when one was written", () => {
+    const mime = buildMime({ ...mail, html: "<strong>Line one</strong>" });
+    expect(part(mime, 3)).toBe("<strong>Line one</strong>");
   });
 
   it("keeps a line break out of the subject", () => {

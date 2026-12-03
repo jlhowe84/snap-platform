@@ -1,3 +1,5 @@
+import { emailHtml, textToHtml } from "./rich";
+
 // Builds the plain-text message Gmail's send endpoint takes. Pure, so it can
 // be tested without a mailbox.
 
@@ -6,7 +8,11 @@ export type PlainMail = {
   to: string[];
   subject: string;
   body: string;
-  /** A formatted version of the body, already cleaned (lib/mail/rich.ts). */
+  /**
+   * A formatted version of the body, already cleaned (lib/mail/rich.ts).
+   * Without one, the plain words are sent as HTML too, so no mail leaves as
+   * plain text only: Gmail cuts plain-text mail into short lines.
+   */
   html?: string | null;
   /** Shown beside the sender's address, like "John at SNAP Photo". */
   fromName?: string | null;
@@ -86,23 +92,22 @@ export function buildMime(mail: PlainMail) {
     "MIME-Version: 1.0",
   ];
   const plain = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", body];
-  // With a formatted version, the body is both: mail apps show the best one they can.
+  // The body is always both, plain and formatted: mail apps show the best one they can.
   const alt = `=_alt_${Buffer.from(`${mail.subject}:${mail.body.length}`, "utf8").toString("hex").slice(0, 24)}_=`;
-  const text = mail.html
-    ? [
-        `Content-Type: multipart/alternative; boundary="${alt}"`,
-        "",
-        `--${alt}`,
-        ...plain,
-        `--${alt}`,
-        'Content-Type: text/html; charset="UTF-8"',
-        "Content-Transfer-Encoding: base64",
-        "",
-        wrap76(Buffer.from(mail.html, "utf8").toString("base64")),
-        `--${alt}--`,
-        "",
-      ]
-    : plain;
+  const html = mail.html || emailHtml(textToHtml(mail.body));
+  const text = [
+    `Content-Type: multipart/alternative; boundary="${alt}"`,
+    "",
+    `--${alt}`,
+    ...plain,
+    `--${alt}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrap76(Buffer.from(html, "utf8").toString("base64")),
+    `--${alt}--`,
+    "",
+  ];
   const files = mail.attachments ?? [];
   if (!files.length) return [...head, ...text].join("\r\n");
 
