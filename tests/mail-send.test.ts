@@ -116,7 +116,7 @@ describe("sending an approved draft", () => {
 
   it("fills the portal link at send time and stores no token", async () => {
     await sendApprovedAction("co", "act", "https://app.example/");
-    const body = Buffer.from(state.raw[0].split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+    const body = Buffer.from(state.raw[0].split("\r\n\r\n")[2].split("\r\n--")[0].replace(/\r\n/g, ""), "base64").toString();
     expect(body).toMatch(/^Start here: https:\/\/app\.example\/p\/[A-Za-z0-9_-]{43}$/);
     const token = body.split("/p/")[1];
     expect(state.links).toHaveLength(1);
