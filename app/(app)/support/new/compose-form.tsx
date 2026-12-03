@@ -25,7 +25,7 @@ export function ComposeForm({
   testTo: string | null;
   signature: string;
   /** A portal invite: the wording to start from, and who is ticked. Each person gets their own email and link. */
-  invite?: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null } | null;
+  invite?: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null; guide: string | null } | null;
 }) {
   const [state, action, pending] = useActionState<SupportState, FormData>(invite ? sendInvite : composeEmail, null);
   const [files, setFiles] = useState<OutboxFile[]>([]);
@@ -93,6 +93,17 @@ export function ComposeForm({
         />
       </div>
       <AttachFiles files={files} onChange={setFiles} />
+      {invite &&
+        (invite.guide ? (
+          <label className="flex min-h-9 items-center gap-2 text-sm">
+            <input type="checkbox" name="guide" defaultChecked className="size-4" />
+            <span>
+              Attach the portal guide <span className="text-muted">({invite.guide})</span>
+            </span>
+          </label>
+        ) : (
+          <p className="text-sm text-muted">No portal guide is on file, so none is attached. An owner or admin can add one in Settings, Messages.</p>
+        ))}
       <p className="text-sm text-muted">
         {from ? `It leaves from ${from} in your name.` : "It leaves from the shared mailbox in your name."} {invite
           ? "Each person gets their own conversation; replies come back to Planning mail on this job."

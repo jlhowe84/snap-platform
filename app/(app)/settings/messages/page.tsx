@@ -5,12 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill } from "@/components/ui";
 import { GROUP_LABEL, MESSAGES, SENDS_LABEL, readTemplate, settingKeyOf, type MessageGroup } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
+import { guideUrl, portalGuide } from "@/lib/portal/guide";
+import { formatDate } from "@/lib/dates";
+import { PortalGuideForm } from "./guide";
 
 export const metadata: Metadata = { title: "Messages" };
 
 /** Every email the platform writes, by who it goes to. Owner and admin edit the wording. */
 export default async function MessagesSettings() {
-  await requireStaff(ADMIN_ROLES);
+  const viewer = await requireStaff(ADMIN_ROLES);
+  const guide = await portalGuide(viewer.companyId);
+  const guideLink = guide ? await guideUrl(guide) : null;
   const saved = await savedMessages(await createClient());
   const groups = Object.keys(GROUP_LABEL) as MessageGroup[];
 
@@ -26,6 +31,14 @@ export default async function MessagesSettings() {
         The wording of every email the platform writes. Open one to change its subject and message, see it filled in with example details, or go back to
         the original. Some go out on their own; others wait in the approval queue, where a person can still reword that one copy.
       </p>
+
+      <Card title="Portal guide" className="mb-6">
+        <p className="mb-3 max-w-3xl text-sm text-muted">
+          A short PDF that explains the portal to a league&apos;s coordinator. It is attached to every portal invite and reminder. The person sending can
+          leave it off one email.
+        </p>
+        <PortalGuideForm current={guide ? { name: guide.name, url: guideLink, uploaded: guide.uploadedAt ? (formatDate(guide.uploadedAt.slice(0, 10)) ?? null) : null } : null} />
+      </Card>
 
       <div className="space-y-6">
         {groups.map((group) => (
