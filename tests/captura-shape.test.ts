@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchGalleries, matchPlayers, orderDetail, orderSummary, pageRows, playerSummary, shapeOrder } from "@/lib/captura/shape";
+import { galleryShopUrl, jobShopUrl, matchGalleries, matchPlayers, orderDetail, orderSummary, pageRows, playerSummary, shapeOrder } from "@/lib/captura/shape";
 
 const order = {
   billTo: { firstName: "Pat", lastName: "Parent", email: "Pat@Example.org", phone: "555-0100", address1: "1 Main St" },
@@ -155,5 +155,20 @@ describe("order detail for the order page", () => {
     const bare = orderDetail({ id: 9, total: 12, items: [] }, "9")!;
     expect(bare.orders).toHaveLength(1);
     expect(bare.bill_to).toEqual({ name: null, email: null, phone: null, address: [] });
+  });
+});
+
+describe("shop link for a job", () => {
+  it("comes from the gallery number when none was entered", () => {
+    expect(jobShopUrl({ captura_gallery_id: 1001523279, online_shop_url: null })).toBe("https://shop.imagequix.com/g1001523279");
+    expect(jobShopUrl({ captura_gallery_id: 1001523279, online_shop_url: "  " })).toBe("https://shop.imagequix.com/g1001523279");
+  });
+  it("keeps a link entered by hand", () => {
+    expect(jobShopUrl({ captura_gallery_id: 77, online_shop_url: "https://shop.example.com/a" })).toBe("https://shop.example.com/a");
+  });
+  it("is empty with no gallery and no link", () => {
+    expect(jobShopUrl(null)).toBeNull();
+    expect(jobShopUrl({ captura_gallery_id: null, online_shop_url: null })).toBeNull();
+    expect(galleryShopUrl("abc")).toBeNull();
   });
 });

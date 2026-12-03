@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database } from "@/lib/database.types";
+import { jobShopUrl } from "@/lib/captura/shape";
 import { EDITABLE_KEYS } from "@/lib/settings/editable";
 
 // The lookups Ask SNAP may make. Every one is a read through the asker's own
@@ -111,7 +112,7 @@ const TOOLS = {
         open_tasks: tasks.data,
         planning_form: form.data,
         agreement: signed.data?.[0] ?? null,
-        links: links.data,
+        links: links.data ? { ...links.data, online_shop_url: jobShopUrl(links.data) } : null,
       };
     },
   }),
