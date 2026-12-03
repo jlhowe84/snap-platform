@@ -5268,6 +5268,8 @@ export type Database = {
       }
       support_messages: {
         Row: {
+          answered_at: string | null
+          answered_by: string | null
           attachments: Json | null
           author_id: string | null
           body_text: string
@@ -5276,14 +5278,18 @@ export type Database = {
           conversation_id: string
           created_at: string
           direction: string
+          for_profile_id: string | null
           from_address: string | null
           from_name: string | null
           gmail_message_id: string | null
           id: string
           sent_at: string
+          task_id: string | null
           to_addresses: string[]
         }
         Insert: {
+          answered_at?: string | null
+          answered_by?: string | null
           attachments?: Json | null
           author_id?: string | null
           body_text?: string
@@ -5292,14 +5298,18 @@ export type Database = {
           conversation_id: string
           created_at?: string
           direction: string
+          for_profile_id?: string | null
           from_address?: string | null
           from_name?: string | null
           gmail_message_id?: string | null
           id?: string
           sent_at?: string
+          task_id?: string | null
           to_addresses?: string[]
         }
         Update: {
+          answered_at?: string | null
+          answered_by?: string | null
           attachments?: Json | null
           author_id?: string | null
           body_text?: string
@@ -5308,11 +5318,13 @@ export type Database = {
           conversation_id?: string
           created_at?: string
           direction?: string
+          for_profile_id?: string | null
           from_address?: string | null
           from_name?: string | null
           gmail_message_id?: string | null
           id?: string
           sent_at?: string
+          task_id?: string | null
           to_addresses?: string[]
         }
         Relationships: [
@@ -5438,6 +5450,7 @@ export type Database = {
           org_id: string | null
           playbook_step_id: string | null
           status: Database["public"]["Enums"]["task_status"]
+          support_conversation_id: string | null
           title: string
           updated_at: string
         }
@@ -5456,6 +5469,7 @@ export type Database = {
           org_id?: string | null
           playbook_step_id?: string | null
           status?: Database["public"]["Enums"]["task_status"]
+          support_conversation_id?: string | null
           title: string
           updated_at?: string
         }
@@ -5474,6 +5488,7 @@ export type Database = {
           org_id?: string | null
           playbook_step_id?: string | null
           status?: Database["public"]["Enums"]["task_status"]
+          support_conversation_id?: string | null
           title?: string
           updated_at?: string
         }
@@ -6254,6 +6269,14 @@ export type Database = {
       support_file_finish: {
         Args: { p_company: string; p_conversation: string; p_category: string | null; p_sentiment: string | null; p_orders: string[] }
         Returns: undefined
+      }
+      support_note_answered: {
+        Args: { p_message: string }
+        Returns: undefined
+      }
+      support_note_for: {
+        Args: { p_conversation: string; p_for: string; p_body: string; p_task?: boolean; p_due?: string }
+        Returns: string
       }
       support_conversation_orders: {
         Args: { p_conversation: string }

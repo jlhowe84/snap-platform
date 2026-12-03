@@ -83,8 +83,10 @@ export function WorkForm({
   );
 }
 
-export function NoteForm({ id }: { id: string }) {
+export function NoteForm({ id, people }: { id: string; people: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState<SupportState, FormData>(addNote.bind(null, id), null);
+  const [who, setWho] = useState("");
+  const [task, setTask] = useState(false);
   useToast(state);
   return (
     <form action={action} className="space-y-2">
@@ -92,6 +94,32 @@ export function NoteForm({ id }: { id: string }) {
         Add a note for the team
         <textarea name="body" rows={3} maxLength={5000} required placeholder="Only staff see notes. The customer never does." className={field} />
       </label>
+      {people.length > 0 && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className={label}>
+            For
+            <select name="for" value={who} onChange={(e) => setWho(e.target.value)} className={field}>
+              <option value="">Everyone (nobody is told)</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          {who && (
+            <label className="flex min-h-12 items-center gap-2 text-sm sm:min-h-9">
+              <input type="checkbox" name="task" checked={task} onChange={(e) => setTask(e.target.checked)} />
+              Make this a task for them
+            </label>
+          )}
+          {who && task && (
+            <label className={label}>
+              Due (optional)
+              <input type="date" name="due_on" className={field} />
+            </label>
+          )}
+        </div>
+      )}
+      {who && <p className="text-xs text-muted">They get a notice with a link here. The conversation shows it is waiting on them until they answer.</p>}
       <div className="flex items-center gap-3">
         <button disabled={pending} className="rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-60">
           {pending ? "Adding…" : "Add note"}

@@ -70,6 +70,24 @@ test("inbound email to a sent reply, held to the test address", async ({ page })
   await page.getByRole("button", { name: "Remove from job" }).click();
   await expect(page.getByRole("button", { name: "Attach to a job" })).toBeVisible();
 
+  // A note for a teammate, with a task: they are told, the conversation waits on them.
+  await page.getByLabel("Add a note for the team").fill("Can you check whether this reprint shipped?");
+  await page.locator('select[name="for"]').selectOption({ index: 1 });
+  await page.getByLabel("Make this a task for them").check();
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText(/Waiting on .+ to answer a note below\./)).toBeVisible();
+  const { data: asked } = await admin().from("tasks").select("id, assignee_id, title").eq("support_conversation_id", convo!.id);
+  expect(asked).toHaveLength(1);
+  expect(asked![0].title).toBe("Can you check whether this reprint shipped?");
+  const { data: told } = await admin().from("notices").select("kind, href").eq("profile_id", asked![0].assignee_id!).eq("href", `/support/${convo!.id}`);
+  expect(told).toEqual([{ kind: "task.assigned", href: `/support/${convo!.id}` }]);
+  await page.goto("/support?q=Where%20is%20my%20order");
+  await expect(page.getByText(/^Waiting on /).first()).toBeVisible();
+  await page.goto(`/support/${convo!.id}`);
+  await page.getByRole("button", { name: "Mark answered" }).click();
+  await expect(page.getByText(/^Answered by /)).toBeVisible();
+  await expect(page.getByText(/to answer a note below/)).toHaveCount(0);
+
   // The server files the conversation; the desk sees the pick and can change it.
   const { data: owner } = await admin().from("support_conversations").select("company_id").eq("id", convo!.id).single();
   const filed = await admin().rpc("support_file_finish", {

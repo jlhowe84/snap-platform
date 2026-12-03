@@ -1070,6 +1070,35 @@ select t.fails($$insert into public.support_messages (company_id, conversation_i
 select t.fails($$insert into public.support_messages (company_id, conversation_id, direction, author_id, body_text) values ('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000b1', 'note', '10000000-0000-0000-0000-000000000004', 'Wrong company')$$, 'a note cannot be added to another company''s conversation');
 select t.fails($$update public.support_messages set body_text = 'changed' where direction = 'in'$$, 'a message cannot be reworded');
 select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and status = 'open' and first_response_at is null$$, 1, 'a note does not count as a reply');
+
+-- Notes for a teammate: the desk names a desk member, who is told; answering closes it.
+select t.fails($$insert into public.support_messages (company_id, conversation_id, direction, author_id, body_text, for_profile_id) values ('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'note', '10000000-0000-0000-0000-000000000004', 'x', '10000000-0000-0000-0000-000000000003')$$, 'a note names a person only through the checked path');
+select t.works($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000003', 'Did the reprint ship?')$$, 'support leaves a note for the office');
+select t.fails($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000005', 'x')$$, 'crew cannot be named on a note');
+select t.fails($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000008', 'x')$$, 'a person of another company cannot be named on a note');
+select t.fails($$select public.support_note_for('c0000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-000000000003', 'x')$$, 'a note cannot be left on another company''s conversation');
+select t.works($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000001', 'Please refund order 12', true, '2027-02-01')$$, 'support leaves a note with a task for the owner');
+select t.count_is($$select count(*) from public.tasks where support_conversation_id = 'c0000000-0000-0000-0000-0000000000a1' and assignee_id = '10000000-0000-0000-0000-000000000001' and due_on = '2027-02-01' and title = 'Please refund order 12'$$, 1, 'the task is on the owner''s list and points at the conversation');
+select t.count_is($$select count(*) from public.support_messages where conversation_id = 'c0000000-0000-0000-0000-0000000000a1' and for_profile_id is not null and answered_at is null$$, 2, 'both notes are waiting');
+select t.login('crew');
+select t.fails($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000003', 'x')$$, 'crew cannot leave a note');
+select t.login('coord');
+select t.fails($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000003', 'x')$$, 'a coordinator cannot leave a note');
+select t.fails($$select public.support_note_answered((select id from public.support_messages limit 1))$$, 'a coordinator cannot mark a note answered');
+select t.login('office');
+select t.count_is($$select count(*) from public.notices where kind = 'support.note' and href = '/support/c0000000-0000-0000-0000-0000000000a1' and detail = 'Did the reprint ship?'$$, 1, 'the office is told of the note');
+select t.works($$insert into public.support_messages (company_id, conversation_id, direction, author_id, body_text) values ('a0000000-0000-0000-0000-00000000000a', 'c0000000-0000-0000-0000-0000000000a1', 'note', '10000000-0000-0000-0000-000000000003', 'Yes, shipped Monday.')$$, 'the office answers with a note');
+select t.count_is($$select count(*) from public.support_messages where conversation_id = 'c0000000-0000-0000-0000-0000000000a1' and for_profile_id = '10000000-0000-0000-0000-000000000003' and answered_by = '10000000-0000-0000-0000-000000000003'$$, 1, 'a note back from the person named answers it');
+select t.login('owner');
+select t.count_is($$select count(*) from public.notices where kind = 'task.assigned' and href = '/support/c0000000-0000-0000-0000-0000000000a1'$$, 1, 'the owner is told of the task, with a link to the conversation');
+select t.count_is($$select count(*) from public.notices where kind = 'support.note'$$, 0, 'a note with a task makes one notice, not two');
+select t.works($$update public.tasks set status = 'done', completed_by = '10000000-0000-0000-0000-000000000001', completed_at = now() where support_conversation_id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'the owner finishes the task');
+select t.count_is($$select count(*) from public.support_messages where conversation_id = 'c0000000-0000-0000-0000-0000000000a1' and for_profile_id is not null and answered_at is null$$, 0, 'a finished task answers its note');
+select t.login('support');
+select t.count_is($$select count(*) from public.notices where kind = 'support.answered' and href = '/support/c0000000-0000-0000-0000-0000000000a1'$$, 2, 'the person who asked is told of each answer');
+select t.works($$select public.support_note_for('c0000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000002', 'One more thing')$$, 'support leaves a note for the admin');
+select t.works($$select public.support_note_answered((select id from public.support_messages where conversation_id = 'c0000000-0000-0000-0000-0000000000a1' and for_profile_id = '10000000-0000-0000-0000-000000000002'))$$, 'anyone on the desk marks a note answered');
+select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and status = 'open' and first_response_at is null$$, 1, 'notes for a teammate do not count as a reply');
 select t.works($$update public.support_conversations set status = 'closed' where id = 'c0000000-0000-0000-0000-0000000000a1'$$, 'support closes a conversation');
 select t.count_is($$select count(*) from public.support_conversations where id = 'c0000000-0000-0000-0000-0000000000a1' and closed_by = '10000000-0000-0000-0000-000000000004' and closed_at is not null$$, 1, 'closing records who and when');
 select t.works($$insert into public.support_saved_replies (company_id, title, body, created_by) values ('a0000000-0000-0000-0000-00000000000a', 'Gallery link', 'Here is your gallery link.', '10000000-0000-0000-0000-000000000004')$$, 'support saves a reply');
