@@ -20,12 +20,14 @@ import { senderName } from "./reply";
 // lands in it at the next mail sync.
 //
 // Test mode: the email goes only to the test recipient. The conversation is
-// kept with a note that says so, and no Gmail thread, because the contact did
-// not get anything.
+// kept with a note that says so. It keeps the Gmail thread too, so the tester
+// can answer the test email and see that answer arrive here the way a
+// contact's would (lib/support/parse.ts counts the tester as the contact on
+// such a thread).
 
 export type ComposeResult =
   | { ok: true; testMode: boolean; sentTo: string[]; conversationId: string | null }
-  | { ok: false; message: string };
+  | { ok: false; message: string; /** The mail left, but it could not be saved here. */ sent?: true };
 
 export const COMPOSE_MAX_TO = 5;
 export const COMPOSE_MAX_SUBJECT = 200;
@@ -100,7 +102,7 @@ export async function sendPlanningEmail(input: {
       .insert({
         company_id: input.companyId,
         mailbox,
-        gmail_thread_id: settings.testMode ? null : sent.threadId,
+        gmail_thread_id: sent.threadId,
         subject,
         customer_email: to[0],
         customer_name: known?.full_name ?? null,
@@ -113,7 +115,7 @@ export async function sendPlanningEmail(input: {
       .select("id")
       .single();
     // The mail left; say so, so nobody sends it twice.
-    const saved = { ok: false as const, message: "The email was sent, but it could not be saved here. Do not send it again." };
+    const saved = { ok: false as const, sent: true as const, message: "The email was sent, but it could not be saved here. Do not send it again." };
     if (convError || !conversation) return saved;
 
     const stored = settings.testMode
@@ -122,7 +124,7 @@ export async function sendPlanningEmail(input: {
           conversation_id: conversation.id,
           direction: "note",
           author_id: input.authorId,
-          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it.\n\n${body}${attachedNote(attachments)}`,
+          body_text: `Test email. It went only to ${guarded.to.join(", ")}; ${to.join(", ")} did not get it. A reply to it from ${guarded.to.join(", ")} will show here as if the contact had answered.\n\n${body}${attachedNote(attachments)}`,
         })
       : await admin.from("support_messages").insert({
           company_id: input.companyId,

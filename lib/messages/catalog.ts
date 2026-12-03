@@ -30,8 +30,11 @@ export type MessageDef = {
   label: string;
   /** When it goes out, in a sentence. */
   when: string;
-  /** "auto" goes on its own; "queue" waits for a person to approve it, and they can reword that one copy. */
-  sends: "auto" | "queue";
+  /**
+   * "auto" goes on its own; "queue" waits for a person to approve it, and they can reword that one copy;
+   * "compose" is the wording a person starts from when they press a button to write the email themselves.
+   */
+  sends: "auto" | "queue" | "compose";
   fields: MessageField[];
   subject: string;
   body: string;
@@ -65,7 +68,15 @@ const f = {
     what: "A sentence naming the last day a roster and schedule can be taken, when there is one",
     sample: "The last day we can take a roster and schedule is Wed, Apr 7, 2027. After that we may need to move your photo day.",
   },
+  link_expires: { name: "link_expires", what: "The last day the portal link works", sample: "Wed, Feb 10, 2027" },
 } satisfies Record<string, MessageField>;
+
+/** How each kind of message goes out, for the Messages page. */
+export const SENDS_LABEL: Record<MessageDef["sends"], { pill: string; note: string }> = {
+  auto: { pill: "Sends on its own", note: "It goes out without waiting for approval." },
+  queue: { pill: "Approval queue", note: "It waits in the approval queue, where a person can still reword that one copy before it goes." },
+  compose: { pill: "Written by a person", note: "It opens in the New email page, where a person can reword that one copy and then sends it." },
+};
 
 const cancelLink: MessageField = { name: "link", what: "The parent's own link to cancel", sample: "https://example.com/help/photo-co/makeup/b/your-link", required: true };
 const listLink: MessageField = { name: "link", what: "The bookings page for that day", sample: "https://example.com/production/makeups?date=2027-03-01" };
@@ -215,6 +226,38 @@ export const MESSAGES: MessageDef[] = [
       "A copy of what you signed is attached for your records.",
       "Your next steps (planning form, rosters and schedule) are in your photo day portal: {portal_link}",
       "Thank you,\n{company}",
+    ),
+  },
+  {
+    key: "portal.invite",
+    group: "coordinators",
+    label: "Portal invite",
+    when: "When someone presses Email portal invite on a job. Each person picked gets their own email and their own link.",
+    sends: "compose",
+    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.company],
+    subject: "{league}: your photo day portal",
+    body: para(
+      "Hi {contact},",
+      "We are getting ready for photo day with {league} on {photo_day}, and we have set up a portal for you. It is one page where you can take care of everything we need from the league:",
+      "- Sign the photo day agreement\n- Fill in the planning form\n- Upload your rosters\n- Build your photo day schedule",
+      "Here is your link:\n{portal_link}",
+      "There is no account to create and no password. The link is yours alone, so please do not forward it. If someone else at the league needs access, reply and we will send them their own. It works until {link_expires}, and you can come back to it as often as you like.",
+      "If you have any questions, just reply to this email.",
+    ),
+  },
+  {
+    key: "portal.invite_reminder",
+    group: "coordinators",
+    label: "Portal invite reminder",
+    when: "When someone presses Send a reminder for a portal invite that has not been opened.",
+    sends: "compose",
+    fields: [f.contact, f.league, f.photo_day, f.portal_link, f.link_expires, f.company],
+    subject: "{league}: a reminder about your photo day portal",
+    body: para(
+      "Hi {contact},",
+      "A quick reminder that your photo day portal for {league} is ready. Photo day is {photo_day}, and the portal is where you sign the agreement, fill in the planning form, upload rosters and build your schedule.",
+      "Here is a fresh link:\n{portal_link}",
+      "It is yours alone and works until {link_expires}. If the portal is not working for you, or it would be easier to go over things by phone, reply and let us know.",
     ),
   },
   {

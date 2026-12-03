@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 // A small formatted-text box: bold, italic, underline, text size and color,
 // lists, links, tables, undo and redo. It posts two fields with its form:
@@ -39,7 +39,15 @@ const SIG = "[data-sig]";
 const withSignature = (signature: string | undefined) =>
   signature ? `<div><br></div><div><br></div><div data-sig="1">${signature}</div>` : "";
 
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function escape(s: string) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Starting HTML for words that are already written, with the signature below them. */
+export function startingHtml(text: string, signature?: string) {
+  const lines = text.split("\n").map((l) => `<div>${escape(l) || "<br>"}</div>`).join("");
+  return `${lines}${signature ? `<div><br></div><div data-sig="1">${signature}</div>` : ""}`;
+}
 const tool = "inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 text-sm hover:bg-surface hover:text-accent";
 
 export const RichText = forwardRef<
@@ -82,6 +90,12 @@ export const RichText = forwardRef<
       setText(filled ? words : "");
       onText?.(el.querySelector(SIG) ? own : words);
     }
+
+    // A box that starts with words in it posts them even if nobody types.
+    useEffect(() => {
+      if (initialHtml) sync();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     useImperativeHandle(ref, () => ({
       append(more: string) {

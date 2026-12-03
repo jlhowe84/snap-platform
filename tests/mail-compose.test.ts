@@ -73,13 +73,13 @@ describe("a new planning email", () => {
     expect(msg).toMatchObject({ direction: "out", gmail_message_id: "m1", from_address: "planning@snap.example", author_id: PERSON });
   });
 
-  it("goes only to the test address in test mode and is kept as a note without a thread", async () => {
+  it("goes only to the test address in test mode and is kept as a note, with its thread so an answer can come back", async () => {
     state.settings = [...live.slice(1), { key: "mail.test_recipient", value: "owner@snap.example" }];
     const r = await sendPlanningEmail(input);
     expect(r).toMatchObject({ ok: true, testMode: true, sentTo: ["owner@snap.example"] });
     expect(state.raw[0].split("\r\n\r\n")[0]).toContain("To: owner@snap.example\r\n");
     expect(state.raw[0]).not.toMatch(/^To:.*league\.example/m);
-    expect(state.inserts.find((i) => i.table === "support_conversations")!.row).toMatchObject({ gmail_thread_id: null });
+    expect(state.inserts.find((i) => i.table === "support_conversations")!.row).toMatchObject({ gmail_thread_id: "t1" });
     const msg = state.inserts.find((i) => i.table === "support_messages")!.row;
     expect(msg.direction).toBe("note");
     expect(String(msg.body_text)).toContain("coach@league.example did not get it");

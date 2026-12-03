@@ -22,6 +22,8 @@ export type NextStepInput = {
   setup: { done: number; total: number };
   /** The job came from Notion and nothing has been planned here yet. */
   plannedElsewhere: boolean;
+  /** The portal invite, when the caller knows: the day it was emailed (in words), and what came of it. */
+  invite?: { emailedOn: string | null; opened: boolean; quiet: boolean };
 };
 
 export type NextStep = {
@@ -40,6 +42,15 @@ export function nextStep(i: NextStepInput): NextStep | null {
   if (!d) return null;
 
   if (!i.plannedElsewhere) {
+    if (!d.agreement_signed && i.invite) {
+      const v = i.invite;
+      if (v.opened) return { text: "The coordinator has opened the portal. Waiting on the signed agreement.", href: "#portal", waitsOn: "league" };
+      if (v.emailedOn && v.quiet) {
+        return { text: `The portal invite sent ${v.emailedOn} has not been opened. Send a reminder or call the coordinator.`, href: "#portal", waitsOn: "office" };
+      }
+      if (v.emailedOn) return { text: `Portal invite sent ${v.emailedOn}. Not opened yet.`, href: "#portal", waitsOn: "league" };
+      return { text: "The league has not signed the agreement. Email the coordinator a portal invite.", href: "#portal", waitsOn: "office" };
+    }
     if (!d.agreement_signed) {
       return { text: "The league has not signed the agreement. Send the coordinator a portal link.", href: "#portal", waitsOn: "league" };
     }

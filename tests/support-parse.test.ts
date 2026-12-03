@@ -210,3 +210,44 @@ describe("links in an HTML body", () => {
     expect(htmlToText('<a href="javascript:alert(1)">bad</a>')).toBe("bad");
   });
 });
+
+describe("answers to a test email", () => {
+  const own = ["help@example.com", "sends@example.com", "owner@example.com"];
+  const boxes = ["help@example.com", "sends@example.com"];
+  const mail = (id: string, from: string, to: string, subject: string, ms: number) => ({
+    id,
+    threadId: "t1",
+    internalDate: String(ms),
+    payload: {
+      mimeType: "text/plain",
+      headers: [
+        { name: "From", value: from },
+        { name: "To", value: to },
+        { name: "Subject", value: subject },
+      ],
+      body: { data: b64("Hello") },
+    },
+  });
+  const test = mail("m1", "Alex at SNAP <sends@example.com>", "owner@example.com", "[TEST to pat@example.org] Your portal", 1000);
+  const answer = mail("m2", "Owner <owner@example.com>", "sends@example.com", "Re: [TEST to pat@example.org] Your portal", 2000);
+
+  it("counts the tester's answer as mail in while test mode is on", () => {
+    const t = parseThread({ id: "t1", messages: [test, answer] }, own, [], boxes, [], "Owner@Example.com");
+    expect(t.messages.map((m) => m.direction)).toEqual(["out", "in"]);
+    expect(hasInbound(t)).toBe(true);
+  });
+
+  it("leaves the answer as our own mail once test mode is off", () => {
+    const t = parseThread({ id: "t1", messages: [test, answer] }, own, [], boxes, []);
+    expect(t.messages.map((m) => m.direction)).toEqual(["out", "out"]);
+  });
+
+  it("does not change how the tester's ordinary mail is read", () => {
+    // Not begun by the platform, or not a guarded test subject: the tester is still one of us.
+    const real = mail("m1", "Alex at SNAP <sends@example.com>", "owner@example.com", "Your portal", 1000);
+    expect(parseThread({ id: "t1", messages: [real, answer] }, own, [], boxes, [], "owner@example.com").messages[1].direction).toBe("out");
+    const customer = mail("m1", "Pat <pat@example.org>", "help@example.com", "[TEST to x] odd subject", 1000);
+    const reply = mail("m2", "Owner <owner@example.com>", "pat@example.org", "Re: odd", 2000);
+    expect(parseThread({ id: "t1", messages: [customer, reply] }, own, [], boxes, [], "owner@example.com").messages.map((m) => m.direction)).toEqual(["in", "out"]);
+  });
+});

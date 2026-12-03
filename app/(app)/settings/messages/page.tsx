@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill } from "@/components/ui";
-import { GROUP_LABEL, MESSAGES, readTemplate, settingKeyOf, type MessageGroup } from "@/lib/messages/catalog";
+import { GROUP_LABEL, MESSAGES, SENDS_LABEL, readTemplate, settingKeyOf, type MessageGroup } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
 
 export const metadata: Metadata = { title: "Messages" };
@@ -42,7 +42,7 @@ export default async function MessagesSettings() {
                       </span>
                       <span className="flex flex-wrap items-center gap-2">
                         {t.edited && <Pill tone="accent">Your wording</Pill>}
-                        <Pill tone={m.sends === "auto" ? "info" : "muted"}>{m.sends === "auto" ? "Sends on its own" : "Approval queue"}</Pill>
+                        <Pill tone={m.sends === "auto" ? "info" : "muted"}>{SENDS_LABEL[m.sends].pill}</Pill>
                       </span>
                     </Link>
                   </li>

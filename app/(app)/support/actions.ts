@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireStaff } from "@/lib/auth";
+import { OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { SUPPORT_ROLES, isSupportKind, isSupportStatus } from "@/lib/support/labels";
 import { unfilledNotes } from "@/lib/support/saved";
@@ -343,6 +343,72 @@ export async function composeEmail(_prev: SupportState, form: FormData): Promise
   revalidatePath(`/jobs/${job.id}`);
   if (result.conversationId) redirect(`/support/${result.conversationId}`);
   return { ok: true, message: "Email sent." };
+}
+
+const Invite = z.object({
+  job: z.uuid(),
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(20000),
+  contacts: z.array(z.uuid()).min(1).max(5),
+});
+
+/**
+ * Sends a portal invite from the New email page: one email and one fresh
+ * portal link for each person picked. Making a portal link is office work,
+ * so this asks for an office role, the same as the job page's link maker.
+ */
+export async function sendInvite(_prev: SupportState, form: FormData): Promise<SupportState> {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const picked = form.getAll("contact").map(String);
+  if (picked.length === 0) return { ok: false, message: "Pick at least one person to invite." };
+  const parsed = Invite.safeParse({ job: form.get("job"), subject: form.get("subject") ?? "", body: form.get("body") ?? "", contacts: picked });
+  if (!parsed.success) return { ok: false, message: picked.length > 5 ? "Invite 5 people at most at one time." : "Write a subject and a message first." };
+  const rich = await formatted(form, "body");
+  const body = rich?.text || parsed.data.body;
+  const { inviteProblem, withoutInviteBlanks } = await import("@/lib/portal/invite");
+  const problem = inviteProblem(body);
+  if (problem) return { ok: false, message: `Not sent. ${problem}` };
+  const notes = unfilledNotes(withoutInviteBlanks(body));
+  if (notes.length > 0) return { ok: false, message: `Not sent. Fill in or remove ${notes.join(", ")} first.` };
+  // RLS decides whether this person can see the job at all.
+  const supabase = await createClient();
+  const { data: job } = await supabase.from("jobs").select("id").eq("id", parsed.data.job).maybeSingle();
+  if (!job) return { ok: false, message: "That job was not found." };
+
+  const waiting = waitingFiles(form);
+  if (!waiting) return { ok: false, message: "The attachments could not be read. Remove them and attach them again." };
+  const { loadOutboxFiles, removeOutboxFiles } = await import("@/lib/support/outbox");
+  const files = await loadOutboxFiles(viewer.companyId, viewer.id, waiting);
+  if (!files.ok) return files;
+
+  const { sendPortalInvites } = await import("@/lib/mail/invite");
+  const { liveSiteUrl } = await import("@/lib/site-url");
+  const { headers } = await import("next/headers");
+  const result = await sendPortalInvites({
+    companyId: viewer.companyId,
+    authorId: viewer.id,
+    jobId: job.id,
+    contactIds: parsed.data.contacts,
+    subject: parsed.data.subject,
+    body,
+    html: rich?.html ?? null,
+    attachments: files.files,
+    baseUrl: liveSiteUrl(await headers()),
+  });
+  if (!result.ok) return result;
+  await removeOutboxFiles(viewer.companyId, viewer.id, waiting.map((f) => f.path));
+  revalidatePath("/support");
+  revalidatePath(`/jobs/${job.id}`);
+  revalidatePath("/");
+  const names = result.sent.map((p) => p.name).join(", ");
+  const trouble = result.failed.map((f) => `${f.name}: ${f.message}`).join(" ");
+  if (trouble) return { ok: false, message: `Sent to ${names}, each with their own link. Not everything went through. ${trouble}` };
+  return {
+    ok: true,
+    message: result.testMode
+      ? `Test mode is on, so ${result.sent.length === 1 ? "this" : "these"} went only to the test address. ${names} did not get ${result.sent.length === 1 ? "it" : "them"}. Each test email holds a working link you can try in a private window.`
+      : `Invite sent to ${names}${result.sent.length > 1 ? ", each with their own link" : ""}.`,
+  };
 }
 
 export type DraftState = { ok: true; draft: string; found: string[] } | { ok: false; message: string };
