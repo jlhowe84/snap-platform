@@ -267,3 +267,45 @@ test("a signature is saved, sits under a reply, and a formatted table goes out",
   await expect(reply).toContainText("Josh at SNAP");
   await expect(reply.locator("td")).toHaveCount(0);
 });
+
+test("a portal invite opens prefilled, and each person ticked gets their own email and link", async ({ page, browser }) => {
+  const JOB = "e2e00000-0000-4000-8000-0000000000b1";
+  const before = (await sentMail()).length;
+  const { count: linksBefore } = await admin().from("portal_links").select("id", { count: "exact", head: true }).eq("job_id", JOB);
+  await page.goto(`/jobs/${JOB}`);
+  await page.getByRole("link", { name: "Email portal invite" }).click();
+  await expect(page.getByRole("heading", { name: "Portal invite", exact: true })).toBeVisible();
+  // The wording from Settings, Messages is already there, with the two blanks left for sending.
+  await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue(/your photo day portal/);
+  const message = page.getByRole("textbox", { name: "Message" });
+  await expect(message).toContainText("Hi {contact},");
+  await expect(message).toContainText("{portal_link}");
+  await expect(page.getByRole("checkbox").first()).toBeChecked();
+  await page.getByRole("button", { name: "Send invite" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /went only to the test address/ })).toBeVisible();
+
+  const sent = (await sentMail()).slice(before);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].to).toBe("josh-test@e2e.test");
+  const url = sent[0].body.match(/https?:\/\/\S+\/p\/[A-Za-z0-9_-]{43}/)?.[0];
+  expect(url).toBeTruthy();
+  expect(sent[0].body).not.toContain("{portal_link}");
+  expect(sent[0].body).not.toContain("{contact}");
+
+  // One new link, recorded as a test invite; earlier links are untouched.
+  const { data: links } = await admin().from("portal_links").select("emailed_at, emailed_test, revoked_at").eq("job_id", JOB).order("created_at", { ascending: false });
+  expect(links).toHaveLength((linksBefore ?? 0) + 1);
+  expect(links![0].emailed_at).toBeTruthy();
+  expect(links![0].emailed_test).toBe(true);
+  expect(links!.every((l) => !l.revoked_at)).toBe(true);
+
+  await page.getByRole("link", { name: "Back to the job" }).click();
+  await expect(page.getByText(/Test invite sent/)).toBeVisible();
+
+  // The link in the email works: it signs a fresh browser in to the portal.
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const portal = await visitor.newPage();
+  await portal.goto(new URL(url!).pathname);
+  await expect(portal).toHaveURL(new RegExp(`/portal/${JOB}`));
+  await visitor.close();
+});

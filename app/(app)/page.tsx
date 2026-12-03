@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireStaff, hasAnyRole, ADMIN_ROLES, OFFICE_ROLES } from "@/lib/auth";
@@ -10,6 +10,7 @@ import { markRead } from "./notices/actions";
 import { SubmitButton } from "@/components/submit-button";
 import { jobsWaitingOnOffice } from "@/lib/portal/messages";
 import { openReplies } from "@/lib/chase/open";
+import { INVITE_QUIET_DAYS, quietInvites } from "@/lib/portal/invite";
 import { ReplyList } from "./chase/reply-list";
 import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore } from "@/lib/owner/view";
 import { dayBefore, daysOutLabel, deadlines, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
@@ -246,6 +247,36 @@ export default async function TodayPage() {
   const inNotion = new Set((notionRows ?? []).map((r) => r.job_id));
   const authorName = new Map((authors ?? []).map((p) => [p.id, p.full_name]));
   const leagueWaiting = jobsWaitingOnOffice(recentMessages ?? []);
+
+  // Portal invites that were emailed and have sat unopened. A person decides
+  // what to do about each: nothing is sent on its own.
+  const { data: unopened } = office
+    ? await supabase
+        .from("portal_links")
+        .select("job_id, contact_id, created_at, expires_at, last_used_at, revoked_at, emailed_at, emailed_test, contacts(full_name), jobs(name, status)")
+        .not("emailed_at", "is", null)
+        .eq("emailed_test", false)
+        .is("revoked_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .limit(500)
+    : { data: [] };
+  const quietJobs = [...new Set((unopened ?? []).map((l) => l.job_id))];
+  // Getting in with any link counts, so a contact who used an older one is left alone.
+  const { data: usedLinks } = quietJobs.length
+    ? await supabase
+        .from("portal_links")
+        .select("job_id, contact_id, created_at, expires_at, last_used_at, revoked_at, emailed_at, emailed_test")
+        .in("job_id", quietJobs)
+        .not("last_used_at", "is", null)
+        .limit(1000)
+    : { data: [] };
+  const quiet = quietInvites(
+    [
+      ...(unopened ?? []).filter((l) => !["cancelled", "released", "archived", "complete"].includes((l.jobs as { status: string } | null)?.status ?? "")),
+      ...(usedLinks ?? []).map((l) => ({ ...l, contacts: null, jobs: null })),
+    ],
+    new Date(),
+  );
 
   const crewOf = (d: { shifts: { status: string }[] | null }) => {
     const live = (d.shifts ?? []).filter((x) => x.status !== "cancelled");
@@ -543,8 +574,10 @@ export default async function TodayPage() {
       ) : null,
 
     leagues:
-      leagueWaiting.length > 0 ? (
-        <Card key="leagues" title={`Leagues waiting for a reply (${leagueWaiting.length})`}>
+      leagueWaiting.length > 0 || quiet.length > 0 ? (
+        <Fragment key="leagues">
+          {leagueWaiting.length > 0 ? (
+        <Card title={`Leagues waiting for a reply (${leagueWaiting.length})`}>
           <ul className="divide-y divide-line">
             {leagueWaiting.map((m) => (
               <li key={m.job_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
@@ -556,6 +589,33 @@ export default async function TodayPage() {
             ))}
           </ul>
         </Card>
+          ) : null}
+          {quiet.length > 0 && (
+            <Card title={`Portal invites not opened (${quiet.length})`}>
+              <p className="mb-2 text-sm text-muted">
+                Emailed {INVITE_QUIET_DAYS} or more days ago and the link has not been used. Send a reminder, or call.
+              </p>
+              <ul className="divide-y divide-line">
+                {quiet.map((q) => (
+                  <li key={`${q.jobId}:${q.contactId}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                    <span>
+                      <Link href={`/jobs/${q.jobId}#portal`} className="font-medium hover:text-accent">
+                        {(q.link.jobs as { name: string } | null)?.name ?? "Job"}
+                      </Link>
+                      <span className="text-muted"> · {(q.link.contacts as { full_name: string } | null)?.full_name ?? "Contact"}</span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <Pill tone="warn">Sent {q.status.daysSince} days ago</Pill>
+                      <Link href={`/support/new?job=${q.jobId}&invite=reminder&contact=${q.contactId}`} className="font-semibold text-accent hover:underline">
+                        Send a reminder
+                      </Link>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </Fragment>
       ) : null,
 
     days: (

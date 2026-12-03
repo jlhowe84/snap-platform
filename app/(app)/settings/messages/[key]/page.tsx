@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
-import { GROUP_LABEL, messageDef, readTemplate, settingKeyOf } from "@/lib/messages/catalog";
+import { GROUP_LABEL, SENDS_LABEL, messageDef, readTemplate, settingKeyOf } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
 import { MessageForm } from "../form";
 
@@ -27,11 +27,11 @@ export default async function MessagePage({ params }: PageProps<"/settings/messa
       </p>
       <PageHeader eyebrow={`Messages · ${GROUP_LABEL[def.group]}`} title={def.label}>
         {template.edited && <Pill tone="accent">Your wording</Pill>}
-        <Pill tone={def.sends === "auto" ? "info" : "muted"}>{def.sends === "auto" ? "Sends on its own" : "Approval queue"}</Pill>
+        <Pill tone={def.sends === "auto" ? "info" : "muted"}>{SENDS_LABEL[def.sends].pill}</Pill>
       </PageHeader>
       <p className="mb-6 max-w-3xl text-sm text-muted">
         {def.when}{" "}
-        {def.sends === "queue" ? "It waits in the approval queue, where a person can still reword that one copy before it goes." : "It goes out without waiting for approval."}
+        {SENDS_LABEL[def.sends].note}
       </p>
       <MessageForm
         key={template.subject + "\n" + template.body}

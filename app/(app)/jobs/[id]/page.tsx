@@ -27,6 +27,7 @@ import { CapturaSetup } from "./captura-setup";
 import { AddDayForm } from "./add-day-form";
 import { ChangeDateForm } from "./change-date-form";
 import { FreshLink, PortalLinkForm } from "./portal-link-form";
+import { inviteStatus } from "@/lib/portal/invite";
 import { StandardRosterUpload } from "./standard-roster";
 import { revokeContactLinks, revokePortalLink } from "./portal-actions";
 import { DeleteDay } from "./delete-day";
@@ -143,7 +144,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     supabase.from("agreement_signatures").select("id, signer_name, signed_at").eq("job_id", id).order("signed_at", { ascending: false }),
     supabase
       .from("portal_links")
-      .select("id, contact_id, created_at, expires_at, last_used_at, revoked_at, contacts(full_name)")
+      .select("id, contact_id, created_at, expires_at, last_used_at, revoked_at, emailed_at, emailed_test, contacts(full_name)")
       .eq("job_id", id)
       .order("created_at", { ascending: false }),
   ]);
@@ -246,6 +247,13 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     }
   }
   const oldLinks = (portalLinks ?? []).filter((l) => l.revoked_at || l.expires_at <= nowIso);
+  // Where each contact stands with their invite: emailed, opened, or quiet too long.
+  const inviteOf = (contactId: string | null) =>
+    inviteStatus((portalLinks ?? []).filter((l) => l.contact_id === contactId), new Date(nowIso));
+  const holderInvites = linkHolders.map((h) => inviteOf(h.link.contact_id));
+  const portalOpened = (portalLinks ?? []).some((l) => !!l.last_used_at);
+  const realInvites = holderInvites.filter((i) => i.emailedAt && !i.test);
+  const newestInvite = realInvites.map((i) => i.emailedAt!).sort().at(-1) ?? null;
 
   // The next coming photo day, and the one thing this job is waiting on.
   const comingDay = liveDays.find((d) => d.date >= today) ?? null;
@@ -267,6 +275,12 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     shifts: (dayShifts ?? []).filter((x) => x.photo_day_id === comingDay?.id).map((x) => x.status),
     setup: { done: progress.done, total: progress.total },
     plannedElsewhere: !!links?.notion_page_url && untouchedHere,
+    invite: {
+      emailedOn: newestInvite ? formatDate(todayIn(viewer.timeZone, new Date(newestInvite))) : null,
+      opened: portalOpened,
+      // Quiet only when every real invite is: one person getting in is enough.
+      quiet: realInvites.length > 0 && realInvites.every((v) => v.quiet),
+    },
   });
   const ownFirstDay = days?.[0]?.date ?? null;
   const dayGap = (iso: string | null) => (iso && ownFirstDay ? Math.abs(Date.parse(iso) - Date.parse(ownFirstDay)) : Number.MAX_SAFE_INTEGER);
@@ -857,10 +871,30 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
           </Card>
 
           <Card id="portal" title="Coordinator portal" action={<Link href={`/portal/${id}`} className="text-sm text-accent hover:underline">View as staff</Link>}>
-            {office && <PortalLinkForm jobId={id} contacts={emailContacts} />}
+            {office && (
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <Link
+                  href={`/support/new?job=${id}&invite=1`}
+                  className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110"
+                >
+                  Email portal invite
+                </Link>
+                <p className="min-w-0 flex-1 text-sm text-muted">
+                  Opens an email that explains the portal, ready to edit and send. Each person you pick gets their own link.
+                </p>
+              </div>
+            )}
+            {office && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs text-muted hover:text-text">Make a link to copy and hand over yourself</summary>
+                <div className="mt-3">
+                  <PortalLinkForm jobId={id} contacts={emailContacts} />
+                </div>
+              </details>
+            )}
             {linkHolders.length > 0 && (
               <ul className="mt-4 divide-y divide-line text-sm">
-                {linkHolders.map(({ link: l, count }) => (
+                {linkHolders.map(({ link: l, count }, i) => (
                   <li key={l.id} className="flex flex-wrap items-center gap-2 py-3">
                     <div className="mr-auto">
                       <p>{(l.contacts as { full_name: string } | null)?.full_name ?? "Contact"}</p>
@@ -869,7 +903,25 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                         {formatDate(l.expires_at.slice(0, 10))}
                         {l.last_used_at ? ` · last used ${formatDate(l.last_used_at.slice(0, 10))}` : " · not used yet"}
                       </p>
+                      {holderInvites[i].emailedAt && (
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                          {holderInvites[i].test ? "Test invite sent" : "Invite emailed"}{" "}
+                          {formatDate(todayIn(viewer.timeZone, new Date(holderInvites[i].emailedAt!)))}
+                          {holderInvites[i].test && " (it went only to the test address)"}
+                          {!holderInvites[i].test && holderInvites[i].opened && <Pill tone="ok">Opened</Pill>}
+                          {!holderInvites[i].test && !holderInvites[i].opened && !holderInvites[i].quiet && <Pill>Not opened yet</Pill>}
+                          {holderInvites[i].quiet && <Pill tone="warn">Not opened in {holderInvites[i].daysSince} days</Pill>}
+                        </p>
+                      )}
                     </div>
+                    {office && l.contact_id && holderInvites[i].emailedAt && !holderInvites[i].opened && (
+                      <Link
+                        href={`/support/new?job=${id}&invite=reminder&contact=${l.contact_id}`}
+                        className={holderInvites[i].quiet ? "px-2 py-2 text-sm font-semibold text-accent hover:underline" : "px-2 py-2 text-sm text-muted hover:text-accent hover:underline"}
+                      >
+                        Send a reminder
+                      </Link>
+                    )}
                     {office && l.contact_id && (
                       <form action={revokeContactLinks.bind(null, id, l.contact_id)}>
                         <ConfirmButton

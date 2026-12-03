@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
-import { requireStaff } from "@/lib/auth";
+import { OFFICE_ROLES, hasAnyRole, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { SUPPORT_ROLES } from "@/lib/support/labels";
@@ -9,14 +9,25 @@ import { splitAddresses } from "@/lib/mail/addresses";
 import { todayIn } from "@/lib/dates";
 import { ComposeForm } from "./compose-form";
 import { cleanHtml } from "@/lib/mail/rich";
+import { formatDate } from "@/lib/dates";
+import { renderMessage, MESSAGE_SETTING_KEYS } from "@/lib/messages/catalog";
+import { INVITE_CONTACT, INVITE_LINK, INVITE_MESSAGE, inviteKind } from "@/lib/portal/invite";
+import { portalLinkExpiry } from "@/lib/portal/token";
 
 export const metadata: Metadata = { title: "New planning email" };
 
 // A new planning email to a job's contacts. Pick the job first; the people
 // on it (and on its league) are offered as recipients.
-export default async function NewEmailPage({ searchParams }: { searchParams: Promise<{ job?: string }> }) {
+//
+// With ?invite=1 (or ?invite=reminder) it is a portal invite: the message
+// starts from the wording in Settings, Messages, and each person ticked gets
+// their own email and their own portal link.
+export default async function NewEmailPage({ searchParams }: { searchParams: Promise<{ job?: string; invite?: string; contact?: string }> }) {
   const viewer = await requireStaff(SUPPORT_ROLES);
-  const asked = z.uuid().safeParse((await searchParams).job);
+  const params = await searchParams;
+  const asked = z.uuid().safeParse(params.job);
+  // Making a portal link is office work, the same as on the job page.
+  const kind = hasAnyRole(viewer, OFFICE_ROLES) ? inviteKind(params.invite) : null;
   const supabase = await createClient();
 
   if (!asked.success) {
@@ -69,23 +80,24 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
     );
   }
   const [{ data: onJob }, { data: onLeague }, { data: settings }] = await Promise.all([
-    supabase.from("job_contacts").select("contacts(full_name, email)").eq("job_id", job.id),
+    supabase.from("job_contacts").select("contacts(id, full_name, email)").eq("job_id", job.id),
     job.org_id
-      ? supabase.from("organization_contacts").select("ended_on, contacts(full_name, email)").eq("org_id", job.org_id).is("ended_on", null)
+      ? supabase.from("organization_contacts").select("ended_on, contacts(id, full_name, email)").eq("org_id", job.org_id).is("ended_on", null)
       : Promise.resolve({ data: [] as { contacts: unknown }[] }),
     supabase.from("settings").select("key, value").in("key", ["mail.test_mode", "mail.test_recipient", "mail.from_planning"]),
   ]);
-  type Person = { full_name: string; email: string | null } | null;
+  type Person = { id: string; full_name: string; email: string | null } | null;
   const seen = new Set<string>();
-  const people: { name: string; email: string; where: string }[] = [];
+  const people: { id: string; name: string; email: string; where: string }[] = [];
   for (const [list, where] of [[onJob ?? [], "On this job"], [onLeague ?? [], "League contact"]] as const) {
     for (const row of list) {
       const c = row.contacts as Person;
-      for (const email of splitAddresses(c?.email)) {
+      // An invite goes to the one address the portal link signs in with: the contact's first.
+      for (const email of kind ? splitAddresses(c?.email).slice(0, 1) : splitAddresses(c?.email)) {
         const key = email.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
-        people.push({ name: c!.full_name, email: key, where });
+        people.push({ id: c!.id, name: c!.full_name, email: key, where });
       }
     }
   }
@@ -97,12 +109,48 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
   const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
   const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
 
+  let invite: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null } | null = null;
+  if (kind) {
+    const today = todayIn(viewer.timeZone);
+    const [{ data: days }, { data: saved }, { data: league }, { data: company }] = await Promise.all([
+      supabase.from("photo_days").select("date, status").eq("job_id", job.id).order("date"),
+      supabase.from("settings").select("key, value").in("key", MESSAGE_SETTING_KEYS),
+      job.org_id ? supabase.from("organizations").select("name").eq("id", job.org_id).maybeSingle() : Promise.resolve({ data: null }),
+      supabase.from("companies").select("name").eq("id", viewer.companyId).maybeSingle(),
+    ]);
+    const live = (days ?? []).filter((d) => d.status === "scheduled");
+    const coming = live.find((d) => d.date >= today) ?? live.at(-1) ?? null;
+    const expires = formatDate(portalLinkExpiry((days ?? []).at(-1)?.date).toISOString().slice(0, 10), { weekday: true });
+    const message = renderMessage(
+      INVITE_MESSAGE[kind],
+      {
+        // These two stay as blanks: they are filled for each person when the email is sent.
+        contact: INVITE_CONTACT,
+        portal_link: INVITE_LINK,
+        league: league?.name ?? job.name,
+        photo_day: coming ? (formatDate(coming.date, { weekday: true }) ?? "your photo day") : "a date we are still setting",
+        link_expires: expires ?? "",
+        company: company?.name ?? "",
+      },
+      Object.fromEntries((saved ?? []).map((r) => [r.key, r.value])),
+    );
+    const wanted = z.uuid().safeParse(params.contact);
+    const picked = wanted.success && people.some((p) => p.id === wanted.data) ? [wanted.data] : people.slice(0, 1).map((p) => p.id);
+    // With no signature on file, the email still needs a name at the bottom.
+    const body = signature ? message.body : `${message.body}\n\nThank you,\n${viewer.name || (company?.name ?? "")}`.trimEnd();
+    invite = { subject: message.subject, body, picked, reminder: kind === "reminder", expires: expires ?? null };
+  }
+
   return (
     <>
-      <PageHeader eyebrow="Leagues · Planning mail" title="New email" back={{ href: `/jobs/${job.id}`, label: job.name }} />
+      <PageHeader
+        eyebrow="Leagues · Planning mail"
+        title={invite ? (invite.reminder ? "Portal invite reminder" : "Portal invite") : "New email"}
+        back={{ href: `/jobs/${job.id}${invite ? "#portal" : ""}`, label: job.name }}
+      />
       <div className="max-w-3xl">
         <Card title={`To the contacts of ${job.name}`}>
-          <ComposeForm jobId={job.id} people={people} from={from} testMode={testMode} testTo={testTo} signature={signature} />
+          <ComposeForm jobId={job.id} people={people} from={from} testMode={testMode} testTo={testTo} signature={signature} invite={invite} />
         </Card>
       </div>
     </>

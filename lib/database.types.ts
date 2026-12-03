@@ -4157,6 +4157,8 @@ export type Database = {
           contact_id: string | null
           created_at: string
           created_by: string | null
+          emailed_at: string | null
+          emailed_test: boolean
           expires_at: string
           id: string
           job_id: string
@@ -4169,6 +4171,8 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
+          emailed_at?: string | null
+          emailed_test?: boolean
           expires_at: string
           id?: string
           job_id: string
@@ -4181,6 +4185,8 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
+          emailed_at?: string | null
+          emailed_test?: boolean
           expires_at?: string
           id?: string
           job_id?: string
