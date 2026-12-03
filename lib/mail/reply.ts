@@ -2,7 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowedMailboxes, createGmailClient, loadServiceAccount } from "@/lib/gmail/client";
-import { guardMail, mailSettingsFrom, MailBlockedError } from "./guard";
+import { guardMail, testThreadSubject, mailSettingsFrom, MailBlockedError } from "./guard";
 import { buildMime, type MailAttachment, isPlainAddress, replySubject, toRaw } from "./mime";
 import { firstNameOf } from "@/lib/support/saved";
 import { attachedNote, emailHtml } from "./rich";
@@ -87,7 +87,7 @@ export async function sendSupportReply(input: {
     // Answer from the address the person wrote to (planning or support).
     const { data: lastIn } = await admin
       .from("support_messages")
-      .select("to_addresses, cc_addresses")
+      .select("to_addresses, cc_addresses, from_address")
       .eq("conversation_id", conversation.id)
       .eq("direction", "in")
       .order("sent_at", { ascending: false })
@@ -96,10 +96,22 @@ export async function sendSupportReply(input: {
     const from = fromAddress(rows ?? [], labeled ? "planning" : replyKind(rows ?? [], [...(lastIn?.to_addresses ?? []), ...(lastIn?.cc_addresses ?? [])]), mailbox);
     const guarded = guardMail({ to: [to], subject: replySubject(conversation.subject) }, settings);
 
-    // Only a live reply joins the customer's thread.
+    // A live reply joins the customer's thread. In test mode a reply joins a
+    // thread only when the tester is the one answering in it (a test email the
+    // platform sent, then answered from the test address), so the whole loop
+    // can be tried; any other test reply stays a separate email.
     let inReplyTo: string | null = null;
     let threadId: string | undefined;
-    if (!settings.testMode && conversation.gmail_thread_id) {
+    const testThread =
+      settings.testMode &&
+      !labeled &&
+      !!conversation.gmail_thread_id &&
+      !!settings.testRecipient &&
+      lastIn?.from_address?.toLowerCase() === settings.testRecipient.toLowerCase();
+    // The test email's subject is "[TEST to ...] subject"; an answer has to
+    // carry the same words after "Re:" or mail apps start a new thread.
+    if (testThread) guarded.subject = testThreadSubject(conversation.subject, [to], settings);
+    if ((!settings.testMode || testThread) && conversation.gmail_thread_id) {
       // The thread lives in the labeled person's mailbox, not the one sending.
       if (!labeled) threadId = conversation.gmail_thread_id;
       const { data: last } = await admin

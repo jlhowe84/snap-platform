@@ -37,6 +37,16 @@ export function guardMail<T extends OutgoingMail>(mail: T, settings: MailSetting
   };
 }
 
+/**
+ * The subject of an answer inside a test thread. The test email went out as
+ * "[TEST to x] subject", so the answer is "Re: [TEST to x] subject": the same
+ * words after "Re:", which is what mail apps need to keep one thread.
+ */
+export function testThreadSubject(subject: string, to: string[], settings: MailSettings): string {
+  const base = subject.replace(/[\r\n]+/g, " ").replace(/^(\s*re:\s*)+/i, "").trim() || "(no subject)";
+  return `Re: ${guardMail({ to, subject: base }, settings).subject}`;
+}
+
 /** Reads the settings rows as stored (jsonb values). Missing means test mode on. */
 export function mailSettingsFrom(rows: { key: string; value: unknown }[]): MailSettings {
   const get = (k: string) => rows.find((r) => r.key === k)?.value;

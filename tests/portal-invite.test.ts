@@ -106,3 +106,13 @@ describe("nextStep with an invite", () => {
     expect(nextStep({ ...base, invite: { emailedOn: "Dec 3, 2026", opened: true, quiet: false } })?.text).toMatch(/opened the portal/);
   });
 });
+
+describe("answering inside a test thread", () => {
+  it("keeps the test email's subject after Re:, so mail apps keep one thread", async () => {
+    const { guardMail, testThreadSubject } = await import("@/lib/mail/guard");
+    const settings = { testMode: true, testRecipient: "owner@snap.example" };
+    const first = guardMail({ to: ["pat@example.org"], subject: "River League: your photo day portal" }, settings).subject;
+    expect(testThreadSubject("River League: your photo day portal", ["pat@example.org"], settings)).toBe(`Re: ${first}`);
+    expect(testThreadSubject("Re: RE: River League: your photo day portal", ["pat@example.org"], settings)).toBe(`Re: ${first}`);
+  });
+});
