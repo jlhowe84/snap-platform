@@ -12,12 +12,24 @@ import { jobsWaitingOnOffice } from "@/lib/portal/messages";
 import { openReplies } from "@/lib/chase/open";
 import { ReplyList } from "./chase/reply-list";
 import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore } from "@/lib/owner/view";
-import { dayBefore, daysOutLabel, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
+import { dayBefore, daysOutLabel, deadlines, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
+import { STALE_AFTER, helperProblems, syncProblems, type SyncFact } from "@/lib/today/health";
+import { loadBoard } from "@/lib/production/load";
+import { CASE_WAITING } from "@/lib/production/no-photos";
+import { STAGE_LABEL } from "@/lib/labels";
+import { shiftDay } from "@/lib/orders/plan";
 import { KIND_LABEL, type Kind } from "@/lib/makeups/schedule";
 import type { DayTotal } from "@/lib/orders/view";
 
 const OPEN_TASKS = ["todo", "in_progress", "waiting"] as const;
 const QUIET = "rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent";
+/** The settings that switch each background sync on, by the name its runs are recorded under. */
+const SYNCS: { key: keyof typeof STALE_AFTER; setting: string; name: string; href: string; officeOnly: boolean }[] = [
+  { key: "gmail", setting: "support.sync_enabled", name: "Support mail", href: "/support", officeOnly: false },
+  { key: "captura", setting: "orders.sync_enabled", name: "The order sync", href: "/orders", officeOnly: true },
+  { key: "google_drive", setting: "lab.invoices_enabled", name: "Lab invoice pickup", href: "/lab", officeOnly: true },
+  { key: "notion_sync", setting: "notion.sync_enabled", name: "The Notion job sync", href: "/jobs/notion", officeOnly: true },
+];
 /** How many coming photo days the list shows before it points at the full page. */
 const DAYS_SHOWN = 12;
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
@@ -64,6 +76,16 @@ export default async function TodayPage() {
     { count: rosterFiles },
     { count: formsIn },
     { data: orderDays },
+    // Production, deadlines and health.
+    production,
+    { count: noPhotos },
+    { count: makeupsWeek },
+    { data: owedRows },
+    { data: holdRows },
+    { count: invoicesToCheck },
+    { data: syncRows },
+    { data: syncSettings },
+    { data: helpers },
   ] = await Promise.all([
     supabase
       .from("photo_days")
@@ -131,6 +153,28 @@ export default async function TodayPage() {
     office ? supabase.from("roster_files").select("id", { count: "exact", head: true }).gte("uploaded_at", since) : none(null),
     office ? supabase.from("planning_forms").select("job_id", { count: "exact", head: true }).gte("submitted_at", since) : none(null),
     office ? supabase.rpc("order_daily_totals", { p_from: yesterday, p_to: today }) : none(null),
+    office ? loadBoard(supabase, today) : Promise.resolve(null),
+    office
+      ? supabase.from("prepay_photo_cases").select("id", { count: "exact", head: true }).is("cleared_at", null).in("status", [...CASE_WAITING])
+      : none(null),
+    supabase.from("makeup_bookings").select("id", { count: "exact", head: true }).eq("status", "booked").gte("date", today).lte("date", shiftDay(today, 7)),
+    // Money owed with a date in the next two weeks, or already past it.
+    office
+      ? supabase
+          .from("job_obligations")
+          .select("id, title, due_on, amount, direction, job_id, jobs(name)")
+          .eq("status", "open")
+          .lte("due_on", shiftDay(today, 14))
+          .order("due_on")
+          .limit(40)
+      : none(null),
+    office
+      ? supabase.from("date_holds").select("id, job_id, expires_on, jobs(name)").eq("status", "held").lte("expires_on", shiftDay(today, 7)).order("expires_on").limit(40)
+      : none(null),
+    office ? supabase.from("lab_invoices").select("id", { count: "exact", head: true }).eq("needs_check", true) : none(null),
+    supabase.from("integration_status").select("integration, last_success_at, last_error").in("integration", SYNCS.map((x) => x.key)),
+    supabase.from("settings").select("key, value").in("key", SYNCS.map((x) => x.setting)),
+    admin ? supabase.from("helper_devices").select("name, last_seen_at, last_report").is("revoked_at", null) : none(null),
   ]);
 
   const todays = (days ?? []).filter((d) => d.date === today);
@@ -139,7 +183,7 @@ export default async function TodayPage() {
   const authorIds = [...new Set((notesForMe ?? []).map((n) => n.author_id).filter((x): x is string => !!x))];
 
   // Second round: what depends on the first. The owner's extra reads ride along.
-  const [{ data: ready }, { data: notionRows }, { data: authors }, { data: sync }, { data: syncFlag }, { count: labToCheck }, { count: lateTasks }, { count: openTasks }, { data: customerMail }] =
+  const [{ data: ready }, { data: notionRows }, { data: authors }, { data: sync }, { count: lateTasks }, { count: openTasks }, { data: customerMail }] =
     await Promise.all([
       soon.length
         ? supabase.from("photo_day_readiness").select("photo_day_id, agreement_signed, planning_form, roster, schedule").in("photo_day_id", soon.map((d) => d.id))
@@ -150,8 +194,6 @@ export default async function TodayPage() {
         : none([]),
       authorIds.length ? supabase.from("profiles").select("id, full_name").in("id", authorIds) : none([]),
       admin ? supabase.from("captura_order_sync").select("last_run_at, last_error").maybeSingle() : none(null),
-      admin ? supabase.from("settings").select("value").eq("key", "orders.sync_enabled").maybeSingle() : none(null),
-      admin ? supabase.from("lab_invoices").select("id", { count: "exact", head: true }).eq("needs_check", true) : none(null),
       admin ? supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", OPEN_TASKS).lt("due_on", today) : none(null),
       admin ? supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", OPEN_TASKS) : none(null),
       // Customer support only: planning mail has no reply-time target.
@@ -159,6 +201,46 @@ export default async function TodayPage() {
         ? supabase.from("support_conversations").select("last_inbound_at, assignee_id").eq("kind", "customer").in("status", ["new", "open"]).limit(2000)
         : none(null),
     ]);
+
+  const switchedOn = new Map((syncSettings ?? []).map((x) => [x.key, x.value === true]));
+  const ranBy = new Map((syncRows ?? []).map((r) => [r.integration, r]));
+  const syncFacts: SyncFact[] = SYNCS.filter((x) => office || !x.officeOnly).map((x) => ({
+    key: x.key,
+    name: x.name,
+    href: x.href,
+    on: switchedOn.get(x.setting) ?? false,
+    lastSuccessAt: ranBy.get(x.key)?.last_success_at ?? null,
+    lastError: ranBy.get(x.key)?.last_error ?? null,
+    staleAfterHours: STALE_AFTER[x.key],
+  }));
+  const problems = [
+    ...syncProblems(syncFacts, now),
+    ...helperProblems(
+      (helpers ?? []).map((h) => {
+        const report = (h.last_report ?? {}) as { photo_import?: unknown; nas?: unknown };
+        return { name: h.name, lastSeenAt: h.last_seen_at, photoImport: report.photo_import, nas: report.nas };
+      }),
+      now,
+    ),
+  ];
+
+  const board = production?.board ?? null;
+  const boardColumns = board
+    ? [
+        { label: "Ready to start", count: board.ready.length, late: 0 },
+        ...board.stages.map((x) => ({ label: STAGE_LABEL[x.stage], count: x.cards.length, late: x.cards.filter((c) => c.late > 0).length })),
+        { label: "At the lab", count: board.atLab.length, late: 0 },
+      ]
+    : [];
+  const boardJobs = boardColumns.reduce((n, c) => n + c.count, 0);
+  const boardLate = boardColumns.reduce((n, c) => n + c.late, 0);
+
+  const due = deadlines(
+    (owedRows ?? []).map((o) => ({ ...o, jobName: (o.jobs as { name: string } | null)?.name ?? null })),
+    (holdRows ?? []).map((h) => ({ ...h, jobName: (h.jobs as { name: string } | null)?.name ?? null })),
+  );
+  // Invoices the reader could not make add up. Skipped emails are left to the Lab costs page: they never clear.
+  const labPapers = invoicesToCheck ?? 0;
 
   const readyBy = new Map((ready ?? []).map((r) => [r.photo_day_id, r]));
   const inNotion = new Set((notionRows ?? []).map((r) => r.job_id));
@@ -201,7 +283,7 @@ export default async function TodayPage() {
   let needs: ReturnType<typeof pickNeeds> = [];
   if (admin) {
     const syncHours = sync?.last_run_at ? hoursBetween(sync.last_run_at, now) : null;
-    const syncOn = syncFlag?.value === true;
+    const syncOn = switchedOn.get("orders.sync_enabled") ?? false;
     const waitingMail = customerMail ?? [];
     const oldestCustomer = waitingMail.map((c) => c.last_inbound_at).filter((x): x is string => !!x).sort()[0] ?? null;
     const weekRisks = (days ?? [])
@@ -230,7 +312,7 @@ export default async function TodayPage() {
         supportOpen: waitingMail.length,
         supportUnassigned: waitingMail.filter((c) => !c.assignee_id).length,
         supportHours: oldestCustomer ? hoursBetween(oldestCustomer, now) : 0,
-        labToCheck: labToCheck ?? 0,
+        labToCheck: invoicesToCheck ?? 0,
         lateTasks: lateTasks ?? 0,
         openTasks: openTasks ?? 0,
         risksHref: "/owner#risks",
@@ -353,6 +435,36 @@ export default async function TodayPage() {
         )}
       </div>
     ),
+
+    production:
+      office && board ? (
+        <Card key="production" title="Production" action={<Link href="/production" className="text-sm text-accent hover:underline">Open the board</Link>}>
+          {boardJobs ? (
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {boardColumns
+                .filter((c) => c.count > 0)
+                .map((c) => (
+                  <li key={c.label} className="rounded-lg border border-line p-3">
+                    <p className="font-display text-2xl font-semibold leading-none">{c.count}</p>
+                    <p className="mt-1 text-sm text-muted">{c.label}</p>
+                    {c.late > 0 && <p className="mt-1 text-xs text-risk">{c.late} with late tasks</p>}
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No jobs are in production or at the lab.</p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            {boardLate > 0 && <Pill tone="risk">{boardLate} job{boardLate === 1 ? "" : "s"} with late tasks</Pill>}
+            <Link href="/production/no-photos">
+              <Pill tone={noPhotos ? "warn" : "muted"}>{noPhotos ?? 0} prepay order{noPhotos === 1 ? "" : "s"} with no photos</Pill>
+            </Link>
+            <Link href="/production/makeups">
+              <Pill tone={makeupsWeek ? "info" : "muted"}>{makeupsWeek ?? 0} makeup{makeupsWeek === 1 ? "" : "s"} and retakes booked, next 7 days</Pill>
+            </Link>
+          </div>
+        </Card>
+      ) : null,
 
     notes:
       notesCount > 0 ? (
@@ -504,10 +616,58 @@ export default async function TodayPage() {
     <>
       <PageHeader eyebrow={formatDate(today, { weekday: true })} title={`Hi, ${firstName(viewer.name)}`} />
 
+      {/* Says nothing while every sync is running. */}
+      {problems.length > 0 && (
+        <ul className="mb-6 space-y-1 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm" aria-label="Something is not running">
+          {problems.map((p) => (
+            <li key={p.key}>
+              <Link href={p.href} className="hover:text-accent">
+                <span className="font-medium text-warn">Check:</span> {p.text}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="min-w-0 space-y-6 xl:col-span-2">{sectionOrder(focus).map((s) => sections[s])}</div>
 
         <div className="min-w-0 space-y-6">
+          {office && (
+            <Card title="Coming due" action={<Link href="/obligations" className="text-sm text-accent hover:underline">Owed</Link>}>
+              {due.length || labPapers ? (
+                <ul className="divide-y divide-line text-sm">
+                  {due.slice(0, 8).map((d) => {
+                    const late = d.date < today;
+                    return (
+                      <li key={d.key}>
+                        <Link href={d.href} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:text-accent">
+                          <span className="min-w-0">
+                            <span className="font-medium">{d.title}</span>
+                            <span className="block text-muted">{d.detail}</span>
+                          </span>
+                          <Pill tone={late ? "risk" : daysBetween(today, d.date) <= 3 ? "warn" : "muted"}>
+                            {late ? `Was due ${formatDate(d.date)}` : d.date === today ? "Today" : formatDate(d.date)}
+                          </Pill>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                  {labPapers > 0 && (
+                    <li>
+                      <Link href="/lab/invoices?check=1" className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:text-accent">
+                        <span className="font-medium">Lab invoices to check</span>
+                        <span className="text-muted">{labPapers}</span>
+                      </Link>
+                    </li>
+                  )}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">Nothing owed or held is due in the next two weeks.</p>
+              )}
+              {due.length > 8 && <p className="mt-2 text-xs text-muted">And {due.length - 8} more on Owed and the Calendar.</p>}
+            </Card>
+          )}
           <Card title="Since yesterday">
             <ul className="divide-y divide-line text-sm">
               {office && (

@@ -8,7 +8,8 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDate, todayIn } from "@/lib/dates";
 import { STAGE_LABEL } from "@/lib/labels";
-import { buildBoard, type BoardCard, type BoardJob, type BoardTask } from "@/lib/production/board";
+import type { BoardCard } from "@/lib/production/board";
+import { loadBoard } from "@/lib/production/load";
 import { finishTask, markDelivered, startProduction } from "./actions";
 
 export const metadata: Metadata = { title: "Production" };
@@ -28,29 +29,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
   const supabase = await createClient();
   const today = todayIn(viewer.timeZone);
 
-  const { data: jobRows } = await supabase
-    .from("jobs")
-    .select("id, name, status, lab, production_stage, production_stage_since, production_started_at, photo_days(date)")
-    .in("status", ["planning", "in_production", "at_lab"])
-    .limit(2000);
-  const jobs: BoardJob[] = (jobRows ?? []).map((j) => ({ ...j, days: (j.photo_days ?? []).map((d) => d.date) }));
-  const working = jobs.filter((j) => j.status === "in_production").map((j) => j.id);
-  const { data: taskRows } = working.length
-    ? await supabase
-        .from("tasks")
-        .select("id, job_id, title, status, due_on, playbook_steps!inner(position, playbooks!inner(kind))")
-        .in("job_id", working)
-        .eq("playbook_steps.playbooks.kind", "production")
-        .limit(10000)
-    : { data: [] };
-  const tasks: BoardTask[] = (taskRows ?? []).map((t) => ({
-    id: t.id,
-    job_id: t.job_id!,
-    title: t.title,
-    status: t.status,
-    due_on: t.due_on,
-    position: Number(t.playbook_steps.position),
-  }));
+  const { working, board } = await loadBoard(supabase, today);
 
   const { count: noPhotos } = await supabase
     .from("prepay_photo_cases")
@@ -66,7 +45,6 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
     : { data: [] };
   const folderSeen = new Map((seenRows ?? []).map((r) => [r.job_id, r]));
 
-  const board = buildBoard(jobs, tasks, today);
   const inProduction = board.stages.reduce((n, s) => n + s.cards.length, 0);
   const late = board.stages.reduce((n, s) => n + s.cards.filter((c) => c.late > 0).length, 0);
   // Columns with no jobs are hidden so the board is only as wide as it needs to be.

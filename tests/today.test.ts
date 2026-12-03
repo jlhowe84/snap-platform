@@ -94,3 +94,48 @@ describe("owner needs", () => {
     expect(pickNeeds(ownerNeeds({ ...quiet, supportOpen: 4, supportHours: 30 })).map((n) => n.key)).toEqual(["support"]);
   });
 });
+
+import { deadlines } from "@/lib/today/view";
+import { helperProblems, syncProblems, type SyncFact } from "@/lib/today/health";
+
+describe("today: coming due", () => {
+  it("puts owed money and date holds in one list, soonest first, and skips owed rows with no date", () => {
+    const list = deadlines(
+      [
+        { id: "a", title: "Rebate", due_on: "2026-12-10", amount: 412.5, direction: "owed_out", job_id: "j1", jobName: "Job One" },
+        { id: "b", title: "Sponsorship", due_on: null, amount: 100, direction: "owed_out", job_id: "j1", jobName: "Job One" },
+        { id: "c", title: "Facility fee", due_on: "2026-11-28", amount: null, direction: "owed_in", job_id: "j2", jobName: null },
+      ],
+      [{ id: "h", expires_on: "2026-12-04", job_id: "j3", jobName: "Job Three" }],
+    );
+    expect(list.map((d) => d.key)).toEqual(["owed:c", "hold:h", "owed:a"]);
+    expect(list[0].detail).toBe("amount not set");
+    expect(list[1]).toMatchObject({ title: "Date hold runs out", detail: "Job Three", href: "/jobs/j3" });
+    expect(list[2].detail).toBe("Job One · $412.50 to pay");
+  });
+});
+
+describe("today: health line", () => {
+  const now = new Date("2026-12-02T18:00:00Z");
+  const fact = (more: Partial<SyncFact>): SyncFact => ({
+    key: "gmail", name: "Support mail", href: "/support", on: true, lastSuccessAt: "2026-12-02T17:55:00Z", lastError: null, staleAfterHours: 1, ...more,
+  });
+
+  it("says nothing while everything runs, and nothing about a sync that is off", () => {
+    expect(syncProblems([fact({})], now)).toEqual([]);
+    expect(syncProblems([fact({ on: false, lastSuccessAt: null, lastError: "boom" })], now)).toEqual([]);
+  });
+
+  it("names an error, a sync that never ran, and one that stalled", () => {
+    expect(syncProblems([fact({ lastError: "401" })], now)[0].text).toBe("Support mail hit an error on its last run.");
+    expect(syncProblems([fact({ lastSuccessAt: null })], now)[0].text).toBe("Support mail is switched on but has not run yet.");
+    expect(syncProblems([fact({ lastSuccessAt: "2026-12-02T15:00:00Z" })], now)[0]).toEqual({ key: "gmail", text: "Support mail last ran 3 hours ago.", href: "/support" });
+  });
+
+  it("leaves a helper alone over a quiet weekend and speaks up after three days or a missing folder", () => {
+    expect(helperProblems([{ name: "iMac", lastSeenAt: "2026-11-30T18:00:00Z" }], now)).toEqual([]);
+    expect(helperProblems([{ name: "iMac", lastSeenAt: null }], now)).toEqual([]);
+    expect(helperProblems([{ name: "iMac", lastSeenAt: "2026-11-28T18:00:00Z" }], now)[0].text).toBe("The helper on iMac has not reported for 4 days.");
+    expect(helperProblems([{ name: "iMac", lastSeenAt: "2026-12-02T17:00:00Z", nas: false }], now)[0].text).toBe("The helper on iMac says the NAS is not mounted.");
+  });
+});

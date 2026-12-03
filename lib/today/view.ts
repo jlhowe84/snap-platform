@@ -14,7 +14,7 @@ export function focusFor(roles: readonly string[]): Focus {
   return "support";
 }
 
-export type Section = "today" | "needs" | "tiles" | "notes" | "tasks" | "replies" | "leagues" | "days";
+export type Section = "today" | "needs" | "tiles" | "production" | "notes" | "tasks" | "replies" | "leagues" | "days";
 
 /**
  * The order of the main sections. Everyone gets the same sections their role
@@ -23,11 +23,11 @@ export type Section = "today" | "needs" | "tiles" | "notes" | "tasks" | "replies
  */
 const ORDER: Record<Focus, Section[]> = {
   // The owner: today, then the few things that need the owner, then the rest.
-  owner: ["today", "needs", "tiles", "notes", "tasks", "replies", "leagues", "days"],
+  owner: ["today", "needs", "tiles", "notes", "tasks", "production", "replies", "leagues", "days"],
   // The office: today, what waits, then leagues and the coming days.
-  office: ["today", "needs", "tiles", "notes", "replies", "leagues", "days", "tasks"],
+  office: ["today", "needs", "tiles", "notes", "production", "replies", "leagues", "days", "tasks"],
   // Support: what waits and what teammates asked first.
-  support: ["tiles", "notes", "tasks", "today", "needs", "replies", "leagues", "days"],
+  support: ["tiles", "notes", "tasks", "today", "needs", "production", "replies", "leagues", "days"],
 };
 
 export function sectionOrder(focus: Focus): Section[] {
@@ -81,4 +81,35 @@ function shift(date: string, by: number) {
 /** The day before a calendar date. */
 export function dayBefore(date: string): string {
   return shift(date, -1);
+}
+
+export type Deadline = { key: string; date: string; title: string; detail: string; href: string };
+
+/**
+ * Money owed and date holds as one list of dates to keep, soonest first.
+ * Late ones lead because their date is already behind today.
+ */
+export function deadlines(
+  owed: { id: string; title: string; due_on: string | null; amount: number | null; direction: string; job_id: string; jobName: string | null }[],
+  holds: { id: string; expires_on: string; job_id: string; jobName: string | null }[],
+): Deadline[] {
+  const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n % 1 ? 2 : 0 });
+  return [
+    ...owed
+      .filter((o) => !!o.due_on)
+      .map((o) => ({
+        key: `owed:${o.id}`,
+        date: o.due_on!,
+        title: o.title,
+        detail: [o.jobName, o.amount === null ? "amount not set" : `${money(Number(o.amount))} ${o.direction === "owed_in" ? "owed to SNAP" : "to pay"}`].filter(Boolean).join(" · "),
+        href: "/obligations",
+      })),
+    ...holds.map((h) => ({
+      key: `hold:${h.id}`,
+      date: h.expires_on,
+      title: "Date hold runs out",
+      detail: h.jobName ?? "Job",
+      href: `/jobs/${h.job_id}`,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
 }
