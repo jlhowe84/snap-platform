@@ -3,11 +3,11 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { GUIDE_BUCKET, GUIDE_MAX_BYTES, isGuideName } from "@/lib/portal/guide-types";
+import { GUIDE_BUCKET, GUIDE_MAX_BYTES, isGuideName, type GuideKind } from "@/lib/portal/guide-types";
 import { finishGuideUpload, removePortalGuide, startGuideUpload } from "./actions";
 
-/** Upload, replace or remove the PDF that goes out with every portal invite. */
-export function PortalGuideForm({ current }: { current: { name: string; url: string | null; uploaded: string | null } | null }) {
+/** Upload, replace or remove one of the PDFs that go out with every portal invite. */
+export function PortalGuideForm({ kind, current }: { kind: GuideKind; current: { name: string; url: string | null; uploaded: string | null } | null }) {
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,7 @@ export function PortalGuideForm({ current }: { current: { name: string; url: str
     setBusy(true);
     setNote(null);
     try {
-      const start = await startGuideUpload({ name: file.name, size: file.size });
+      const start = await startGuideUpload(kind, { name: file.name, size: file.size });
       if (!start.ok) {
         setNote({ ok: false, text: start.message });
       } else {
@@ -29,7 +29,7 @@ export function PortalGuideForm({ current }: { current: { name: string; url: str
         if (error) {
           setNote({ ok: false, text: "The upload was interrupted. Try again." });
         } else {
-          const done = await finishGuideUpload(start.path);
+          const done = await finishGuideUpload(kind, start.path);
           if (done) setNote({ ok: done.ok, text: done.message });
         }
       }
@@ -54,12 +54,12 @@ export function PortalGuideForm({ current }: { current: { name: string; url: str
           {current.uploaded && <span className="text-muted"> · added {current.uploaded}</span>}
         </p>
       ) : (
-        <p className="text-muted">No guide yet. Portal invites go out with no attachment.</p>
+        <p className="text-muted">Not uploaded yet, so it is not attached.</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <input ref={input} type="file" accept=".pdf,application/pdf" className="sr-only" id="portal-guide-file" onChange={(e) => void send(e.target.files?.[0])} />
+        <input ref={input} type="file" accept=".pdf,application/pdf" className="sr-only" id={`guide-file-${kind}`} onChange={(e) => void send(e.target.files?.[0])} />
         <label
-          htmlFor="portal-guide-file"
+          htmlFor={`guide-file-${kind}`}
           className={`inline-block cursor-pointer rounded-lg border border-line px-4 py-2 font-semibold hover:bg-surface-2 ${busy ? "pointer-events-none opacity-60" : ""}`}
         >
           {busy ? "Uploading…" : current ? "Replace the PDF" : "Upload a PDF"}
@@ -70,7 +70,7 @@ export function PortalGuideForm({ current }: { current: { name: string; url: str
             disabled={removing || busy}
             onClick={() =>
               startRemove(async () => {
-                const done = await removePortalGuide();
+                const done = await removePortalGuide(kind);
                 if (done) setNote({ ok: done.ok, text: done.message });
                 router.refresh();
               })

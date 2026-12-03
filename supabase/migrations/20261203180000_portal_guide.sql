@@ -1,5 +1,5 @@
 -- =============================================================================
--- Portal guide: a PDF the company uploads once, sent with every portal invite.
+-- Coordinator guides: PDFs the company uploads once, sent with every portal invite.
 --
 -- The file sits in a private bucket under the company's own folder. The bucket
 -- has no policies: the server hands an owner or admin a one-time upload link,

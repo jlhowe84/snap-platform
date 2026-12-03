@@ -109,7 +109,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
   const { data: me } = await supabase.from("profiles").select("signature_html").eq("id", viewer.id).maybeSingle();
   const signature = me?.signature_html ? cleanHtml(me.signature_html) : "";
 
-  let invite: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null; guide: string | null } | null = null;
+  let invite: { subject: string; body: string; picked: string[]; reminder: boolean; expires: string | null; guides: { field: string; label: string; file: string }[] } | null = null;
   if (kind) {
     const today = todayIn(viewer.timeZone);
     const [{ data: days }, { data: saved }, { data: league }, { data: company }] = await Promise.all([
@@ -138,10 +138,11 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
     const picked = wanted.success && people.some((p) => p.id === wanted.data) ? [wanted.data] : people.slice(0, 1).map((p) => p.id);
     // With no signature on file, the email still needs a name at the bottom.
     const body = signature ? message.body : `${message.body}\n\nThank you,\n${viewer.name || (company?.name ?? "")}`.trimEnd();
-    // The company's portal guide, when one is on file, rides along unless it is unticked.
-    const { portalGuide } = await import("@/lib/portal/guide");
-    const guide = await portalGuide(viewer.companyId);
-    invite = { subject: message.subject, body, picked, reminder: kind === "reminder", expires: expires ?? null, guide: guide?.name ?? null };
+    // The company's coordinator guides on file ride along unless they are unticked.
+    const { portalGuides } = await import("@/lib/portal/guide");
+    const { GUIDE_LABEL } = await import("@/lib/portal/guide-types");
+    const guides = (await portalGuides(viewer.companyId)).map((g) => ({ field: GUIDE_LABEL[g.kind].field, label: GUIDE_LABEL[g.kind].name.toLowerCase(), file: g.name }));
+    invite = { subject: message.subject, body, picked, reminder: kind === "reminder", expires: expires ?? null, guides };
   }
 
   return (
