@@ -15,6 +15,76 @@ export function pickNeeds(candidates: Need[], max = MAX_NEEDS): Need[] {
     .slice(0, max);
 }
 
+export type NeedFacts = {
+  /** The order sync's last error, if it has one. */
+  syncError: boolean;
+  /** The sync is switched on and has not run in its usual window. */
+  syncStale: boolean;
+  /** Whole hours since the sync last ran, or null if it never has. */
+  syncHours: number | null;
+  /** Photo days in the next 7 days with something missing, soonest worry first. */
+  thisWeek: { name: string; dateLabel: string }[];
+  drafts: number;
+  draftHours: number;
+  /** Open customer conversations, and how long the oldest has waited. */
+  supportOpen: number;
+  supportUnassigned: number;
+  supportHours: number;
+  labToCheck: number;
+  lateTasks: number;
+  openTasks: number;
+  /** Where the list of days at risk lives, from the page showing the needs. */
+  risksHref: string;
+};
+
+/** Everything that could need the owner, weighed. pickNeeds takes the top three. */
+export function ownerNeeds(f: NeedFacts): Need[] {
+  return [
+    {
+      key: "sync",
+      title: f.syncError ? "The order sync hit an error" : "The order sync has not run lately",
+      detail: f.syncError ? "Orders may be behind. Open Orders and press Check for new orders." : `Last run ${f.syncHours === null ? "never" : `${waitLabel(f.syncHours)} ago`}.`,
+      href: "/orders",
+      weight: f.syncError || f.syncStale ? 100 : 0,
+    },
+    {
+      key: "week",
+      title: `${f.thisWeek.length} photo day${f.thisWeek.length === 1 ? "" : "s"} this week with something missing`,
+      detail: f.thisWeek.slice(0, 2).map((d) => `${d.name} (${d.dateLabel})`).join(", "),
+      href: f.risksHref,
+      weight: f.thisWeek.length ? 80 + f.thisWeek.length : 0,
+    },
+    {
+      key: "drafts",
+      title: `${f.drafts} draft${f.drafts === 1 ? "" : "s"} waiting for a decision`,
+      detail: `The oldest has waited ${waitLabel(f.draftHours)}.`,
+      href: "/queue",
+      weight: f.drafts ? 40 + Math.min(30, Math.floor(f.draftHours / 24) * 5) : 0,
+    },
+    {
+      key: "support",
+      title: `Support: the oldest message has waited ${waitLabel(f.supportHours)}`,
+      detail: `${f.supportOpen} open, ${f.supportUnassigned} with nobody assigned.`,
+      href: "/support",
+      weight: f.supportOpen && f.supportHours >= 24 ? 50 + Math.min(40, Math.floor(f.supportHours / 24) * 5) : 0,
+    },
+    {
+      key: "lab",
+      title: `${f.labToCheck} lab invoice${f.labToCheck === 1 ? "" : "s"} to check`,
+      detail: "The reader could not make the numbers add up.",
+      href: "/lab/invoices",
+      weight: f.labToCheck ? 30 : 0,
+    },
+    {
+      key: "tasks",
+      title: `${f.lateTasks} task${f.lateTasks === 1 ? "" : "s"} past due`,
+      detail: `${f.openTasks} open in all.`,
+      href: "/tasks",
+      weight: f.lateTasks ? 20 + Math.min(20, f.lateTasks) : 0,
+    },
+  ];
+}
+
 export type ReadyRow = { agreement_signed: boolean | null; planning_form: string | null; roster: string | null; schedule: string | null };
 
 /** What a photo day still lacks, in the office's words. */

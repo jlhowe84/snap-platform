@@ -7,7 +7,7 @@ import { seasonSortKey } from "@/lib/season";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { shiftDay } from "@/lib/orders/plan";
 import { change, comparisons, type DayTotal } from "@/lib/orders/view";
-import { hoursBetween, missingFor, pickNeeds, riskScore, waitLabel, type Need, type RiskDay } from "@/lib/owner/view";
+import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore, waitLabel, type RiskDay } from "@/lib/owner/view";
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
 const count = (n: number) => n.toLocaleString("en-US");
@@ -112,50 +112,23 @@ export default async function OwnerHomePage() {
   const unassigned = waiting.filter((c) => !c.assignee_id).length;
   const draftHours = oldestDraft?.created_at ? hoursBetween(oldestDraft.created_at, now) : 0;
 
-  const needs = pickNeeds([
-    {
-      key: "sync",
-      title: sync?.last_error ? "The order sync hit an error" : "The order sync has not run lately",
-      detail: sync?.last_error ? "Orders may be behind. Open Orders and press Check for new orders." : `Last run ${syncHours === null ? "never" : `${waitLabel(syncHours)} ago`}.`,
-      href: "/orders",
-      weight: sync?.last_error || syncStale ? 100 : 0,
-    },
-    {
-      key: "week",
-      title: `${thisWeek.length} photo day${thisWeek.length === 1 ? "" : "s"} this week with something missing`,
-      detail: thisWeek.slice(0, 2).map((d) => `${d.name} (${formatDate(d.date)})`).join(", "),
-      href: "#risks",
-      weight: thisWeek.length ? 80 + thisWeek.length : 0,
-    },
-    {
-      key: "drafts",
-      title: `${drafts ?? 0} draft${drafts === 1 ? "" : "s"} waiting for a decision`,
-      detail: `The oldest has waited ${waitLabel(draftHours)}.`,
-      href: "/queue",
-      weight: drafts ? 40 + Math.min(30, Math.floor(draftHours / 24) * 5) : 0,
-    },
-    {
-      key: "support",
-      title: `Support: the oldest message has waited ${waitLabel(supportHours)}`,
-      detail: `${waiting.length} open, ${unassigned} with nobody assigned.`,
-      href: "/support",
-      weight: waiting.length && supportHours >= 24 ? 50 + Math.min(40, Math.floor(supportHours / 24) * 5) : 0,
-    },
-    {
-      key: "lab",
-      title: `${labToCheck ?? 0} lab invoice${labToCheck === 1 ? "" : "s"} to check`,
-      detail: "The reader could not make the numbers add up.",
-      href: "/lab/invoices",
-      weight: labToCheck ? 30 : 0,
-    },
-    {
-      key: "tasks",
-      title: `${lateTasks ?? 0} task${lateTasks === 1 ? "" : "s"} past due`,
-      detail: `${openTasks ?? 0} open in all.`,
-      href: "/tasks",
-      weight: lateTasks ? 20 + Math.min(20, lateTasks) : 0,
-    },
-  ] satisfies Need[]);
+  const needs = pickNeeds(
+    ownerNeeds({
+      syncError: !!sync?.last_error,
+      syncStale,
+      syncHours,
+      thisWeek: thisWeek.map((d) => ({ name: d.name, dateLabel: formatDate(d.date) })),
+      drafts: drafts ?? 0,
+      draftHours,
+      supportOpen: waiting.length,
+      supportUnassigned: unassigned,
+      supportHours,
+      labToCheck: labToCheck ?? 0,
+      lateTasks: lateTasks ?? 0,
+      openTasks: openTasks ?? 0,
+      risksHref: "#risks",
+    }),
+  );
 
   // The season by stage: the seasons still in motion, newest first.
   const bySeason = new Map<string, Map<string, number>>();
