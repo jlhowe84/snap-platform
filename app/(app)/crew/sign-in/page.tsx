@@ -54,7 +54,8 @@ export default async function CrewSigninPage() {
       {mail.testMode && (
         <p className="mb-6 max-w-2xl rounded-lg border border-warn/40 p-3 text-sm">
           Mail is in test mode, so every invite here goes to {mail.testRecipient ?? "the test address"} and not to the crew member. The links
-          in those emails work, so you can try one yourself or forward it.
+          in those emails work, so you can try one yourself or forward it. Once someone is invited, a sign-in code or password reset they
+          ask for goes to their own address.
         </p>
       )}
 

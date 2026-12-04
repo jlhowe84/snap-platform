@@ -214,7 +214,7 @@ export async function inviteCrewToSignIn(crewId: string): Promise<PayState> {
   if (result.ok) {
     return {
       ok: true,
-      message: result.test ? `Test mode is on, so the invite went to ${result.testRecipient} only. The link in it works.` : "Invite sent.",
+      message: result.test ? `Test mode is on, so the invite went to ${result.testRecipient} only. The link in it works, and they can now ask the sign-in page for a code.` : "Invite sent.",
     };
   }
   const why = {

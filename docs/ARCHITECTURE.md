@@ -45,7 +45,9 @@ one-time code emailed to them (`lib/crew-signin/`, `app/login`, `app/welcome`).
   minute and five an hour per person.
 - The platform writes and sends these three emails itself
   (`crew.signin_invite`, `crew.signin_code`, `crew.password_reset` in the
-  message catalog), so they pass the mail guard and nothing depends on
+  message catalog), so they pass the mail guard. In test mode the invite is
+  held to the test address; a code or a reset is the one exception and goes
+  to the crew member's own address (`guardSigninMail`). Nothing depends on
   Supabase's own mailer or email templates. The code is the one Supabase Auth
   makes for a magic link (`generateLink`), checked with `verifyOtp`.
 - Supabase Auth needs the Email provider on with "Confirm email" on. The
@@ -86,7 +88,9 @@ pause switch; `agent_actions` records every proposal and run;
 ## Mail
 
 `lib/mail/guard.ts` rewrites every recipient to `mail.test_recipient` while
-`mail.test_mode` is true. Both are company settings, not code.
+`mail.test_mode` is true. Both are company settings, not code. The one
+exception is `guardSigninMail`: a sign-in code or password reset that an
+invited crew member asked for goes to their own address.
 
 `lib/mail/send.ts` is the only place a message leaves. It sends an approved
 row of `agent_actions` through Gmail from an allowed mailbox

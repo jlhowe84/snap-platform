@@ -5,8 +5,9 @@ import { sentMail } from "./fake-gmail";
 // Crew sign in with their own email. The office invites a crew member from
 // their record; the crew member chooses a password on the emailed link, then
 // signs in with it, with an emailed code, and after Forgot password. Mail is
-// in test mode, so every email is held to the test address. A stranger's
-// address gets no email and no account.
+// in test mode, so the invite is held to the test address; the code and the
+// reset are the one exception and go to the crew member. A stranger's address
+// gets no email and no account.
 const CREW = "e2e00000-0000-4000-8000-0000000000e7";
 const EMAIL = "nina@crew.e2e.test";
 const FIRST = "first-password-1";
@@ -95,7 +96,8 @@ test("crew member is invited, chooses a password, and signs in three ways", asyn
   await third.page.locator('input[name="email"]').fill(EMAIL);
   await third.page.getByRole("button", { name: "Email me a code" }).click();
   const [codeMail] = await mailSince(before);
-  expect(codeMail.to).toBe("josh-test@e2e.test");
+  expect(codeMail.to).toBe(EMAIL);
+  expect(codeMail.subject).not.toContain("TEST");
   const code = codeMail.body.match(/\b\d{6}\b/)?.[0];
   expect(code).toBeTruthy();
   await third.page.locator('input[name="code"]').fill("000000" === code ? "111111" : "000000");
@@ -114,6 +116,7 @@ test("crew member is invited, chooses a password, and signs in three ways", asyn
   await fourth.page.locator('input[name="email"]').fill(EMAIL);
   await fourth.page.getByRole("button", { name: "Email me a link" }).click();
   const [resetMail] = await mailSince(before);
+  expect(resetMail.to).toBe(EMAIL);
   const resetLink = resetMail.body.match(/http:\/\/localhost:3100\/welcome\/[A-Za-z0-9_-]{43}/)?.[0];
   expect(resetLink).toBeTruthy();
   await fourth.page.goto(resetLink!);

@@ -17,7 +17,8 @@ spec is the authority (SNAP OS repo, `snap-os/60-projects/photo-day-platform/`).
   `lib/actions/never.ts` mirrors it and a test fails if they drift.
 - **Mail goes through `lib/mail/guard.ts`.** While `mail.test_mode` is true
   (the whole prototype phase) every recipient is rewritten to the test
-  recipient.
+  recipient. The one exception is `guardSigninMail`: a sign-in code or
+  password reset for an invited crew member goes to their own address.
 - **Captura is read-only** (`lib/captura/client.ts`). Never add the lab status
   PUT (`service-order`) or the unsubscribe endpoints.
 - **No company data or secrets in code.** Names, prices, emails, account ids

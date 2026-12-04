@@ -30,8 +30,10 @@ import {
 // crew member of their company; a code or a reset needs a crew member the
 // office has already let in. Nobody else gets an account or an email.
 //
-// All mail goes through sendSystemMail, so it passes the mail guard: while
-// test mode is on, every one of these goes to the test address only.
+// All mail goes through sendSystemMail and the mail guard. While test mode is
+// on, an invite goes to the test address only. A code or a reset goes to the
+// crew member's own address even then (guardSigninMail in lib/mail/guard.ts):
+// it only ever goes to someone the office invited who has just asked for it.
 
 type Admin = SupabaseClient<Database>;
 
@@ -232,7 +234,7 @@ export async function sendSigninCode(emailTyped: string): Promise<void> {
     { first_name: firstNameOf(crew.full_name) ?? "there", code, minutes: String(CODE_MINUTES), company: facts.name },
     facts.saved,
   );
-  await sendSystemMail(crew.company_id, { to: [email], subject: words.subject, body: words.body });
+  await sendSystemMail(crew.company_id, { to: [email], subject: words.subject, body: words.body, signin: true });
 }
 
 /**
@@ -289,7 +291,7 @@ export async function sendPasswordReset(emailTyped: string, origin: string): Pro
     { first_name: firstNameOf(crew.full_name) ?? "there", link: `${origin}/welcome/${token}`, minutes: String(RESET_MINUTES), company: facts.name },
     facts.saved,
   );
-  const sent = await sendSystemMail(crew.company_id, { to: [email], subject: words.subject, body: words.body });
+  const sent = await sendSystemMail(crew.company_id, { to: [email], subject: words.subject, body: words.body, signin: true });
   if (!sent) await admin.from("crew_signin_mail").delete().eq("id", row.id);
 }
 
