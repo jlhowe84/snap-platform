@@ -99,3 +99,44 @@ describe("reports", () => {
     expect(HelperReport.safeParse({ version: "1", photo_import_found: true, nas_mounted: false, jobs: [{ ...job, folder: "26 Good" }] }).success).toBe(true);
   });
 });
+
+import { folderProblems, folderState, waitedLabel } from "@/lib/production/folder";
+import { helperProblems as quietHelper } from "@/lib/today/health";
+
+describe("is the job folder there yet", () => {
+  const now = new Date("2026-12-04T19:40:00Z");
+  const job = (more: Partial<{ status: string; production_started_at: string | null }> = {}) => ({
+    id: "j", name: "Flyers Youth Hockey Club", status: "in_production", production_started_at: "2026-12-04T19:10:00Z", ...more,
+  });
+  const seen = (more: object = {}) => ({ import_exists: false, folder_created_at: null, upload_exists: null, import_done_at: null, upload_done_at: null, ...more });
+
+  it("waits quietly for three checks, then calls the folder late", () => {
+    expect(folderState(job({ production_started_at: "2026-12-04T19:33:00Z" }), undefined, now)).toEqual({ kind: "waiting", minutes: 7, late: false });
+    expect(folderState(job(), undefined, now)).toEqual({ kind: "waiting", minutes: 30, late: true });
+  });
+
+  it("says made once the helper made it or saw it", () => {
+    expect(folderState(job(), seen({ folder_created_at: "2026-12-04T19:15:00Z" }), now)).toEqual({ kind: "made" });
+    expect(folderState(job(), seen({ import_exists: true }), now)).toEqual({ kind: "made" });
+  });
+
+  it("says nothing for a job not started from the board, not in production, or already on the NAS", () => {
+    expect(folderState(job({ production_started_at: null }), undefined, now)).toBeNull();
+    expect(folderState(job({ status: "at_lab" }), undefined, now)).toBeNull();
+    expect(folderState(job(), seen({ upload_exists: true }), now)).toBeNull();
+  });
+
+  it("puts one line on Today and tells the admin when the helper is quiet with a job waiting", () => {
+    expect(folderProblems([job()], new Map(), now)[0].text).toBe(
+      "Flyers Youth Hockey Club has waited 30 minutes for a job folder. The helper on the production computer may have stopped.",
+    );
+    expect(folderProblems([job({ production_started_at: "2026-12-04T19:35:00Z" })], new Map(), now)).toEqual([]);
+    expect(waitedLabel(185)).toBe("3 hours");
+    const imac = [{ name: "iMac", lastSeenAt: "2026-12-04T05:56:00Z" }];
+    expect(quietHelper(imac, now)).toEqual([]);
+    expect(quietHelper(imac, now, { folderWaiting: true })[0].text).toBe(
+      "The helper on iMac has not reported for 13 hours, and a job is waiting for its folder. Restart it on that computer.",
+    );
+    expect(quietHelper([{ name: "iMac", lastSeenAt: "2026-12-04T19:38:00Z", problem: "the last check was stopped after 4 minutes while counting images on the NAS in 26 X" }], now)[0].text).toContain("got stuck");
+  });
+});
