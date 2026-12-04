@@ -21,7 +21,17 @@ describe("playbook step form", () => {
       offset_text: "-45d",
       tags: ["rush", "captura"],
       active: true,
+      default_assignee_id: null,
+      only_delivery: null,
     });
+  });
+
+  it("reads a production step's default owner and the jobs that need it", () => {
+    const who = "10000000-0000-4000-8000-000000000003";
+    const parsed = readStepForm(form({ name: "Coach orders", when: "after", days: "10", active: "on", default_assignee_id: who, only_delivery: "league_delivery" }));
+    expect(parsed.success && stepRow(parsed.data)).toMatchObject({ default_assignee_id: who, only_delivery: "league_delivery" });
+    expect(readStepForm(form({ name: "A", when: "after", only_delivery: "pickup" })).success).toBe(false);
+    expect(readStepForm(form({ name: "A", when: "after", default_assignee_id: "not-an-id" })).success).toBe(false);
   });
 
   it("keeps no due date as none, and after photo day as a plus", () => {

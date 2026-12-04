@@ -21,14 +21,20 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
   await requireStaff(ADMIN_ROLES);
   const { list: wanted } = await searchParams;
   const supabase = await createClient();
-  const [{ data: playbooks }, { data: steps }] = await Promise.all([
+  const [{ data: playbooks }, { data: steps }, { data: staff }] = await Promise.all([
     supabase.from("playbooks").select("id, name, kind, notes").eq("active", true).order("kind"),
     supabase
       .from("playbook_steps")
-      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active")
+      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active, default_assignee_id, only_delivery")
       .order("position")
       .order("created_at"),
+    supabase.from("profiles").select("id, full_name, email, profile_roles(role)").eq("active", true).order("full_name"),
   ]);
+  // The office staff a production step can be given to by default.
+  const people = (staff ?? [])
+    .filter((p) => (p.profile_roles as { role: string }[]).some((r) => r.role !== "coordinator" && r.role !== "crew"))
+    .map((p) => ({ id: p.id, name: p.full_name ?? p.email }));
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
   // One list shows at a time; the tabs pick which.
   const shown = (playbooks ?? []).find((p) => p.id === wanted) ?? playbooks?.[0];
   const stages = [...new Set((steps ?? []).map((s) => s.stage).filter((s): s is string => !!s))];
@@ -93,6 +99,8 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                               {s.stage && <span>{s.stage}</span>}
                               <span>{timingLabel(s.offset_days)}</span>
                               {s.owner_hint && <span>{s.owner_hint}</span>}
+                              {s.default_assignee_id && nameOf.has(s.default_assignee_id) && <span>Given to {nameOf.get(s.default_assignee_id)}</span>}
+                              {s.only_delivery && <span>{s.only_delivery === "league_delivery" ? "League delivery jobs only" : "Mailer jobs only"}</span>}
                               {s.tags.includes(CAPTURA_TAG) && <Pill tone="info">Captura</Pill>}
                               {!s.active && <Pill>Off</Pill>}
                             </span>
@@ -102,6 +110,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                               stepId={s.id}
                               stages={stages}
                               listId={`stages-${s.id}`}
+                              people={p.kind === "production" ? people : undefined}
                               values={{
                                 name: s.name,
                                 stage: s.stage,
@@ -110,6 +119,8 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                                 offset_days: s.offset_days,
                                 captura: s.tags.includes(CAPTURA_TAG),
                                 active: s.active,
+                                default_assignee_id: s.default_assignee_id,
+                                only_delivery: s.only_delivery,
                               }}
                             />
                             <RemoveStep stepId={s.id} name={s.name} />
@@ -125,7 +136,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
               <details className="mt-4 border-t border-line pt-4">
                 <summary className="cursor-pointer text-sm text-accent hover:underline">Add a step</summary>
                 <div className="mt-3 rounded-lg border border-line p-3">
-                  <StepForm playbookId={p.id} stages={stages} listId={`stages-new-${p.id}`} />
+                  <StepForm playbookId={p.id} stages={stages} listId={`stages-new-${p.id}`} people={p.kind === "production" ? people : undefined} />
                 </div>
               </details>
             </Card>

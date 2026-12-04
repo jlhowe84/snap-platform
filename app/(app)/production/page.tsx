@@ -163,8 +163,8 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         </p>
       )}
       <p className="mt-3 text-xs text-muted">
-        A job moves to the next column when the tasks of its stage are done, and to At the lab when its last task is done. Press Done on a card to finish
-        its next task.
+        A job moves to the next column when the steps of its stage are done, and to At the lab when its last step is done. Press Done on a card to finish
+        its next step, or open the job to see every step.
       </p>
     </>
   );
@@ -190,12 +190,12 @@ type FolderSeen = { import_done_at: string | null; upload_done_at: string | null
 function StageCard({ card: c, seen, folder }: { card: BoardCard; seen?: FolderSeen; folder: FolderState | null }) {
   return (
     <li className="rounded-lg border border-line bg-surface p-3 text-sm">
-      <Link href={`/jobs/${c.job.id}#tasks`} className="font-medium hover:text-accent">
+      <Link href={`/production/${c.job.id}`} className="font-medium hover:text-accent">
         {c.job.name}
       </Link>
       <p className="mt-0.5 text-muted">
         {c.lastDay ? `Photo day ${formatDate(c.lastDay)}` : "No photo day"}
-        {c.total ? ` · ${c.done} of ${c.total} tasks done` : ""}
+        {c.total ? ` · ${c.done} of ${c.total} steps done` : ""}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {c.daysInStage !== null && <Pill>{c.daysInStage === 0 ? "Here since today" : `Here ${c.daysInStage} ${c.daysInStage === 1 ? "day" : "days"}`}</Pill>}

@@ -15,9 +15,20 @@ export type StepState = { ok: boolean; message: string } | null;
 
 const PROBLEM = "A step needs a name. Days must be a whole number from 0 to 365.";
 
+type Client = Awaited<ReturnType<typeof createClient>>;
+
+// A default owner has to be someone active on this company's staff. RLS shows
+// no profile from another company, so a visible one is enough.
+async function ownerProblem(supabase: Client, id: string | undefined): Promise<string | null> {
+  if (!id) return null;
+  const { data } = await supabase.from("profiles").select("id").eq("id", id).eq("active", true).maybeSingle();
+  return data ? null : "That person could not be found.";
+}
+
 function refresh() {
   revalidatePath("/settings/steps");
   revalidatePath("/jobs", "layout");
+  revalidatePath("/production", "layout");
 }
 
 export async function saveStep(stepId: string, _prev: StepState, form: FormData): Promise<StepState> {
@@ -27,6 +38,8 @@ export async function saveStep(stepId: string, _prev: StepState, form: FormData)
   const supabase = await createClient();
   const { data: step } = await supabase.from("playbook_steps").select("id, tags").eq("id", stepId).maybeSingle();
   if (!step) return { ok: false, message: "That step could not be found." };
+  const problem = await ownerProblem(supabase, parsed.data.default_assignee_id);
+  if (problem) return { ok: false, message: problem };
   const { error } = await supabase.from("playbook_steps").update(stepRow(parsed.data, step.tags)).eq("id", stepId);
   if (error) return { ok: false, message: "The step could not be saved." };
   refresh();
@@ -43,6 +56,8 @@ export async function addStep(playbookId: string, _prev: StepState, form: FormDa
     supabase.from("playbook_steps").select("position").eq("playbook_id", playbookId).order("position", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (!playbook) return { ok: false, message: "That list could not be found." };
+  const problem = await ownerProblem(supabase, parsed.data.default_assignee_id);
+  if (problem) return { ok: false, message: problem };
   const { error } = await supabase.from("playbook_steps").insert({
     company_id: viewer.companyId,
     playbook_id: playbookId,

@@ -392,7 +392,13 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
         <Card
           className="mb-6"
           title="Production"
-          action={office ? <Link href="/production" className="text-sm text-accent hover:underline">Production board</Link> : undefined}
+          action={
+            office ? (
+              <Link href={job.production_started_at ? `/production/${job.id}` : "/production"} className="text-sm text-accent hover:underline">
+                {job.production_started_at ? "Every production step" : "Production board"}
+              </Link>
+            ) : undefined
+          }
         >
           {stageIndex >= 0 && (
             <>

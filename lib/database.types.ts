@@ -4107,6 +4107,7 @@ export type Database = {
           active: boolean
           company_id: string
           created_at: string
+          default_assignee_id: string | null
           description: string | null
           evidence_rule: Json | null
           id: string
@@ -4114,6 +4115,7 @@ export type Database = {
           notion_page_id: string | null
           offset_days: number | null
           offset_text: string | null
+          only_delivery: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint: string | null
           playbook_id: string
           position: number
@@ -4126,6 +4128,7 @@ export type Database = {
           active?: boolean
           company_id: string
           created_at?: string
+          default_assignee_id?: string | null
           description?: string | null
           evidence_rule?: Json | null
           id?: string
@@ -4133,6 +4136,7 @@ export type Database = {
           notion_page_id?: string | null
           offset_days?: number | null
           offset_text?: string | null
+          only_delivery?: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint?: string | null
           playbook_id: string
           position: number
@@ -4145,6 +4149,7 @@ export type Database = {
           active?: boolean
           company_id?: string
           created_at?: string
+          default_assignee_id?: string | null
           description?: string | null
           evidence_rule?: Json | null
           id?: string
@@ -4152,6 +4157,7 @@ export type Database = {
           notion_page_id?: string | null
           offset_days?: number | null
           offset_text?: string | null
+          only_delivery?: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint?: string | null
           playbook_id?: string
           position?: number
@@ -4161,6 +4167,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "playbook_steps_default_assignee_id_fkey"
+            columns: ["default_assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "playbook_steps_company_id_fkey"
             columns: ["company_id"]

@@ -16,6 +16,10 @@ export const StepForm = z.object({
   when: z.enum(["before", "after"]),
   captura: z.boolean(),
   active: z.boolean(),
+  // Production steps only: who gets the task when production starts, and
+  // whether only jobs with one delivery method need the step.
+  default_assignee_id: z.preprocess(blank, z.uuid().optional()),
+  only_delivery: z.preprocess(blank, z.enum(["league_delivery", "mailer"]).optional()),
 });
 export type StepFormValues = z.infer<typeof StepForm>;
 
@@ -29,6 +33,8 @@ export function readStepForm(form: FormData) {
     when: form.get("when") ?? "before",
     captura: form.get("captura") === "on",
     active: form.get("active") === "on",
+    default_assignee_id: form.get("default_assignee_id"),
+    only_delivery: form.get("only_delivery"),
   });
 }
 
@@ -67,6 +73,8 @@ export function stepRow(v: StepFormValues, existingTags: string[] = []) {
     offset_text: offsetText(days),
     tags: withCapturaTag(existingTags, v.captura),
     active: v.active,
+    default_assignee_id: v.default_assignee_id ?? null,
+    only_delivery: v.only_delivery ?? null,
   };
 }
 
