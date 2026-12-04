@@ -22,7 +22,7 @@ export async function loadBoard(supabase: Client, today: string): Promise<{ jobs
   const { data: taskRows } = working.length
     ? await supabase
         .from("tasks")
-        .select("id, job_id, title, status, due_on, playbook_steps!inner(position, playbooks!inner(kind))")
+        .select("id, job_id, title, status, due_on, assignee_id, playbook_steps!inner(position, playbooks!inner(kind))")
         .in("job_id", working)
         .eq("playbook_steps.playbooks.kind", "production")
         .limit(10000)
@@ -33,6 +33,7 @@ export async function loadBoard(supabase: Client, today: string): Promise<{ jobs
     title: t.title,
     status: t.status,
     due_on: t.due_on,
+    assignee_id: t.assignee_id,
     position: Number(t.playbook_steps.position),
   }));
   return { jobs, working, board: buildBoard(jobs, tasks, today) };

@@ -33,6 +33,12 @@ export const EDITABLE_SETTINGS: { group: string; items: EditableSetting[] }[] = 
     ],
   },
   {
+    group: "Production",
+    items: [
+      { key: "production.stuck_days", label: "Stuck after", hint: "Days a job can sit in one production stage before the board marks it stuck.", min: 1, max: 60, unit: "days" },
+    ],
+  },
+  {
     group: "Agreement",
     items: [
       { key: "agreement.facility_fee_cap_usd", label: "Facility fee cap", hint: "The most SNAP covers per location. Matches the agreement text.", min: 0, max: 5000, unit: "dollars" },
