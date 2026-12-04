@@ -17,6 +17,7 @@ Needs Docker and `psql`. `scripts/e2e-db.sh` starts Supabase from
 | `booking-path` | Season board hold, portal link, coordinator signs, adds teams, schedule blocked until complete, submitted |
 | `support-path` | Customer email read from the mailbox, reply sent, test mode holds it to the test address; a drafted offer approved in the queue and sent |
 | `staffing-path` | Shifts added and published, taken on a phone, pay added, approved and marked paid |
+| `posing-path` | The office builds a posing gallery with pictures, the job picks it up by its sport, a crew member swipes through it on a phone, and the office switches it off for the job |
 | `help-path` | A parent books a makeup on a phone, gets the confirmation, cancels |
 | `test-set` | A finished support conversation is added to the agent test set; a run refuses cleanly with no Claude key |
 | `smoke` | Signed-out visitors go to sign in; the main staff pages load |

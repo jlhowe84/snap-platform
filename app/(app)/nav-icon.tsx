@@ -131,6 +131,14 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M8.5 8V5.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5V8M3.5 13h17" />
     </>
   ),
+  // Posing samples: a person in a frame
+  "/posing": (
+    <>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="2.5" />
+      <circle cx="12" cy="9.5" r="2.5" />
+      <path d="M7 20.5v-1.5a5 5 0 0 1 10 0v1.5" />
+    </>
+  ),
   // Owner home: a gauge
   "/owner": (
     <>

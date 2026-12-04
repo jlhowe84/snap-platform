@@ -34,6 +34,8 @@ export type FieldView = {
   };
   /** From the coordinator's planning form. Absent on an older database, null when no form exists. */
   planning?: { arrival_notes: string | null; contact_name: string | null; contact_phone: string | null } | null;
+  /** The job's posing gallery. Absent on an older database, null when the job shows none. */
+  posing?: { gallery: string; samples: { id: string; title: string | null; description: string | null; path: string | null }[] } | null;
   crew: { name: string; position: string; station: number | null; start_time: string | null; end_time: string | null; me: boolean; phone: string | null }[];
   kits: { code: string; station: number | null; status: string; cameras: string[] }[];
   contacts: { name: string; role: string; phone: string | null; email: string | null }[];

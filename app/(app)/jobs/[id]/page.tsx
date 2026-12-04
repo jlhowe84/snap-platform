@@ -47,6 +47,8 @@ import { AddNoteForm, DeleteNote } from "./notes-form";
 import { CombineForm } from "./combine-form";
 import { ConfirmButton } from "@/components/confirm-button";
 import { DayEditor, JobDetailsEditor, LinksEditor } from "./edit-forms";
+import { PosingChoiceForm } from "./posing-form";
+import { posingChoice } from "@/lib/posing/types";
 import { CheckNoPhotos } from "../../production/no-photos/forms";
 import { CaseList } from "../../production/no-photos/case-list";
 import { loadOfferStates } from "@/lib/production/offer-state";
@@ -157,6 +159,14 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     ? await supabase.from("organization_logos").select("storage_path, file_name, mime_type, uploaded_at, confirmed_at").eq("org_id", job.org_id).maybeSingle()
     : { data: null };
   const logoLink = logo ? await logoUrl(logo.storage_path, logo.file_name) : null;
+  // Posing samples: the galleries in use, how many samples each holds, and the one this job's sport gives.
+  const [{ data: posingRows }, { data: posingDefault }] = await Promise.all([
+    supabase.from("posing_galleries").select("id, name, posing_samples(count)").eq("active", true).order("name"),
+    supabase.rpc("job_posing_default", { p_job_id: id }),
+  ]);
+  const posingGalleries = (posingRows ?? []).map((g) => ({ id: g.id, name: g.name, samples: (g.posing_samples as { count: number }[])[0]?.count ?? 0 }));
+  const posingValue = posingChoice(job, posingGalleries.map((g) => g.id));
+  const posingShown = posingValue === "none" ? null : posingGalleries.find((g) => g.id === (posingValue === "auto" ? posingDefault : posingValue)) ?? null;
   const [{ data: moneyTerms }, { data: minSetting }, { data: readiness }, { data: clock }] = await Promise.all([
     job.org_id
       ? supabase.from("organization_terms").select("sponsorship, rebate, parent_discount, other_terms").eq("org_id", job.org_id).maybeSingle()
@@ -798,6 +808,25 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               );
               return office ? <JobDetailsEditor job={job} leagues={leagueOptions}>{facts}</JobDetailsEditor> : facts;
             })()}
+          </Card>
+
+          <Card
+            id="posing"
+            title="Posing samples"
+            action={office ? <Link href="/posing" className="text-sm text-accent hover:underline">Manage galleries</Link> : undefined}
+          >
+            <p className="mb-3 text-sm">
+              {posingShown ? (
+                <>
+                  The crew see the <span className="font-semibold">{posingShown.name}</span> gallery ({posingShown.samples} sample{posingShown.samples === 1 ? "" : "s"}) on their photo day page.
+                </>
+              ) : posingValue === "none" ? (
+                "Switched off for this job. The crew see no posing samples."
+              ) : (
+                <span className="text-muted">No gallery matches this job&apos;s sport ({job.sports.join(", ") || "none listed"}), so the crew see no posing samples.</span>
+              )}
+            </p>
+            {office && <PosingChoiceForm jobId={id} value={posingValue} galleries={posingGalleries} sportMatch={posingGalleries.find((g) => g.id === posingDefault)?.name ?? null} />}
           </Card>
 
           <Card

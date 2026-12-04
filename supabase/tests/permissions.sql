@@ -262,6 +262,17 @@ insert into public.kit_checklist_items (company_id, section, name, position, out
   ('a0000000-0000-0000-0000-00000000000a', 'Outdoor', 'Tent', 2, true);
 insert into public.camera_bodies (company_id, serial, letter, model, kit_id) values
   ('a0000000-0000-0000-0000-00000000000a', '1111111', 'A', 'Test body', '92000000-0000-0000-0000-0000000000a1');
+
+-- Posing samples. Company A has a soccer gallery (two samples) and a hockey one; company B has one.
+insert into public.posing_galleries (id, company_id, name, sports) values
+  ('94000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'Soccer', '{Soccer}'),
+  ('94000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'Hockey', '{Ice Hockey,Field Hockey}'),
+  ('94000000-0000-0000-0000-0000000000b1', 'b0000000-0000-0000-0000-00000000000b', 'Soccer', '{Soccer}');
+insert into public.posing_samples (company_id, gallery_id, position, title, description) values
+  ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000a1', 2, 'Team', 'Tall in the back'),
+  ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000a1', 1, 'Individual', 'Ball on the hip'),
+  ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000a2', 1, 'Stick', 'Stick across the knees'),
+  ('b0000000-0000-0000-0000-00000000000b', '94000000-0000-0000-0000-0000000000b1', 1, 'B', 'B');
 insert into public.kit_checkouts (company_id, job_id, photo_day_id, kit_id, station)
   select company_id, job_id, id, '92000000-0000-0000-0000-0000000000a1', 1 from public.photo_days where job_id = '40000000-0000-0000-0000-0000000000a1';
 
@@ -349,6 +360,8 @@ declare
     array['pay_line_changes',      '0','0','0','0','0','0','0','0'],
     array['kits',                  '2','2','2','2','0','0','0','1'],
     array['kit_checklist_items',   '2','2','2','2','0','0','0','0'],
+    array['posing_galleries',      '2','2','2','2','0','0','0','1'],
+    array['posing_samples',        '3','3','3','3','0','0','0','1'],
     array['camera_bodies',         '1','1','1','1','0','0','0','0'],
     array['kit_checkouts',         '1','1','1','1','0','0','0','0'],
     array['crew_private',          '1','1','0','0','0','0','0','0'],
@@ -1448,6 +1461,41 @@ select t.count_is($$select count(*) from fv_days where job_id = '40000000-0000-0
 select t.count_is($$select count(*) from fv_days d, jsonb_array_elements(public.field_view(d.id) -> 'crew') c where d.job_id = '40000000-0000-0000-0000-0000000000a1' and c ->> 'phone' is not null$$, 0, 'crew do not see each other''s phone numbers');
 select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and jsonb_array_length(public.field_view(d.id) -> 'kits') = 1 and jsonb_array_length(public.field_view(d.id) -> 'contacts') = 1$$, 1, 'the field view carries the kits and the league contact');
 select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and (public.field_view(d.id) -> 'planning') ? 'arrival_notes' and (public.field_view(d.id) -> 'planning') ? 'contact_phone'$$, 1, 'the field view carries the planning answers for the crew');
+-- Posing samples on the day page, and who keeps the galleries.
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and public.field_view(d.id) -> 'posing' = 'null'::jsonb$$, 1, 'a job with no sport shows no posing samples');
+reset role;
+update public.jobs set sports = '{Lacrosse, soccer }' where id = '40000000-0000-0000-0000-0000000000a1';
+select t.login('crew');
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and public.field_view(d.id) #>> '{posing,gallery}' = 'Soccer' and public.field_view(d.id) #>> '{posing,samples,0,title}' = 'Individual' and jsonb_array_length(public.field_view(d.id) #> '{posing,samples}') = 2$$, 1, 'crew see the gallery for the job''s sport, in order');
+select t.count_is($$select count(*) from public.posing_galleries$$, 0, 'crew read no gallery tables');
+select t.count_is($$select count(*) from public.posing_samples$$, 0, 'crew read no samples directly');
+select t.fails($$insert into public.posing_galleries (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', 'Crew gallery')$$, 'crew cannot add a gallery');
+select t.login('support');
+select t.fails($$insert into public.posing_samples (company_id, gallery_id, title) values ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000a1', 'x')$$, 'support cannot add a sample');
+select t.count_is($$with u as (update public.posing_samples set title = 'x' returning 1) select count(*) from u$$, 0, 'support cannot edit a sample');
+select t.count_is($$with d as (delete from public.posing_galleries returning 1) select count(*) from d$$, 0, 'support cannot delete a gallery');
+select t.count_is($$select count(*) from public.jobs where public.job_posing_default(id) = '94000000-0000-0000-0000-0000000000a1'$$, 1, 'staff can ask which gallery a job''s sport gives');
+select t.login('coord');
+select t.count_is($$select count(*) from public.jobs where public.job_posing_default(id) is not null$$, 0, 'a coordinator cannot ask');
+select t.fails($$insert into public.posing_galleries (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', 'Coord gallery')$$, 'a coordinator cannot add a gallery');
+select t.login('office');
+select t.works($$update public.jobs set posing_gallery_id = '94000000-0000-0000-0000-0000000000a2' where id = '40000000-0000-0000-0000-0000000000a1'$$, 'office picks another gallery for a job');
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and public.field_view(d.id) #>> '{posing,gallery}' = 'Hockey'$$, 1, 'the office''s pick wins over the sport');
+select t.fails($$update public.jobs set posing_gallery_id = '94000000-0000-0000-0000-0000000000b1' where id = '40000000-0000-0000-0000-0000000000a1'$$, 'a job cannot use another company''s gallery');
+select t.works($$update public.posing_galleries set active = false where id = '94000000-0000-0000-0000-0000000000a2'$$, 'office switches a gallery off');
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and public.field_view(d.id) #>> '{posing,gallery}' = 'Soccer'$$, 1, 'a gallery switched off falls back to the sport');
+select t.works($$update public.jobs set posing_off = true where id = '40000000-0000-0000-0000-0000000000a1'$$, 'office turns posing samples off for a job');
+select t.count_is($$select count(*) from fv_days d where d.job_id = '40000000-0000-0000-0000-0000000000a1' and public.field_view(d.id) -> 'posing' = 'null'::jsonb$$, 1, 'a job with samples off shows none');
+select t.works($$insert into public.posing_samples (company_id, gallery_id, position, title, storage_path, mime_type, size_bytes) values ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000a1', 3, 'Photo', 'a0000000-0000-0000-0000-00000000000a/94000000-0000-0000-0000-0000000000a1/x.jpg', 'image/jpeg', 1000)$$, 'office adds a sample with a picture');
+select t.fails($$update public.posing_samples set storage_path = 'b0000000-0000-0000-0000-00000000000b/94000000-0000-0000-0000-0000000000b1/x.jpg' where title = 'Photo'$$, 'a sample cannot point at another gallery''s folder');
+select t.fails($$insert into public.posing_samples (company_id, gallery_id, title) values ('a0000000-0000-0000-0000-00000000000a', '94000000-0000-0000-0000-0000000000b1', 'x')$$, 'a sample cannot join another company''s gallery');
+select t.fails($$insert into public.posing_galleries (company_id, name) values ('b0000000-0000-0000-0000-00000000000b', 'Sneaky')$$, 'office cannot add a gallery to another company');
+select t.fails($$insert into public.posing_galleries (company_id, name) values ('a0000000-0000-0000-0000-00000000000a', ' soccer')$$, 'two galleries cannot share a name');
+select t.count_is($$with d as (delete from public.posing_samples where title = 'Photo' returning 1) select count(*) from d$$, 1, 'office removes a sample');
+select t.count_is($$with d as (delete from public.posing_galleries where id = '94000000-0000-0000-0000-0000000000a2' returning 1) select count(*) from d$$, 1, 'office removes a gallery');
+select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and posing_gallery_id is null$$, 1, 'and the job that picked it lets go');
+reset role;
+update public.jobs set sports = '{}', posing_off = false where id = '40000000-0000-0000-0000-0000000000a1';
 select t.login('office');
 select t.count_is($$select count(*) from fv_days where public.field_view(id) is null$$, 0, 'staff open any day''s field view');
 select t.login('coord');

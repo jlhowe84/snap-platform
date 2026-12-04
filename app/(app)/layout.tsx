@@ -78,6 +78,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         { href: "/crew", label: "Crew", show: office },
         { href: "/crew/pay", label: "Crew pay", show: admin },
         { href: "/gear", label: "Gear", show: office },
+        { href: "/posing", label: "Posing samples", show: office },
       ],
     },
     {
