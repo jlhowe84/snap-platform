@@ -25,7 +25,6 @@ export type CrewDetails = {
   state: string | null;
   positions: string[];
   level: number | null;
-  active: boolean;
   notes: string | null;
 };
 
@@ -76,10 +75,6 @@ export function DetailsForm({ crew }: { crew: CrewDetails | null }) {
             <option value="">No Level</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Level {n}</option>)}
           </select>
-        </label>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input type="checkbox" name="active" defaultChecked={crew?.active ?? true} />
-          Active (gets shift offers)
         </label>
       </div>
       <label className={label}>

@@ -10,6 +10,8 @@ import { POSITION_LABEL } from "@/lib/staffing/plan";
 import { crewPhotoUrls } from "@/lib/staffing/photos";
 import { formatUsMobile } from "@/lib/sms/phone";
 import { removeCrewPhoto, removePayRate } from "../actions";
+import { crewHistory, deleteBlockers, listWords } from "@/lib/crew/remove";
+import { ArchiveButton, DeleteButton, RestoreButton } from "./remove-forms";
 import { PayForm } from "./pay-form";
 import { DetailsForm, PhotoUpload, PrivateForm } from "./profile-forms";
 import { SubmitButton } from "@/components/submit-button";
@@ -51,6 +53,8 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
     supabase.from("text_messages").select("id, body, status, created_at").eq("crew_member_id", id).order("created_at", { ascending: false }).limit(5),
   ]);
   const photo = c.photo_path ? photos.get(c.photo_path) : undefined;
+  // Only the owner and admins delete, and only they can count pay lines.
+  const blockers = pay ? deleteBlockers(await crewHistory(supabase, c.id)) : null;
   const status = signinStatus(c);
   const sorted = [...(shifts ?? [])].sort((a, b) => a.photo_days.date.localeCompare(b.photo_days.date));
   const coming = sorted.filter((s) => s.photo_days.date >= today);
@@ -72,7 +76,7 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <PageHeader eyebrow={c.active ? "Crew" : "Crew, inactive"} title={c.full_name} />
+          <PageHeader eyebrow={c.active ? "Crew" : "Crew, archived"} title={c.full_name} />
           <div className="-mt-3 flex flex-wrap items-center gap-2">
             {c.positions.map((p) => <Pill key={p}>{POSITION_LABEL[p] ?? p}</Pill>)}
             {c.level != null && <Pill tone="accent">Level {c.level}</Pill>}
@@ -101,7 +105,6 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
               state: c.state,
               positions: c.positions,
               level: c.level,
-              active: c.active,
               notes: c.notes,
             }}
           />
@@ -134,7 +137,7 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
                     : status === "no_email"
                       ? "Add an email address in Details, then send them an invite."
                       : status === "inactive"
-                        ? "Inactive crew cannot sign in."
+                        ? "Archived crew cannot sign in."
                         : "Not invited yet. The invite emails them a link to choose a password; after that they sign in with this email."}
             </p>
             {canInvite(c) && (
@@ -162,6 +165,24 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
                   </li>
                 ))}
               </ul>
+            )}
+          </Card>
+          <Card title={c.active ? "Archive" : "Archived"}>
+            <p className="text-sm">
+              {c.active
+                ? "Archive someone who no longer works for you. They leave the crew list and the shift pickers, get no offers or texts, and cannot sign in. Their shifts and pay stay on record, and you can restore them any time."
+                : "They are off the crew list and the shift pickers, get no offers or texts, and cannot sign in. Their shifts and pay are still on record."}
+            </p>
+            <div className="mt-3 flex flex-wrap items-start gap-2">
+              {c.active ? <ArchiveButton crewId={c.id} name={c.full_name} comingShifts={coming.length} /> : <RestoreButton crewId={c.id} />}
+              {blockers && blockers.length === 0 && <DeleteButton crewId={c.id} name={c.full_name} />}
+            </div>
+            {blockers && (
+              <p className="mt-3 text-xs text-muted">
+                {blockers.length === 0
+                  ? "Nothing is on record for them, so they can also be deleted for good. Use that for a duplicate or someone added by mistake."
+                  : `They cannot be deleted because they have ${listWords(blockers)} on record.`}
+              </p>
             )}
           </Card>
           {pay && (
