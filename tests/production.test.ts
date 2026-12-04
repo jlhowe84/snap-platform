@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoard, type BoardJob, type BoardTask } from "@/lib/production/board";
+import { buildBoard, filterBoard, filterIsOn, isStuck, NO_ONE, type BoardFilter, type BoardJob, type BoardTask } from "@/lib/production/board";
 
 const job = (over: Partial<BoardJob>): BoardJob => ({
   id: "j1",
@@ -71,5 +71,54 @@ describe("production board", () => {
       "2027-04-15",
     );
     expect(b.stages[0].cards.map((c) => c.job.id)).toEqual(["long", "short"]);
+  });
+
+  describe("filters", () => {
+    const none: BoardFilter = { who: null, late: false, stuck: false, lab: null };
+    const board = buildBoard(
+      [
+        job({ id: "mine", lab: "alkit", production_stage_since: "2027-04-14T00:00:00Z" }),
+        job({ id: "theirs", lab: "marco", production_stage_since: "2027-04-02T00:00:00Z" }),
+        job({ id: "nobody", lab: "alkit", production_stage_since: "2027-04-13T00:00:00Z" }),
+        job({ id: "ready", status: "planning", days: ["2027-04-10"] }),
+        job({ id: "lab-a", status: "at_lab", lab: "alkit" }),
+        job({ id: "lab-m", status: "at_lab", lab: "marco" }),
+      ],
+      [
+        task({ id: "1", job_id: "mine", assignee_id: "me", due_on: "2027-04-10" }),
+        task({ id: "2", job_id: "theirs", assignee_id: "ray", due_on: "2027-04-20" }),
+        task({ id: "3", job_id: "nobody", assignee_id: null }),
+      ],
+      "2027-04-15",
+    );
+    const ids = (f: Partial<BoardFilter>) => filterBoard(board, { ...none, ...f }, 5).stages[0].cards.map((c) => c.job.id).sort();
+
+    it("keeps everything when nothing is picked", () => {
+      expect(ids({})).toEqual(["mine", "nobody", "theirs"]);
+      expect(filterIsOn(none)).toBe(false);
+      expect(filterIsOn({ ...none, stuck: true })).toBe(true);
+    });
+
+    it("narrows by who owns the next step, past due, stuck and lab", () => {
+      expect(ids({ who: "me" })).toEqual(["mine"]);
+      expect(ids({ who: NO_ONE })).toEqual(["nobody"]);
+      expect(ids({ late: true })).toEqual(["mine"]);
+      expect(ids({ stuck: true })).toEqual(["theirs"]);
+      expect(ids({ lab: "alkit" })).toEqual(["mine", "nobody"]);
+      expect(ids({ lab: "alkit", who: "ray" })).toEqual([]);
+    });
+
+    it("narrows the lab column by lab only and never hides jobs ready to start", () => {
+      const f = filterBoard(board, { ...none, who: "me", lab: "marco" }, 5);
+      expect(f.atLab.map((c) => c.job.id)).toEqual(["lab-m"]);
+      expect(f.ready.map((c) => c.job.id)).toEqual(["ready"]);
+      expect(filterBoard(board, { ...none, who: "me" }, 5).atLab).toHaveLength(2);
+    });
+
+    it("calls a job stuck from the set number of days", () => {
+      const [card] = board.stages[0].cards.filter((c) => c.job.id === "nobody");
+      expect(isStuck(card, 5)).toBe(false);
+      expect(isStuck(card, 2)).toBe(true);
+    });
   });
 });

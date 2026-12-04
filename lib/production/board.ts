@@ -26,6 +26,8 @@ export type BoardTask = {
   status: string;
   due_on: string | null;
   position: number;
+  /** Who the step is given to, when the page read it. */
+  assignee_id?: string | null;
 };
 
 export type BoardCard = {
@@ -88,4 +90,45 @@ export function buildBoard(jobs: BoardJob[], tasks: BoardTask[], today: string):
     .filter((c) => c.job.status === "at_lab")
     .sort((a, b) => (a.lastDay ?? "9").localeCompare(b.lastDay ?? "9") || a.job.name.localeCompare(b.job.name));
   return { ready, stages, atLab };
+}
+
+/** What the filter bar narrows the board to. Every part is optional. */
+export type BoardFilter = {
+  /** A person's id, or NO_ONE for jobs whose next step is given to nobody. */
+  who: string | null;
+  late: boolean;
+  stuck: boolean;
+  lab: string | null;
+};
+
+export const NO_ONE = "none";
+/** Days in one stage before a job is called stuck, unless the company's setting says otherwise. */
+export const STUCK_DAYS_DEFAULT = 5;
+export const STUCK_DAYS_SETTING = "production.stuck_days";
+
+export function isStuck(c: BoardCard, stuckDays: number): boolean {
+  return c.daysInStage !== null && c.daysInStage >= stuckDays;
+}
+
+/**
+ * The board with only the cards the filter keeps. Whose, past due and stuck
+ * are about work in hand, so they narrow the stage columns only; the lab
+ * narrows the lab column too. Jobs ready to start are never hidden: nobody
+ * owns them yet.
+ */
+export function filterBoard(board: Board, f: BoardFilter, stuckDays: number): Board {
+  const keep = (c: BoardCard) =>
+    (f.who === null || (f.who === NO_ONE ? c.next !== null && !c.next.assignee_id : c.next?.assignee_id === f.who)) &&
+    (!f.late || c.late > 0) &&
+    (!f.stuck || isStuck(c, stuckDays)) &&
+    (f.lab === null || c.job.lab === f.lab);
+  return {
+    ready: board.ready,
+    stages: board.stages.map((s) => ({ stage: s.stage, cards: s.cards.filter(keep) })),
+    atLab: f.lab === null ? board.atLab : board.atLab.filter((c) => c.job.lab === f.lab),
+  };
+}
+
+export function filterIsOn(f: BoardFilter): boolean {
+  return f.who !== null || f.late || f.stuck || f.lab !== null;
 }
