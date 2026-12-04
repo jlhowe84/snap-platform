@@ -9,6 +9,8 @@ import { formatDate, formatTime } from "@/lib/dates";
 import { POSITION_LABEL } from "@/lib/staffing/plan";
 import { bySection, placeOf, telHref, type FieldView } from "@/lib/gear/field";
 import { PrintButton } from "./print-button";
+import { PosingSamples } from "./posing-samples";
+import { posingUrls } from "@/lib/posing/files";
 
 export const metadata: Metadata = { title: "Field view" };
 
@@ -35,6 +37,9 @@ export default async function FieldViewPage({ params }: PageProps<"/field/[dayId
   const v = data as unknown as FieldView;
   const place = placeOf(v.day);
   const stations = [...new Set(v.schedule.map((s) => s.station))].sort((a, b) => a - b);
+  // The field view has already decided this person may see the day, so the server signs the picture links.
+  const posingLinks = v.posing ? await posingUrls(v.posing.samples.map((s) => s.path)) : null;
+  const posing = v.posing?.samples.map((s) => ({ id: s.id, title: s.title, description: s.description, url: posingLinks?.get(s.path ?? "") ?? null })) ?? [];
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 print:max-w-none print:space-y-2">
@@ -131,6 +136,14 @@ export default async function FieldViewPage({ params }: PageProps<"/field/[dayId
           <p className="text-sm text-muted">Nobody booked yet.</p>
         )}
       </Section>
+
+      {v.posing && (
+        <div className="print:hidden">
+          <Section title="Posing samples">
+            <PosingSamples gallery={v.posing.gallery} samples={posing} />
+          </Section>
+        </div>
+      )}
 
       <Section title="Kits">
         {v.kits.length ? (

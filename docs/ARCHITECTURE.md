@@ -145,6 +145,20 @@ database id is setting `notion.jobs_database_id`.
 - At cutover, set `notion.sync_enabled` to false. The schedule does nothing
   and the link on Jobs goes away.
 
+## Posing samples
+
+`posing_galleries` holds one gallery of example poses per sport, and
+`posing_samples` its pictures in order, each with an optional title and a
+description. The office keeps them at `/posing`; pictures sit in the private
+`posing-samples` bucket (no policies: the server hands out one-time upload
+links and signs the links for reading) and are shrunk in the browser before
+upload. A job shows the gallery whose `sports` list names one of the job's
+sports, unless the office picks another gallery (`jobs.posing_gallery_id`) or
+none (`jobs.posing_off`) on the job page; `private.job_posing_gallery()` is
+the one place that rule lives. Crew never read the tables: `field_view()`
+carries the gallery for the day they work, and the day page opens it in a
+full-screen viewer that swipes with the browser's own scroll snapping.
+
 ## Seasons
 
 Season is never stored. It is derived from a job's earliest photo day by

@@ -2122,6 +2122,8 @@ export type Database = {
           notion_page_id: string | null
           order_deadline: string | null
           org_id: string | null
+          posing_gallery_id: string | null
+          posing_off: boolean
           production_stage:
             | Database["public"]["Enums"]["production_stage"]
             | null
@@ -2163,6 +2165,8 @@ export type Database = {
           notion_page_id?: string | null
           order_deadline?: string | null
           org_id?: string | null
+          posing_gallery_id?: string | null
+          posing_off?: boolean
           production_stage?:
             | Database["public"]["Enums"]["production_stage"]
             | null
@@ -2204,6 +2208,8 @@ export type Database = {
           notion_page_id?: string | null
           order_deadline?: string | null
           org_id?: string | null
+          posing_gallery_id?: string | null
+          posing_off?: boolean
           production_stage?:
             | Database["public"]["Enums"]["production_stage"]
             | null
@@ -2239,6 +2245,13 @@ export type Database = {
             columns: ["org_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_posing_gallery_id_fkey"
+            columns: ["posing_gallery_id"]
+            isOneToOne: false
+            referencedRelation: "posing_galleries"
             referencedColumns: ["id"]
           },
         ]
@@ -4232,6 +4245,101 @@ export type Database = {
           },
         ]
       }
+      posing_galleries: {
+        Row: {
+          active: boolean
+          company_id: string
+          created_at: string
+          id: string
+          name: string
+          sports: string[]
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          company_id: string
+          created_at?: string
+          id?: string
+          name: string
+          sports?: string[]
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          company_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          sports?: string[]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "posing_galleries_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      posing_samples: {
+        Row: {
+          company_id: string
+          created_at: string
+          description: string | null
+          gallery_id: string
+          id: string
+          mime_type: string | null
+          position: number
+          size_bytes: number | null
+          storage_path: string | null
+          title: string | null
+          updated_at: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          description?: string | null
+          gallery_id: string
+          id?: string
+          mime_type?: string | null
+          position?: number
+          size_bytes?: number | null
+          storage_path?: string | null
+          title?: string | null
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          description?: string | null
+          gallery_id?: string
+          id?: string
+          mime_type?: string | null
+          position?: number
+          size_bytes?: number | null
+          storage_path?: string | null
+          title?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "posing_samples_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "posing_samples_gallery_id_fkey"
+            columns: ["gallery_id"]
+            isOneToOne: false
+            referencedRelation: "posing_galleries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       prepay_photo_cases: {
         Row: {
           cleared_at: string | null
@@ -6015,6 +6123,7 @@ export type Database = {
         Args: { p_company: string; p_integration: string }
         Returns: string
       }
+      job_posing_default: { Args: { p_job_id: string }; Returns: string }
       kb_search: {
         Args: {
           p_limit?: number
