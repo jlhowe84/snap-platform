@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireStaff } from "@/lib/auth";
+import { DESK_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill, cx } from "@/components/ui";
 import { NOTICE_KINDS, NOTICE_LABEL, isNoticeKind } from "@/lib/notices";
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Notices" };
 const quiet = "rounded-lg border border-line px-2.5 py-1 text-sm hover:border-accent hover:text-accent";
 
 export default async function NoticesPage() {
-  const viewer = await requireStaff();
+  const viewer = await requireStaff(DESK_ROLES);
   const supabase = await createClient();
   const [{ data: notices }, { data: mutes }] = await Promise.all([
     supabase.from("notices").select("id, kind, title, detail, href, read_at, created_at").order("created_at", { ascending: false }).limit(100),

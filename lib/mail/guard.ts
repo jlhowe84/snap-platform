@@ -2,6 +2,7 @@
 // mail.test_mode setting is true (the default, and the rule for the whole
 // prototype phase), every recipient is replaced by mail.test_recipient and the
 // original addresses go into the subject line, so nothing reaches a customer.
+// The single exception is guardSigninMail, below.
 
 export type OutgoingMail = {
   to: string[];
@@ -35,6 +36,22 @@ export function guardMail<T extends OutgoingMail>(mail: T, settings: MailSetting
     bcc: [],
     subject: `[TEST to ${original.join(", ") || "nobody"}] ${mail.subject}`,
   };
+}
+
+/**
+ * The one exception to test mode (Josh, 2026-12-04): a sign-in code or a
+ * password reset link goes to the crew member's own address even while test
+ * mode is on. It is safe to let through because of who can get one, which
+ * lib/crew-signin/server.ts decides before it calls this: an active crew
+ * member the office has invited (or who has signed in), who has just asked
+ * for it on the sign-in page. It is one message to one address, never a
+ * customer. Anything that is not exactly that shape gets the ordinary guard.
+ * Sign-in invites are not covered: the office sends those, and they are held
+ * to the test address like all other mail.
+ */
+export function guardSigninMail<T extends OutgoingMail>(mail: T, settings: MailSettings): T {
+  const alone = mail.to.length === 1 && !(mail.cc?.length) && !(mail.bcc?.length);
+  return alone ? mail : guardMail(mail, settings);
 }
 
 /**

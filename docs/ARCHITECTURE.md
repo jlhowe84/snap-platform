@@ -3,7 +3,7 @@
 ## Stack
 
 Next.js 16 (App Router) on Vercel, Supabase Postgres (project `snap-platform`,
-us-east-1), Supabase Auth with Google sign-in, Tailwind v4.
+us-east-1), Supabase Auth (Google for the office, email for crew), Tailwind v4.
 
 ## Tenancy and access
 
@@ -26,6 +26,34 @@ data. The RLS policies use helpers in the `private` schema
 (`current_company_id()`, `has_role()`, `is_staff()`), which the Data API never
 exposes. `supabase/tests/permissions.sql` checks the full read matrix and the
 write rules for every role; run it with `npm run test:db`.
+
+### Crew sign-in by email
+
+The office signs in with Google Workspace. Photo crew have their own email
+addresses, so they sign in on the same page with an email and password, or a
+one-time code emailed to them (`lib/crew-signin/`, `app/login`, `app/welcome`).
+
+- Only people on the crew list get in. The office presses Send sign-in invite
+  on a crew member (or ticks several on `/crew/sign-in`). That writes a staff
+  invite with the crew role and emails a link to `/welcome/<token>`, where the
+  crew member chooses a password. The link works for 7 days, is stored only
+  as a hash in `crew_signin_mail` (service role only), and is used when the
+  password is saved, not when the page is opened.
+- The sign-in page emails a code or a Forgot password link only to an active
+  crew member who was invited or has signed in, and says the same words
+  whether or not the address is known. Codes and resets are held to one a
+  minute and five an hour per person.
+- The platform writes and sends these three emails itself
+  (`crew.signin_invite`, `crew.signin_code`, `crew.password_reset` in the
+  message catalog), so they pass the mail guard. In test mode the invite is
+  held to the test address; a code or a reset is the one exception and goes
+  to the crew member's own address (`guardSigninMail`). Nothing depends on
+  Supabase's own mailer or email templates. The code is the one Supabase Auth
+  makes for a magic link (`generateLink`), checked with `verifyOtp`.
+- Supabase Auth needs the Email provider on with "Confirm email" on. The
+  server never calls sign-up: accounts are made with the admin API for crew on
+  the list. An account someone opened in a crew member's name and never
+  confirmed has its password replaced before any code or link goes out.
 
 Hardening on top of Supabase defaults: anon has no table, sequence or function
 grants; TRUNCATE, TRIGGER and REFERENCES are revoked from authenticated (they
@@ -60,7 +88,9 @@ pause switch; `agent_actions` records every proposal and run;
 ## Mail
 
 `lib/mail/guard.ts` rewrites every recipient to `mail.test_recipient` while
-`mail.test_mode` is true. Both are company settings, not code.
+`mail.test_mode` is true. Both are company settings, not code. The one
+exception is `guardSigninMail`: a sign-in code or password reset that an
+invited crew member asked for goes to their own address.
 
 `lib/mail/send.ts` is the only place a message leaves. It sends an approved
 row of `agent_actions` through Gmail from an allowed mailbox
@@ -338,7 +368,9 @@ step tags, so re-tag the steps after one.
 
 ## Notices
 
-`/notices` is each person's own list. A notice is one row in `notices`,
+Notices are for the office (owner, admin, office, support). Crew get none:
+`private.notify` writes nothing for someone who is crew only, and the page
+and its menu item are closed to them. `/notices` is each person's own list. A notice is one row in `notices`,
 written only by triggers through `private.notify()`, which skips the person
 who did the thing, inactive people and any kind they turned off
 (`notice_mutes`). Three kinds exist: a task someone else assigned you, a

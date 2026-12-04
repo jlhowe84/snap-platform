@@ -22,6 +22,7 @@ export default async function CrewPage() {
     <>
       <PageHeader eyebrow="People" title="Crew">
         {hasAnyRole(viewer, ADMIN_ROLES) && <ButtonLink href="/crew/pay" variant="ghost">Crew pay</ButtonLink>}
+        <ButtonLink href="/crew/sign-in" variant="ghost">Crew sign-in</ButtonLink>
         <ButtonLink href="/crew/new">Add crew member</ButtonLink>
       </PageHeader>
       <Card>

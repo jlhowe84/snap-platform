@@ -2093,6 +2093,28 @@ select t.count_is($$with u as (update public.profiles set signature_html = '<div
 select t.fails($$update public.profiles set signature_html = repeat('x', 9000) where id = auth.uid()$$, 'a signature has a length limit');
 select t.login('admin');
 select t.count_is($$with u as (update public.profiles set signature_html = '<div>Team</div>' where id = '10000000-0000-0000-0000-000000000004' returning 1) select count(*) from u$$, 1, 'an admin sets a team member''s signature');
+-- Crew sign-in mail (invite and reset links, emailed codes) belongs to the server alone.
+reset role;
+insert into public.crew_signin_mail (company_id, crew_member_id, kind, token_hash, expires_at)
+  select company_id, id, 'invite', 'signin-hash-1', now() + interval '7 days' from public.crew_members where full_name = 'Crew A';
+select t.login('owner');
+select t.fails($$select count(*) from public.crew_signin_mail$$, 'the owner cannot read sign-in links');
+select t.login('office');
+select t.fails($$insert into public.crew_signin_mail (company_id, crew_member_id, kind) select company_id, id, 'code' from public.crew_members limit 1$$, 'office cannot write sign-in mail rows');
+select t.login('crew');
+select t.fails($$select count(*) from public.crew_signin_mail$$, 'crew cannot read sign-in links');
+select t.fails($$update public.crew_signin_mail set used_at = null$$, 'crew cannot reopen a used link');
+select t.count_is($$with u as (update public.crew_members set login_invited_at = now() returning 1) select count(*) from u$$, 0, 'crew cannot mark themselves invited');
+select t.login('anon');
+select t.fails($$select count(*) from public.crew_signin_mail$$, 'anon cannot read sign-in links');
+reset role;
+select t.fails($$insert into public.crew_signin_mail (company_id, crew_member_id, kind) select company_id, id, 'invite' from public.crew_members limit 1$$, 'a link row needs its hash and an end date');
+-- Notices are for the office: a task given to someone who is crew only writes none.
+select t.login('office');
+select t.works($$insert into public.tasks (company_id, title, assignee_id) select 'a0000000-0000-0000-0000-00000000000a', 'Bring the spare backdrop', id from t.who where name = 'crew'$$, 'office gives a crew member a task');
+reset role;
+select t.count_is($$select count(*) from public.notices n join t.who w on w.id = n.profile_id where w.name = 'crew'$$, 0, 'crew get no notices');
+select t.count_is($$select count(*) from public.notices n where not exists (select 1 from public.profile_roles r where r.profile_id = n.profile_id and r.role in ('owner', 'admin', 'office', 'support'))$$, 0, 'every notice belongs to someone in the office');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;
