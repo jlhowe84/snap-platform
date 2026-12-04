@@ -4,7 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill } from "@/components/ui";
 import { formatDate, formatTime } from "@/lib/dates";
-import { POSITION_LABEL } from "@/lib/staffing/plan";
+import { POSITION_LABEL, clashingShift } from "@/lib/staffing/plan";
 import { consentWording } from "@/lib/sms/crew";
 import { formatUsMobile, toUsMobile } from "@/lib/sms/phone";
 import { Answer } from "./answer";
@@ -56,6 +56,22 @@ function Shift({ s, children }: { s: Row; children?: React.ReactNode }) {
   );
 }
 
+// The buttons on an open shift, or why it cannot be taken: a person cannot be
+// in two places at once, so a shift that overlaps one they hold is shown with
+// the reason. The database refuses it too (respond_to_shift).
+function Offer({ s, mine }: { s: Row; mine: Row[] }) {
+  const clash = clashingShift(s, mine);
+  if (!clash) return <Answer shiftId={s.shift_id} />;
+  const times = [formatTime(clash.start_time), formatTime(clash.end_time)].filter(Boolean).join(" to ");
+  return (
+    <p className="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
+      You can&apos;t take this one. You already have a shift at this time: {(POSITION_LABEL[clash.position] ?? clash.position).toLowerCase()} at{" "}
+      {clash.location_name ?? clash.job_name}
+      {times && `, ${times}`}. To switch, call or text the office.
+    </p>
+  );
+}
+
 // The crew phone page: offers open to me, then my coming shifts.
 export default async function ShiftsPage() {
   const viewer = await requireStaff(["crew"]);
@@ -102,7 +118,7 @@ export default async function ShiftsPage() {
           <ul className="space-y-3">
             {offered.map((s) => (
               <Shift key={s.shift_id} s={s}>
-                <Answer shiftId={s.shift_id} />
+                <Offer s={s} mine={mine} />
               </Shift>
             ))}
           </ul>

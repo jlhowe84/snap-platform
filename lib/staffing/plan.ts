@@ -92,6 +92,23 @@ export function staffingSummary(shifts: ShiftCount[]) {
   return { total: live.length, filled, open: live.length - filled - drafts, drafts };
 }
 
+export type ShiftTime = { date: string; start_time: string | null; end_time: string | null };
+
+/**
+ * The shift a crew member already holds that an open one would clash with:
+ * same date and the times overlap. A shift missing a start or end time counts
+ * as the whole day, the same rule respond_to_shift() enforces in the database.
+ */
+export function clashingShift<T extends ShiftTime>(offer: ShiftTime, held: T[]): T | null {
+  return (
+    held.find(
+      (h) =>
+        h.date === offer.date &&
+        (!h.start_time || !h.end_time || !offer.start_time || !offer.end_time || (h.start_time < offer.end_time && offer.start_time < h.end_time)),
+    ) ?? null
+  );
+}
+
 /** What a crew member's answer means, in words for their phone. */
 export function responseMessage(result: string): { ok: boolean; message: string } {
   switch (result) {
@@ -102,7 +119,7 @@ export function responseMessage(result: string): { ok: boolean; message: string 
     case "already_yours":
       return { ok: true, message: "That shift is already yours." };
     case "conflict":
-      return { ok: false, message: "You already have a shift at that time that day." };
+      return { ok: false, message: "You already have a shift at that time that day, so this one stays open for someone else." };
     default:
       return { ok: false, message: "Someone else took that shift, or it is no longer open." };
   }

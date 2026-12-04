@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crewForShift, defaultCounts, nextWave, planShifts, responseMessage, staffingSummary, waveLabel } from "@/lib/staffing/plan";
+import { clashingShift, crewForShift, defaultCounts, nextWave, planShifts, responseMessage, staffingSummary, waveLabel } from "@/lib/staffing/plan";
 
 describe("planShifts", () => {
   it("numbers per-station positions when the count matches the stations", () => {
@@ -95,5 +95,21 @@ describe("crewNotice", () => {
   it("finds a first name", () => {
     expect(firstNameOf("  Ann  Lee ")).toBe("Ann");
     expect(firstNameOf(null)).toBeNull();
+  });
+});
+
+describe("clashingShift", () => {
+  const held = [{ id: "south", date: "2026-12-12", start_time: "07:00:00", end_time: "15:00:00" }];
+  it("finds a held shift at the same time on the same date, wherever it is", () => {
+    expect(clashingShift({ date: "2026-12-12", start_time: "07:00:00", end_time: "15:00:00" }, held)?.id).toBe("south");
+    expect(clashingShift({ date: "2026-12-12", start_time: "14:00:00", end_time: "18:00:00" }, held)?.id).toBe("south");
+  });
+  it("lets a shift through on another date or once the held one has ended", () => {
+    expect(clashingShift({ date: "2026-12-13", start_time: "07:00:00", end_time: "15:00:00" }, held)).toBeNull();
+    expect(clashingShift({ date: "2026-12-12", start_time: "15:00:00", end_time: "19:00:00" }, held)).toBeNull();
+  });
+  it("treats a shift with no end time as the whole day", () => {
+    expect(clashingShift({ date: "2026-12-12", start_time: "16:00:00", end_time: null }, held)?.id).toBe("south");
+    expect(clashingShift({ date: "2026-12-12", start_time: "16:00:00", end_time: "18:00:00" }, [{ ...held[0], end_time: null }])?.id).toBe("south");
   });
 });
