@@ -1358,6 +1358,25 @@ select t.login('office');
 select t.works($$update public.shifts set open_level = 2 where id = '90000000-0000-0000-0000-0000000000a1'$$, 'office opens the next wave');
 select t.login('crew');
 select t.count_is($$select count(*) from public.respond_to_shift('90000000-0000-0000-0000-0000000000a1', true) r where r = 'no_longer_open'$$, 1, 'one shift per person per photo day');
+-- A second place on the same date (one league, several gyms): a shift there
+-- that overlaps the one they hold is refused, one after it ends is not.
+reset role;
+insert into public.photo_days (id, company_id, job_id, date) values
+  ('41000000-0000-0000-0000-0000000000c1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', '2027-04-17');
+insert into public.shifts (id, company_id, job_id, photo_day_id, position, status, start_time, end_time) values
+  ('90000000-0000-0000-0000-0000000000c1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', '41000000-0000-0000-0000-0000000000c1', 'photographer', 'open', '12:00', '16:00'),
+  ('90000000-0000-0000-0000-0000000000c2', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', '41000000-0000-0000-0000-0000000000c1', 'photographer', 'open', '08:00', null);
+select t.login('crew');
+select t.count_is($$select count(*) from public.respond_to_shift('90000000-0000-0000-0000-0000000000c1', true) r where r = 'conflict'$$, 1, 'crew cannot take a shift that overlaps one they hold at another place that day');
+select t.count_is($$select count(*) from public.respond_to_shift('90000000-0000-0000-0000-0000000000c2', true) r where r = 'conflict'$$, 1, 'a shift with no end time counts as the whole day');
+reset role;
+select t.count_is($$select count(*) from public.shifts where photo_day_id = '41000000-0000-0000-0000-0000000000c1' and status = 'open'$$, 2, 'the refused shifts stay open');
+update public.shifts set start_time = '13:00', end_time = '16:00' where id = '90000000-0000-0000-0000-0000000000c1';
+select t.login('crew');
+select t.count_is($$select count(*) from public.respond_to_shift('90000000-0000-0000-0000-0000000000c1', true) r where r = 'accepted'$$, 1, 'a shift that starts when theirs ends can be taken');
+reset role;
+delete from public.photo_days where id = '41000000-0000-0000-0000-0000000000c1';
+select t.login('crew');
 select t.login('support');
 select t.count_is($$with u as (update public.shifts set open_level = null returning 1) select count(*) from u$$, 0, 'support cannot change shifts');
 select t.fails($$select public.respond_to_shift('90000000-0000-0000-0000-0000000000a3', true)$$, 'support cannot answer a shift');
