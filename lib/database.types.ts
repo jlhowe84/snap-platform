@@ -990,6 +990,9 @@ export type Database = {
           full_name: string
           id: string
           level: number | null
+          login_invite_test: boolean
+          login_invited_at: string | null
+          login_invited_by: string | null
           notes: string | null
           notion_page_id: string | null
           phone: string | null
@@ -1008,6 +1011,9 @@ export type Database = {
           full_name: string
           id?: string
           level?: number | null
+          login_invite_test?: boolean
+          login_invited_at?: string | null
+          login_invited_by?: string | null
           notes?: string | null
           notion_page_id?: string | null
           phone?: string | null
@@ -1026,6 +1032,9 @@ export type Database = {
           full_name?: string
           id?: string
           level?: number | null
+          login_invite_test?: boolean
+          login_invited_at?: string | null
+          login_invited_by?: string | null
           notes?: string | null
           notion_page_id?: string | null
           phone?: string | null
@@ -1092,6 +1101,57 @@ export type Database = {
             foreignKeyName: "crew_homes_crew_member_id_fkey"
             columns: ["crew_member_id"]
             isOneToOne: true
+            referencedRelation: "crew_members"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crew_signin_mail: {
+        Row: {
+          company_id: string
+          created_at: string
+          crew_member_id: string
+          expires_at: string | null
+          id: string
+          kind: string
+          token_hash: string | null
+          used_at: string | null
+          wrong_tries: number
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          crew_member_id: string
+          expires_at?: string | null
+          id?: string
+          kind: string
+          token_hash?: string | null
+          used_at?: string | null
+          wrong_tries?: number
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          crew_member_id?: string
+          expires_at?: string | null
+          id?: string
+          kind?: string
+          token_hash?: string | null
+          used_at?: string | null
+          wrong_tries?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crew_signin_mail_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crew_signin_mail_crew_member_id_fkey"
+            columns: ["crew_member_id"]
+            isOneToOne: false
             referencedRelation: "crew_members"
             referencedColumns: ["id"]
           },

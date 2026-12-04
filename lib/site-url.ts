@@ -14,3 +14,14 @@ export function liveSiteUrl(headers: HeaderBag, env: Record<string, string | und
   if (live) return `https://${live}`;
   return `${headers.get("x-forwarded-proto") ?? "https"}://${headers.get("x-forwarded-host") ?? headers.get("host")}`;
 }
+
+/**
+ * The address for a sign-in link or page named in a sign-in email. The live
+ * site, except on a preview build, where the person asking is on the preview
+ * and the link has to bring them back to it (the live site may not have the
+ * page yet).
+ */
+export function signinSiteUrl(headers: HeaderBag, env: Record<string, string | undefined> = process.env): string {
+  if (env.VERCEL_ENV === "preview") return liveSiteUrl(headers, {});
+  return liveSiteUrl(headers, env);
+}

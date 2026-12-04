@@ -13,6 +13,8 @@ import { removeCrewPhoto, removePayRate } from "../actions";
 import { PayForm } from "./pay-form";
 import { DetailsForm, PhotoUpload, PrivateForm } from "./profile-forms";
 import { SubmitButton } from "@/components/submit-button";
+import { canInvite, signinStatus } from "@/lib/crew-signin/rules";
+import { InviteButton } from "../sign-in-forms";
 
 export const metadata: Metadata = { title: "Crew" };
 
@@ -28,7 +30,7 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
 
   const { data: c } = await supabase
     .from("crew_members")
-    .select("id, full_name, email, phone, city, state, positions, level, active, notes, profile_id, photo_path")
+    .select("id, full_name, email, phone, city, state, positions, level, active, notes, profile_id, photo_path, login_invited_at, login_invite_test")
     .eq("id", id)
     .maybeSingle();
   if (!c) notFound();
@@ -49,6 +51,7 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
     supabase.from("text_messages").select("id, body, status, created_at").eq("crew_member_id", id).order("created_at", { ascending: false }).limit(5),
   ]);
   const photo = c.photo_path ? photos.get(c.photo_path) : undefined;
+  const status = signinStatus(c);
   const sorted = [...(shifts ?? [])].sort((a, b) => a.photo_days.date.localeCompare(b.photo_days.date));
   const coming = sorted.filter((s) => s.photo_days.date >= today);
   const past = sorted.filter((s) => s.photo_days.date < today);
@@ -102,9 +105,6 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
               notes: c.notes,
             }}
           />
-          <p className="mt-4 text-sm text-muted">
-            {c.profile_id ? "Signed in to their shifts page." : "Has not signed in yet. They get the crew role from an invite with this email."}
-          </p>
         </Card>
         <div className="space-y-4">
           <Card title={`Coming shifts (${coming.length})`}>
@@ -122,6 +122,26 @@ export default async function CrewMemberPage({ params }: PageProps<"/crew/[id]">
               <Empty>No coming shifts.</Empty>
             )}
             {past.length > 0 && <p className="mt-3 text-xs text-muted">{past.length} past shift{past.length === 1 ? "" : "s"} on record.</p>}
+          </Card>
+          <Card title="Sign-in">
+            <p className="text-sm">
+              {status === "signed_in"
+                ? "Has signed in. If they forget their password, Forgot password on the sign-in page emails them a new link."
+                : status === "invited"
+                  ? `Invited on ${formatDate(todayIn(viewer.timeZone, new Date(c.login_invited_at!)))}. They have not signed in yet.`
+                  : status === "invited_test"
+                    ? `A test invite went out on ${formatDate(todayIn(viewer.timeZone, new Date(c.login_invited_at!)))}, to the test address only. They have not had one themselves.`
+                    : status === "no_email"
+                      ? "Add an email address in Details, then send them an invite."
+                      : status === "inactive"
+                        ? "Inactive crew cannot sign in."
+                        : "Not invited yet. The invite emails them a link to choose a password; after that they sign in with this email."}
+            </p>
+            {canInvite(c) && (
+              <div className="mt-3">
+                <InviteButton crewId={c.id} again={status !== "not_invited"} />
+              </div>
+            )}
           </Card>
           <Card title="Shift texts">
             <p className="text-sm">

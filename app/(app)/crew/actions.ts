@@ -198,3 +198,59 @@ export async function saveRateRow(crewId: string, _prev: PayState, form: FormDat
   revalidatePath(`/crew/${crew.data}`);
   return { ok: true, message: "Rates saved." };
 }
+
+// Sign-in invites. The office emails a crew member a link to choose a
+// password (lib/crew-signin/server.ts decides who may get one). The email
+// passes the mail guard: in test mode it goes to the test address only.
+export async function inviteCrewToSignIn(crewId: string): Promise<PayState> {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!z.uuid().safeParse(crewId).success) return { ok: false, message: "That crew member was not found." };
+  const { sendCrewInvite } = await import("@/lib/crew-signin/server");
+  const { signinSiteUrl } = await import("@/lib/site-url");
+  const { headers } = await import("next/headers");
+  const result = await sendCrewInvite({ companyId: viewer.companyId, crewId, by: viewer.id, origin: signinSiteUrl(await headers()) });
+  revalidatePath(`/crew/${crewId}`);
+  revalidatePath("/crew/sign-in");
+  if (result.ok) {
+    return {
+      ok: true,
+      message: result.test ? `Test mode is on, so the invite went to ${result.testRecipient} only. The link in it works.` : "Invite sent.",
+    };
+  }
+  const why = {
+    not_found: "That crew member was not found.",
+    cannot: "They need to be active, with an email on file, and not signed in already.",
+    wait: "An invite just went to them. Give it a minute before sending another.",
+    mail: "The invite could not be sent. Check the mail connection in Settings.",
+  } as const;
+  return { ok: false, message: why[result.reason] };
+}
+
+export async function inviteManyToSignIn(_prev: PayState, form: FormData): Promise<PayState> {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const ids = z.array(z.uuid()).max(200).safeParse(form.getAll("crew").map(String));
+  if (!ids.success || !ids.data.length) return { ok: false, message: "Tick at least one person." };
+  const { sendCrewInvite } = await import("@/lib/crew-signin/server");
+  const { signinSiteUrl } = await import("@/lib/site-url");
+  const { headers } = await import("next/headers");
+  const origin = signinSiteUrl(await headers());
+  let sent = 0;
+  let test: string | null = null;
+  // One at a time: each is its own email, and the mailbox has a sending pace.
+  for (const crewId of ids.data) {
+    const result = await sendCrewInvite({ companyId: viewer.companyId, crewId, by: viewer.id, origin });
+    if (result.ok) {
+      sent += 1;
+      if (result.test) test = result.testRecipient;
+    }
+  }
+  revalidatePath("/crew/sign-in");
+  const missed = ids.data.length - sent;
+  if (!sent) return { ok: false, message: "No invites could be sent. Check the mail connection in Settings." };
+  return {
+    ok: missed === 0,
+    message:
+      `${sent} invite${sent === 1 ? "" : "s"} sent${test ? ` to ${test} only, because test mode is on` : ""}.` +
+      (missed ? ` ${missed} could not be sent; they are still ticked below.` : ""),
+  };
+}
