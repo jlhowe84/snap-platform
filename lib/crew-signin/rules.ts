@@ -77,7 +77,7 @@ export function signinStatus(c: CrewSigninFacts): CrewSigninStatus {
 }
 
 export const SIGNIN_STATUS_LABEL: Record<CrewSigninStatus, string> = {
-  inactive: "Inactive",
+  inactive: "Archived",
   no_email: "No email on file",
   signed_in: "Has signed in",
   invited: "Invited, not signed in yet",

@@ -8,19 +8,22 @@ import { crewPhotoUrls } from "@/lib/staffing/photos";
 
 export const metadata: Metadata = { title: "Crew" };
 
-export default async function CrewPage() {
+export default async function CrewPage({ searchParams }: PageProps<"/crew">) {
   const viewer = await requireStaff(OFFICE_ROLES);
+  const showArchived = (await searchParams).archived === "1";
   const supabase = await createClient();
-  const { data: crew, error } = await supabase
+  const { data: all, error } = await supabase
     .from("crew_members")
     .select("id, full_name, email, phone, city, state, positions, level, active, photo_path")
     .order("active", { ascending: false })
     .order("full_name");
-  const photos = await crewPhotoUrls((crew ?? []).map((c) => c.photo_path));
+  const archivedCount = (all ?? []).filter((c) => !c.active).length;
+  const crew = (all ?? []).filter((c) => c.active !== showArchived);
+  const photos = await crewPhotoUrls(crew.map((c) => c.photo_path));
 
   return (
     <>
-      <PageHeader eyebrow="People" title="Crew">
+      <PageHeader eyebrow="People" title={showArchived ? "Archived crew" : "Crew"}>
         {hasAnyRole(viewer, ADMIN_ROLES) && <ButtonLink href="/crew/pay" variant="ghost">Crew pay</ButtonLink>}
         <ButtonLink href="/crew/sign-in" variant="ghost">Crew sign-in</ButtonLink>
         <ButtonLink href="/crew/new">Add crew member</ButtonLink>
@@ -28,8 +31,8 @@ export default async function CrewPage() {
       <Card>
         {error ? (
           <Empty>Could not load crew: {error.message}</Empty>
-        ) : !crew?.length ? (
-          <Empty>No crew yet. They arrive with the Notion staff import.</Empty>
+        ) : !crew.length ? (
+          <Empty>{showArchived ? "Nobody is archived." : "No crew yet. Add the first with Add crew member."}</Empty>
         ) : (
           <ul className="divide-y divide-line">
             {crew.map((c) => (
@@ -45,7 +48,7 @@ export default async function CrewPage() {
                   )}
                   <div>
                   <p className="font-medium">
-                    <Link href={`/crew/${c.id}`} className="hover:text-accent">{c.full_name}</Link> {!c.active && <Pill>Inactive</Pill>}
+                    <Link href={`/crew/${c.id}`} className="hover:text-accent">{c.full_name}</Link> {!c.active && <Pill>Archived</Pill>}
                   </p>
                   <p className="text-sm text-muted">{[c.city, c.state].filter(Boolean).join(", ")}</p>
                   </div>
@@ -62,6 +65,13 @@ export default async function CrewPage() {
           </ul>
         )}
       </Card>
+      {!error && (showArchived || archivedCount > 0) && (
+        <p className="mt-4 text-sm">
+          <Link href={showArchived ? "/crew" : "/crew?archived=1"} className="text-muted hover:text-text">
+            {showArchived ? "Back to crew" : `Show archived (${archivedCount})`}
+          </Link>
+        </p>
+      )}
     </>
   );
 }

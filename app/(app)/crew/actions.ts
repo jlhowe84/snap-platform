@@ -8,6 +8,8 @@ import { ADMIN_ROLES, OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CREW_PHOTO_BUCKET } from "@/lib/staffing/photos";
+import { todayIn } from "@/lib/dates";
+import { crewHistory, deleteBlockers, listWords } from "@/lib/crew/remove";
 
 // Pay rates. Owner and admin only (spec: see and edit pay rates and payroll);
 // RLS refuses everyone else, and pay is kept out of the activity log.
@@ -79,7 +81,6 @@ export async function saveCrewDetails(crewId: string | null, _prev: PayState, fo
       state: text(40),
       positions: z.array(z.enum(POSITIONS)).max(5),
       level: z.union([z.literal(""), z.coerce.number().int().min(1).max(5)]).transform((v) => (v === "" ? null : v)),
-      active: z.boolean(),
       notes: text(4000),
     })
     .safeParse({
@@ -90,7 +91,6 @@ export async function saveCrewDetails(crewId: string | null, _prev: PayState, fo
       state: form.get("state") ?? "",
       positions: form.getAll("positions"),
       level: String(form.get("level") ?? ""),
-      active: form.get("active") === "on",
       notes: form.get("notes") ?? "",
     });
   if (!f.success) return { ok: false, message: "A name is needed, and the email has to be a real address." };
@@ -253,4 +253,61 @@ export async function inviteManyToSignIn(_prev: PayState, form: FormData): Promi
       `${sent} invite${sent === 1 ? "" : "s"} sent${test ? ` to ${test} only, because test mode is on` : ""}.` +
       (missed ? ` ${missed} could not be sent; they are still ticked below.` : ""),
   };
+}
+
+// Archive, restore and delete. Archive is `active = false`: the person leaves
+// the crew list and every picker, gets no offers or texts, and their sign-in
+// stops working as crew (private.my_crew_member_id() needs an active record).
+
+/**
+ * Archives a crew member. Shifts they hold from today on are opened again so
+ * the office can fill them; past shifts and pay stay as they are.
+ */
+export async function archiveCrew(crewId: string) {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const crew = z.uuid().parse(crewId);
+  const supabase = await createClient();
+  const { data: done } = await supabase.from("crew_members").update({ active: false }).eq("id", crew).select("id");
+  if (!done?.length) return;
+  const { data: coming } = await supabase
+    .from("shifts")
+    .select("id, photo_days!inner(date)")
+    .eq("crew_member_id", crew)
+    .eq("status", "filled")
+    .gte("photo_days.date", todayIn(viewer.timeZone));
+  const ids = (coming ?? []).map((s) => s.id);
+  if (ids.length) {
+    await supabase.from("shifts").update({ status: "open", crew_member_id: null, open_level: null }).in("id", ids);
+    revalidatePath("/staffing");
+  }
+  revalidatePath(`/crew/${crew}`);
+  revalidatePath("/crew");
+}
+
+export async function restoreCrew(crewId: string) {
+  await requireStaff(OFFICE_ROLES);
+  const crew = z.uuid().parse(crewId);
+  const supabase = await createClient();
+  await supabase.from("crew_members").update({ active: true }).eq("id", crew);
+  revalidatePath(`/crew/${crew}`);
+  revalidatePath("/crew");
+}
+
+/**
+ * Deletes a crew record for good. Owner and admin only, and only when nothing
+ * is behind it; anyone with shifts, pay, texts or a sign-in is archived instead.
+ */
+export async function deleteCrew(crewId: string): Promise<PayState> {
+  await requireStaff(ADMIN_ROLES);
+  const crew = z.uuid().safeParse(crewId);
+  if (!crew.success) return { ok: false, message: "That crew member was not found." };
+  const supabase = await createClient();
+  const blockers = deleteBlockers(await crewHistory(supabase, crew.data));
+  if (blockers.length) return { ok: false, message: `They have ${listWords(blockers)} on record, so they can be archived but not deleted.` };
+  const { data: c } = await supabase.from("crew_members").select("photo_path").eq("id", crew.data).maybeSingle();
+  const { data: gone, error } = await supabase.from("crew_members").delete().eq("id", crew.data).select("id");
+  if (error || !gone?.length) return { ok: false, message: "Could not delete them. Try again." };
+  if (c?.photo_path) await createAdminClient().storage.from(CREW_PHOTO_BUCKET).remove([c.photo_path]);
+  revalidatePath("/crew");
+  redirect("/crew");
 }
