@@ -1664,7 +1664,12 @@ insert into public.playbook_steps (company_id, playbook_id, position, name, stag
   ('a0000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-0000000000a2', 3, 'Upload and sort', 'Upload', 6),
   ('a0000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-0000000000a2', 4, 'Release orders', 'QA/Marketing', 14),
   ('b0000000-0000-0000-0000-00000000000b', '50000000-0000-0000-0000-0000000000b2', 1, 'Other company step', 'Import', 2);
-update public.jobs set status = 'planning', production_stage = null where id = '40000000-0000-0000-0000-0000000000a1';
+update public.jobs set status = 'planning', production_stage = null, delivery_method = 'mailer' where id = '40000000-0000-0000-0000-0000000000a1';
+-- A step only league delivery jobs need, and default owners: one in the company, one from another company.
+insert into public.playbook_steps (company_id, playbook_id, position, name, stage, offset_days, only_delivery) values
+  ('a0000000-0000-0000-0000-00000000000a', '50000000-0000-0000-0000-0000000000a2', 5, 'Coach orders', 'QA/Marketing', 10, 'league_delivery');
+update public.playbook_steps set default_assignee_id = '10000000-0000-0000-0000-000000000003' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Import photos';
+update public.playbook_steps set default_assignee_id = '10000000-0000-0000-0000-000000000008' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Upload and sort';
 select t.login('support');
 select t.fails($$select public.start_production('40000000-0000-0000-0000-0000000000a1')$$, 'support cannot start production');
 select t.login('owner_b');
@@ -1674,6 +1679,9 @@ select t.fails($$select public.start_production('40000000-0000-0000-0000-0000000
 select t.login('office');
 select t.count_is($$select public.start_production('40000000-0000-0000-0000-0000000000a1')$$, 4, 'the office starts production and the job gains its own company''s steps');
 select t.count_is($$select public.start_production('40000000-0000-0000-0000-0000000000a1')$$, 0, 'starting again adds nothing');
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Coach orders'$$, 0, 'a step only league delivery jobs need is left off a mailer job');
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos' and assignee_id = '10000000-0000-0000-0000-000000000003'$$, 1, 'a task starts with its step''s default owner');
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Upload and sort' and assignee_id is null$$, 1, 'a default owner from another company is not given the task');
 select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and status = 'in_production' and production_stage = 'import' and production_started_at is not null$$, 1, 'the job is in production at the first open stage');
 select t.count_is($$select count(*) from public.tasks t join public.playbook_steps s on s.id = t.playbook_step_id where t.job_id = '40000000-0000-0000-0000-0000000000a1' and s.name = 'Import photos' and t.due_on = (select max(date) + 2 from public.photo_days where job_id = t.job_id)$$, 1, 'due dates count from the last photo day');
 update public.tasks set status = 'done' where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos';

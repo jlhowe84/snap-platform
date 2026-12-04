@@ -12,12 +12,14 @@ export type StepValues = {
   offset_days: number | null;
   captura: boolean;
   active: boolean;
+  default_assignee_id: string | null;
+  only_delivery: string | null;
 };
 
 const field = "rounded-lg border border-line bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none";
 const label = "flex flex-col gap-1 text-xs text-muted";
 
-const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true };
+const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true, default_assignee_id: null, only_delivery: null };
 
 // One form for both: editing a step (stepId) or adding one to a list (playbookId).
 export function StepForm({
@@ -26,12 +28,15 @@ export function StepForm({
   values = EMPTY,
   stages,
   listId,
+  people,
 }: {
   stepId?: string;
   playbookId?: string;
   values?: StepValues;
   stages: string[];
   listId: string;
+  /** Given for production steps: the staff a step can default to. */
+  people?: { id: string; name: string }[];
 }) {
   const run = stepId ? saveStep.bind(null, stepId) : addStep.bind(null, playbookId ?? "");
   const [state, action, pending] = useActionState<StepState, FormData>(run, null);
@@ -83,6 +88,29 @@ export function StepForm({
         </label>
         <p className="pb-2 text-xs text-muted">Leave the number empty for no due date.</p>
       </div>
+      {people && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className={label}>
+            Given to when production starts
+            <select name="default_assignee_id" defaultValue={values.default_assignee_id ?? ""} className={field}>
+              <option value="">No one</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Which jobs need it
+            <select name="only_delivery" defaultValue={values.only_delivery ?? ""} className={field}>
+              <option value="">Every job</option>
+              <option value="league_delivery">Only league delivery jobs</option>
+              <option value="mailer">Only mailer jobs</option>
+            </select>
+          </label>
+        </div>
+      )}
       <label className={label}>
         Notes for whoever does it
         <textarea name="description" rows={2} maxLength={2000} defaultValue={values.description ?? ""} className={`${field} resize-y`} />
