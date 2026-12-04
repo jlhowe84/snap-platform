@@ -7,6 +7,7 @@ import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { daysBetween, formatDate, todayIn } from "@/lib/dates";
 import { STAGES, STAGE_LABEL } from "@/lib/labels";
+import { EVIDENCE_WHEN, evidenceKind, tickedOn } from "@/lib/production/evidence";
 import { buildJobView, type ViewRow, type ViewStep, type ViewTask } from "@/lib/production/job-view";
 import { FoldersCard } from "../../jobs/[id]/folders-card";
 import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../actions";
@@ -36,10 +37,10 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     .maybeSingle();
   if (!job) notFound();
 
-  const [{ data: taskRows }, { data: stepRows }, { data: staff }] = await Promise.all([
+  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, playbook_step_id, playbook_steps!inner(position, stage, playbooks!inner(kind))")
+      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, playbooks!inner(kind))")
       .eq("job_id", id)
       .eq("playbook_steps.playbooks.kind", "production")
       .limit(500),
@@ -51,6 +52,12 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
       .eq("playbooks.active", true)
       .limit(500),
     supabase.from("profiles").select("id, full_name, email, active, profile_roles(role)").order("full_name"),
+    supabase
+      .from("prepay_photo_cases")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", id)
+      .is("cleared_at", null)
+      .in("status", ["open", "offered", "makeup_booked"]),
   ]);
 
   const tasks: ViewTask[] = (taskRows ?? []).map((t) => ({
@@ -62,6 +69,8 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     assignee_id: t.assignee_id,
     completed_at: t.completed_at,
     completed_by: t.completed_by,
+    evidence: t.evidence,
+    rule: t.playbook_steps.evidence_rule,
     position: Number(t.playbook_steps.position),
     stage: t.playbook_steps.stage,
   }));
@@ -178,6 +187,22 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
             </div>
             <div className="min-w-0 space-y-6">
               <FoldersCard job={job} firstDay={days[0] ?? null} timeZone={viewer.timeZone} />
+              <Card title="Prepay orders with no photos">
+                <p className="text-sm">
+                  {noPhotos ? (
+                    <>
+                      <span className="font-medium text-warn">{noPhotos} still open.</span> Each needs a makeup or a refund before the orders go to the lab.
+                    </>
+                  ) : (
+                    <span className="text-muted">None open on this job at the last check.</span>
+                  )}
+                </p>
+                <p className="mt-2 text-sm">
+                  <Link href="/production/no-photos" className="text-accent hover:underline">
+                    Open the list
+                  </Link>
+                </p>
+              </Card>
             </div>
           </div>
         </>
@@ -220,6 +245,9 @@ function StepRow({
   canWork: boolean;
 }) {
   const owner = t.assignee_id ? (nameOf.get(t.assignee_id) ?? "Someone") : "No one yet";
+  const rule = evidenceKind(t.rule);
+  // A finished step with nobody's name and stored evidence ticked itself.
+  const ticked = state === "done" && !t.completed_by ? tickedOn(t.evidence) : null;
   return (
     <li className={cx("px-4 py-3 text-sm", state === "next" && "bg-accent/5")}>
       <div className="flex items-start gap-3">
@@ -232,7 +260,7 @@ function StepRow({
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
             {state === "done" ? (
               <span>
-                {t.completed_by ? (nameOf.get(t.completed_by) ?? "Someone") : "Finished"}
+                {t.completed_by ? (nameOf.get(t.completed_by) ?? "Someone") : ticked ? "Ticked itself" : "Finished"}
                 {t.completed_at ? ` · ${when(t.completed_at)}` : ""}
               </span>
             ) : (
@@ -242,6 +270,8 @@ function StepRow({
               </>
             )}
           </p>
+          {ticked && <p className="mt-0.5 text-xs text-ok">{ticked}</p>}
+          {state !== "done" && rule && <p className="mt-0.5 text-xs text-muted">Ticks itself when {EVIDENCE_WHEN[rule]}.</p>}
           {t.notes && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-xs">{t.notes}</p>}
           {canWork && (
             <details className="mt-2">

@@ -1882,6 +1882,31 @@ select t.count_is($$select count(*) from public.job_folder_evidence$$, 0, 'coord
 select t.login('owner_b');
 select t.count_is($$select count(*) from public.job_folder_evidence$$, 0, 'another company sees no folder evidence');
 select t.count_is($$select count(*) from public.helper_devices$$, 0, 'another company sees no helpers');
+reset role;
+-- Production steps that tick themselves from the helper's evidence.
+select set_config('request.jwt.claim.sub', '', true);
+update public.playbook_steps set evidence_rule = '{"kind":"import_done"}' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Import photos';
+update public.playbook_steps set evidence_rule = '{"kind":"nas_copy_done"}' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Upload and sort';
+select t.fails($$update public.playbook_steps set evidence_rule = '{"kind":"anything"}' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry'$$, 'a step takes only the known evidence rules');
+update public.tasks set status = 'todo', completed_at = null where job_id = '40000000-0000-0000-0000-0000000000a1' and title in ('Import photos', 'Upload and sort');
+update public.job_folder_evidence set import_images = 130, import_images_max = 130 where job_id = '40000000-0000-0000-0000-0000000000a1';
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos' and status = 'todo'$$, 1, 'a report with nothing finished ticks nothing');
+update public.job_folder_evidence set import_done_at = now() where job_id = '40000000-0000-0000-0000-0000000000a1';
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos' and status = 'done' and completed_by is null and completed_at is not null and evidence->>'kind' = 'import_done' and (evidence->>'images')::int = 130$$, 1, 'the import step ticks itself when the helper first sees the import done');
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Upload and sort' and status = 'todo'$$, 1, 'a step with another rule is left alone');
+update public.tasks set status = 'todo', completed_at = null where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos';
+update public.job_folder_evidence set reported_at = now(), import_images = 131 where job_id = '40000000-0000-0000-0000-0000000000a1';
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos' and status = 'todo'$$, 1, 'a later report does not overrule an undo');
+update public.tasks set status = 'done' where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Import photos';
+update public.job_folder_evidence set upload_done_at = now(), nas_session_images = 130 where job_id = '40000000-0000-0000-0000-0000000000a1';
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Upload and sort' and status = 'done' and evidence->>'kind' = 'nas_copy_done'$$, 1, 'the NAS copy step ticks itself');
+select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and production_stage = 'complete'$$, 1, 'a step that ticks itself moves the job on like any other');
+-- A job whose photos were imported before production started.
+delete from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and playbook_step_id is not null;
+update public.jobs set status = 'planning', production_stage = null, production_started_at = null where id = '40000000-0000-0000-0000-0000000000a1';
+select t.login('office');
+select t.count_is($$select public.start_production('40000000-0000-0000-0000-0000000000a1')$$, 4, 'production starts again on the emptied job');
+select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0000-0000-0000-0000000000a1' and title in ('Import photos', 'Upload and sort') and status = 'done' and completed_by is null$$, 2, 'starting production ticks what the helper had already seen');
 select t.login('anon');
 select t.fails($$select count(*) from public.helper_devices$$, 'anonymous visitors cannot read helpers');
 select t.fails($$select count(*) from public.job_folder_evidence$$, 'anonymous visitors cannot read folder evidence');

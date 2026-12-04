@@ -34,6 +34,16 @@ describe("playbook step form", () => {
     expect(readStepForm(form({ name: "A", when: "after", default_assignee_id: "not-an-id" })).success).toBe(false);
   });
 
+  it("sets what a step ticks itself on only when the form offers the choice", () => {
+    const off = readStepForm(form({ name: "Import photos", when: "after", evidence_kind: "" }));
+    expect(off.success && stepRow(off.data)).toMatchObject({ evidence_rule: null });
+    const on = readStepForm(form({ name: "Import photos", when: "after", evidence_kind: "import_done" }));
+    expect(on.success && stepRow(on.data)).toMatchObject({ evidence_rule: { kind: "import_done" } });
+    const planning = readStepForm(form({ name: "Create the job", when: "before" }));
+    expect(planning.success && "evidence_rule" in stepRow(planning.data)).toBe(false);
+    expect(readStepForm(form({ name: "A", when: "after", evidence_kind: "magic" })).success).toBe(false);
+  });
+
   it("keeps no due date as none, and after photo day as a plus", () => {
     const none = readStepForm(form({ name: "A", days: "", when: "before" }));
     expect(none.success && stepRow(none.data)).toMatchObject({ offset_days: null, offset_text: "none", active: false, tags: [] });

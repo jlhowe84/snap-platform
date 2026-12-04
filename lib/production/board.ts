@@ -28,6 +28,8 @@ export type BoardTask = {
   position: number;
   /** Who the step is given to, when the page read it. */
   assignee_id?: string | null;
+  /** The step's evidence rule, when it ticks itself. */
+  rule?: unknown;
 };
 
 export type BoardCard = {

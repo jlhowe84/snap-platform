@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill, cx } from "@/components/ui";
 import { CAPTURA_TAG } from "@/lib/captura/setup";
 import { timingLabel } from "@/lib/playbooks/steps";
+import { evidenceKind } from "@/lib/production/evidence";
 import { moveStep } from "./actions";
 import { RemoveStep } from "./remove-step";
 import { StepForm } from "./step-form";
@@ -25,7 +26,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
     supabase.from("playbooks").select("id, name, kind, notes").eq("active", true).order("kind"),
     supabase
       .from("playbook_steps")
-      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active, default_assignee_id, only_delivery")
+      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active, default_assignee_id, only_delivery, evidence_rule")
       .order("position")
       .order("created_at"),
     supabase.from("profiles").select("id, full_name, email, profile_roles(role)").eq("active", true).order("full_name"),
@@ -100,6 +101,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                               <span>{timingLabel(s.offset_days)}</span>
                               {s.owner_hint && <span>{s.owner_hint}</span>}
                               {s.default_assignee_id && nameOf.has(s.default_assignee_id) && <span>Given to {nameOf.get(s.default_assignee_id)}</span>}
+                              {evidenceKind(s.evidence_rule) && <Pill tone="ok">Ticks itself</Pill>}
                               {s.only_delivery && <span>{s.only_delivery === "league_delivery" ? "League delivery jobs only" : "Mailer jobs only"}</span>}
                               {s.tags.includes(CAPTURA_TAG) && <Pill tone="info">Captura</Pill>}
                               {!s.active && <Pill>Off</Pill>}
@@ -121,6 +123,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                                 active: s.active,
                                 default_assignee_id: s.default_assignee_id,
                                 only_delivery: s.only_delivery,
+                                evidence_kind: evidenceKind(s.evidence_rule),
                               }}
                             />
                             <RemoveStep stepId={s.id} name={s.name} />
