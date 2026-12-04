@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { formatUsMobile, toUsMobile } from "@/lib/sms/phone";
 import { gsmLength, segments, toGsm } from "@/lib/sms/text";
+import { MESSAGES, messageDef, sampleWords } from "@/lib/messages/catalog";
+import { TEXT_MAX, droppedCharacters, fillText, longestText, textProblem } from "@/lib/messages/texts";
 import { consentWording, crewDayBeforeText, crewOfferText, crewShiftText, offersFor } from "@/lib/sms/crew";
 import { planText, smsSettingsFrom } from "@/lib/sms/guard";
 import { replyIntent } from "@/lib/sms/keywords";
@@ -179,5 +181,54 @@ describe("policy links beside the consent box", () => {
       terms: { url: null, text: null },
     });
     expect(policiesFrom(null)).toEqual({ privacy: { url: null, text: null }, terms: { url: null, text: null } });
+  });
+});
+
+describe("a company's own text wording", () => {
+  const texts = MESSAGES.filter((m) => m.channel === "text");
+  const base = { company: "Photo Co", jobName: "River League", date: "2027-04-17", position: "photo_attendant", startTime: "09:00", endTime: "13:00", link: "https://example.com/shifts" };
+
+  it("has a catalog entry for each of the four texts, and each starting wording saves and fits two texts at its longest", () => {
+    expect(texts.map((m) => m.key).sort()).toEqual(["text.crew.added", "text.crew.day_before", "text.crew.offer", "text.crew.removed"]);
+    for (const def of texts) {
+      expect(textProblem(def, "SNAP Photo", def.body), def.key).toBeNull();
+      expect(gsmLength(longestText(def, "SNAP Photo", def.body)), def.key).toBeLessThanOrEqual(TEXT_MAX);
+      expect(fillText("Photo Co", def.body, sampleWords(def)), def.key).not.toMatch(/\{[A-Za-z_]+\}/);
+    }
+  });
+
+  it("is used when saved, between the fixed opening and ending", () => {
+    const saved = { "message.text.crew.added": { body: "You are booked: {role}, {shift}. See {link}" } };
+    expect(crewShiftText({ ...base, kind: "added" }, saved)).toBe(
+      "Photo Co: You are booked: photo attendant, Sat, Apr 17, 2027, 9:00 AM to 1:00 PM. See https://example.com/shifts Reply STOP to opt out.",
+    );
+    expect(crewShiftText({ ...base, kind: "removed" }, saved)).toContain("taken off");
+  });
+
+  it("closes the gap an empty field leaves", () => {
+    const t = crewDayBeforeText({ company: "Photo Co", jobName: "River League", position: "poser", startTime: null, endTime: null, place: null, link: "https://example.com/field/abc" });
+    expect(t).toBe("Photo Co: Reminder, you work tomorrow as poser, River League. Crew, kits and schedule: https://example.com/field/abc Reply STOP to opt out.");
+    expect(fillText("Photo Co", "Off {date} ({job}) now", { date: "Sat", job: "" })).toBe("Photo Co: Off Sat now Reply STOP to opt out.");
+  });
+
+  it("falls back to the original when saved wording runs past two texts", () => {
+    const long = "x".repeat(270);
+    const saved = { "message.text.crew.added": { body: `${long} {job} {shift} {link}` } };
+    const t = crewShiftText({ ...base, kind: "added" }, saved);
+    expect(t.startsWith("Photo Co: You're on a shift.")).toBe(true);
+  });
+
+  it("refuses wording that is empty, too long at its longest, misspells a field or drops a needed link", () => {
+    const added = messageDef("text.crew.added")!;
+    const offer = messageDef("text.crew.offer")!;
+    expect(textProblem(added, "Photo Co", " ")).toMatch(/Write/);
+    expect(textProblem(added, "Photo Co", "Hi {rol}")).toMatch(/\{rol\}/);
+    expect(textProblem(added, "Photo Co", "y".repeat(200) + " {job} {shift} {link}")).toMatch(/two texts/);
+    expect(textProblem(offer, "Photo Co", "A shift is open")).toMatch(/\{link\}/);
+    expect(textProblem(added, "Photo Co", "You are on. {shift}, {job}")).toBeNull();
+  });
+
+  it("names the characters a text cannot carry", () => {
+    expect(droppedCharacters("Great \u{1F389} news, it\u2019s on")).toEqual(["\u{1F389}"]);
   });
 });

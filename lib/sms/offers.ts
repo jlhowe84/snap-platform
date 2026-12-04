@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { crewOfferText, offersFor } from "./crew";
+import { savedMessages } from "@/lib/messages/server";
 import { sendLoggedTexts } from "./send";
 
 // When shifts on a photo day are published, or opened to the next Level, the
@@ -18,13 +19,14 @@ export async function logOfferTexts(companyId: string, companyName: string | nul
     supabase.from("crew_members").select("id, positions, level").eq("active", true),
   ]);
   if (!day || day.status !== "scheduled" || !day.jobs || !open?.length) return;
+  const saved = await savedMessages(supabase);
   const busy = new Set((taken ?? []).map((t) => t.crew_member_id));
   const ids: string[] = [];
   for (const c of crew ?? []) {
     if (busy.has(c.id)) continue;
     const positions = offersFor(c, open);
     if (!positions.length) continue;
-    const body = crewOfferText({ company: companyName, jobName: day.jobs.name, date: day.date, positions, link: `${baseUrl}/shifts` });
+    const body = crewOfferText({ company: companyName, jobName: day.jobs.name, date: day.date, positions, link: `${baseUrl}/shifts` }, saved);
     const { data: id } = await supabase.rpc("log_crew_text", {
       p_crew_member_id: c.id,
       p_kind: "crew.offer",
