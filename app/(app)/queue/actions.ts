@@ -10,6 +10,7 @@ import { runClock } from "@/lib/clock/run";
 import { sendApprovedAction, type SendResult } from "@/lib/mail/send";
 import { MAKEUP_OFFER_KEY } from "@/lib/production/makeup-offer";
 import { CREW_NOTICE_KEY } from "@/lib/staffing/notices";
+import { savedMessages } from "@/lib/messages/server";
 import { crewShiftText } from "@/lib/sms/crew";
 import { sendLoggedTexts } from "@/lib/sms/send";
 
@@ -82,7 +83,7 @@ async function logCrewText(companyId: string, actionId: string, refs: unknown) {
     startTime: s.start_time,
     endTime: s.end_time,
     link: `${await baseUrl()}/shifts`,
-  });
+  }, await savedMessages(supabase));
   // The database checks the crew member said yes; for anyone else it logs nothing.
   const { data: textId } = await supabase.rpc("log_crew_text", {
     p_crew_member_id: r.data.crew_member_id,

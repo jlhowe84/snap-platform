@@ -7,12 +7,13 @@
 // A new email is added here first, then written with renderMessage. A test
 // fails when an email's starting text uses a field its entry does not list.
 
-export type MessageGroup = "parents" | "coordinators" | "crew" | "office";
+export type MessageGroup = "parents" | "coordinators" | "crew" | "crew_texts" | "office";
 
 export const GROUP_LABEL: Record<MessageGroup, string> = {
   parents: "Parents",
   coordinators: "League coordinators",
   crew: "Crew",
+  crew_texts: "Crew texts",
   office: "The office",
 };
 
@@ -22,6 +23,8 @@ export type MessageField = {
   sample: string;
   /** The message is no use without it (a link to act on), so a save without it is refused. */
   required?: boolean;
+  /** Text messages only: the longest this field gets, in characters, for the length check. */
+  max?: number;
 };
 
 export type MessageDef = {
@@ -40,6 +43,11 @@ export type MessageDef = {
   body: string;
   /** Set only where a message already had a settings row before this catalog existed. */
   settingKey?: string;
+  /**
+   * "text" is a text message to crew: it has no subject, and its body is the
+   * middle of the text (lib/messages/texts.ts adds the opening and the ending).
+   */
+  channel?: "text";
 };
 
 export type Template = { subject: string; body: string };
@@ -581,6 +589,79 @@ export const MESSAGES: MessageDef[] = [
   },
 ];
 
+// Crew texts. The body is the middle of the text: the company's name goes in
+// front and how to stop goes after it (lib/messages/texts.ts), as carriers
+// expect. Each field's max is the longest it gets, so a save can be checked
+// against the two-text limit.
+const t = {
+  role: { name: "role", what: "Their position, in small letters", sample: "photo attendant", max: 15 },
+  Role: { name: "Role", what: "Their position, with a capital", sample: "Photo attendant", max: 15 },
+  job: { name: "job", what: "The job's name, cut short past 40 characters", sample: "River League", max: 40 },
+  date: { name: "date", what: "The photo day's date", sample: "Sat, Apr 17, 2027", max: 17 },
+  shiftsLink: { name: "link", what: "Their shifts page", sample: "https://example.com/shifts", max: 48 },
+} satisfies Record<string, MessageField>;
+
+const TEXT_MESSAGES: MessageDef[] = [
+  {
+    key: "text.crew.added",
+    group: "crew_texts",
+    channel: "text",
+    label: "Added to a shift",
+    when: "With the \"Added to a shift\" email, when the office sends it from the approval queue.",
+    sends: "queue",
+    fields: [t.Role, t.role, { name: "shift", what: "The date, with the start and end times when they are set", sample: "Sat, Apr 17, 2027, 9:00 AM to 1:00 PM", max: 39 }, t.date, t.job, t.shiftsLink],
+    subject: "",
+    body: "You're on a shift. {Role}, {shift}, {job}. Details: {link}",
+  },
+  {
+    key: "text.crew.removed",
+    group: "crew_texts",
+    channel: "text",
+    label: "Taken off a shift",
+    when: "With the \"Taken off a shift\" email, when the office sends it from the approval queue.",
+    sends: "queue",
+    fields: [t.role, t.Role, t.date, t.job, t.shiftsLink],
+    subject: "",
+    body: "You've been taken off your {role} shift on {date} ({job}). Your shifts: {link}",
+  },
+  {
+    key: "text.crew.offer",
+    group: "crew_texts",
+    channel: "text",
+    label: "A shift is open",
+    when: "When shifts on a photo day are published or opened to the next Level, to crew who can take one. Once per person per day.",
+    sends: "auto",
+    fields: [
+      { name: "shift_is", what: "\"A photographer shift is\" for one position, or \"Shifts are\" for several", sample: "A photographer shift is", max: 26 },
+      t.date,
+      t.job,
+      { ...t.shiftsLink, required: true },
+    ],
+    subject: "",
+    body: "{shift_is} open for you on {date}, {job}. First to take it gets it: {link}",
+  },
+  {
+    key: "text.crew.day_before",
+    group: "crew_texts",
+    channel: "text",
+    label: "Day-before reminder",
+    when: "The morning before a photo day, to each crew member on it.",
+    sends: "auto",
+    fields: [
+      t.role,
+      t.Role,
+      t.job,
+      { name: "times", what: "The shift's start and end times, when they are set", sample: "9:00 AM to 1:00 PM", max: 20 },
+      { name: "place", what: "Where the photo day is, cut short past 60 characters", sample: "Main Park, Springfield", max: 60 },
+      { name: "link", what: "The day's page, with crew, kits and schedule", sample: "https://example.com/field/day", max: 72 },
+    ],
+    subject: "",
+    body: "Reminder, you work tomorrow as {role}, {job}, {times}, {place}. Crew, kits and schedule: {link}",
+  },
+];
+
+MESSAGES.push(...TEXT_MESSAGES);
+
 const BY_KEY = new Map(MESSAGES.map((m) => [m.key, m]));
 
 export function messageDef(key: string): MessageDef | null {
@@ -657,7 +738,7 @@ export function sampleWords(def: MessageDef): Record<string, string> {
 
 /** Why wording cannot be saved, or null. Typos in field names are the usual cause. */
 export function templateProblem(def: MessageDef, subject: string, body: string): string | null {
-  if (!subject.trim()) return "Write a subject.";
+  if (!subject.trim() && def.channel !== "text") return "Write a subject.";
   if (!body.trim()) return "Write the message.";
   if (subject.length > SUBJECT_MAX) return `The subject can be up to ${SUBJECT_MAX} characters.`;
   if (body.length > BODY_MAX) return `The message can be up to ${BODY_MAX.toLocaleString("en-US")} characters.`;

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/dates";
 import { addDays } from "@/lib/makeups/schedule";
 import { crewDayBeforeText } from "./crew";
+import { savedMessages } from "@/lib/messages/server";
 import { sendLoggedTexts } from "./send";
 
 // The morning before a photo day, each crew member on it who said yes to
@@ -26,6 +27,7 @@ export async function runCrewDayBefore(baseUrl: string): Promise<DayBeforeResult
       .eq("status", "filled")
       .eq("photo_days.date", tomorrow)
       .eq("photo_days.status", "scheduled");
+    const saved = shifts?.length ? await savedMessages(admin, c.id) : null;
     let logged = 0;
     for (const s of shifts ?? []) {
       if (!s.crew_member_id || !s.jobs) continue;
@@ -45,7 +47,7 @@ export async function runCrewDayBefore(baseUrl: string): Promise<DayBeforeResult
         endTime: s.end_time,
         place: [s.photo_days.location_name, s.photo_days.city].filter(Boolean).join(", ") || null,
         link: `${baseUrl}/field/${s.photo_day_id}`,
-      });
+      }, saved);
       const { data: row } = await admin
         .from("text_messages")
         .upsert(

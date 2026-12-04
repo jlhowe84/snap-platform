@@ -28,7 +28,7 @@ describe("message catalog", () => {
   });
 
   it("starts every message with wording that saves, fills completely and has no em dash", () => {
-    for (const def of MESSAGES) {
+    for (const def of MESSAGES.filter((m) => m.channel !== "text")) {
       expect(templateProblem(def, def.subject, def.body), def.key).toBeNull();
       const out = fillTemplate(def, sampleWords(def));
       expect(out.subject + out.body, def.key).not.toMatch(/\{[A-Za-z_]+\}/);

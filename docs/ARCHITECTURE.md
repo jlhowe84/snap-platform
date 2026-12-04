@@ -604,6 +604,14 @@ SNAP Photo needs its own carrier registration first, so every text is logged.
   answer is yes. Sending a crew shift notice from the queue logs its text twin.
 - Texts stay in the GSM character set (`lib/sms/text.ts`), start with the
   company's name, end with "Reply STOP to opt out" and fit two segments.
+- The wording between that opening and ending is in the message catalog
+  (`lib/messages/catalog.ts`, entries with `channel: "text"`, keys
+  `text.crew.*`) and is written by `lib/messages/texts.ts`. Owner and admin
+  edit it under Settings, Messages, Crew texts; a company's wording is a
+  settings row `message.text.crew.<kind>` holding only `body`. A save is
+  refused when the wording could pass two segments with every field at its
+  longest, and at send time wording that still runs long gives way to the
+  original. A new text goes into the catalog first.
   Numbers are stored as +1 and ten digits (`lib/sms/phone.ts`).
 - Four kinds: `crew.added` and `crew.removed` (logged when the office sends
   the email notice from the queue), `crew.offer` (when shifts on a day are
