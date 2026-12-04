@@ -12,9 +12,16 @@ Each step keeps a secret out of the repo and out of chat.
 3. Supabase > snap-platform > Authentication > Sign In / Providers > Google:
    switch on, paste the client ID and client secret, save.
 4. Supabase > Authentication > URL Configuration:
-   - Site URL: the Vercel production URL.
-   - Redirect URLs: add `https://*.vercel.app/**` and
-     `http://localhost:3000/**`.
+   - Site URL: `https://app.snapphotoday.com`.
+   - Redirect URLs: add `https://app.snapphotoday.com/**`,
+     `https://*.vercel.app/**` and `http://localhost:3000/**`.
+
+The app's address is `https://app.snapphotoday.com` (a CNAME `app` at
+HostGator pointing to the value Vercel shows under Settings > Domains). The
+older `snap-platform-steel.vercel.app` address stays attached to the Vercel
+project so links already sent and the iMac helper keep working; do not remove
+or redirect it. Links in emails and texts come from the project's production
+domain (`lib/site-url.ts`), so they need no setting.
 
 Your owner invite is already in the database, so your first sign-in lands on
 the dashboard.
