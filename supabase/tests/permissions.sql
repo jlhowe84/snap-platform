@@ -2109,6 +2109,12 @@ select t.login('anon');
 select t.fails($$select count(*) from public.crew_signin_mail$$, 'anon cannot read sign-in links');
 reset role;
 select t.fails($$insert into public.crew_signin_mail (company_id, crew_member_id, kind) select company_id, id, 'invite' from public.crew_members limit 1$$, 'a link row needs its hash and an end date');
+-- Notices are for the office: a task given to someone who is crew only writes none.
+select t.login('office');
+select t.works($$insert into public.tasks (company_id, title, assignee_id) select 'a0000000-0000-0000-0000-00000000000a', 'Bring the spare backdrop', id from t.who where name = 'crew'$$, 'office gives a crew member a task');
+reset role;
+select t.count_is($$select count(*) from public.notices n join t.who w on w.id = n.profile_id where w.name = 'crew'$$, 0, 'crew get no notices');
+select t.count_is($$select count(*) from public.notices n where not exists (select 1 from public.profile_roles r where r.profile_id = n.profile_id and r.role in ('owner', 'admin', 'office', 'support'))$$, 0, 'every notice belongs to someone in the office');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

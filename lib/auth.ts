@@ -8,6 +8,8 @@ import type { Database } from "@/lib/database.types";
 export type AppRole = Database["public"]["Enums"]["app_role"];
 
 export const STAFF_ROLES: readonly AppRole[] = ["owner", "admin", "office", "support", "crew"];
+/** The people who work at a desk: everyone but crew. In-app notices are theirs. */
+export const DESK_ROLES: readonly AppRole[] = ["owner", "admin", "office", "support"];
 export const OFFICE_ROLES: readonly AppRole[] = ["owner", "admin", "office"];
 export const ADMIN_ROLES: readonly AppRole[] = ["owner", "admin"];
 

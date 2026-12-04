@@ -86,6 +86,11 @@ test("crew member is invited, chooses a password, and signs in three ways", asyn
   await second.page.locator('input[name="password"]').fill(FIRST);
   await second.page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(second.page).toHaveURL(/\/shifts/, { timeout: 20_000 });
+  // Notices are for the office: crew have no Notices tab and no page.
+  await expect(second.page.getByRole("link", { name: "My shifts" }).first()).toBeVisible();
+  await expect(second.page.getByRole("link", { name: /Notices/ })).toHaveCount(0);
+  await second.page.goto("/notices");
+  await expect(second.page).toHaveURL(/\/shifts/, { timeout: 20_000 });
   await second.context.close();
 
   // An emailed code.

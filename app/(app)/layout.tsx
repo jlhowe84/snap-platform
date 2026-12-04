@@ -26,12 +26,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   const desk = hasAnyRole(viewer, ["owner", "admin", "office", "support"]);
   const support = office || viewer.roles.includes("support");
-  // Counts for the menu, asked for together: unread notices (RLS returns only
-  // this person's own) and, for the desk, the work that is waiting.
+  // Counts for the menu, asked for together: for the desk, unread notices (RLS
+  // returns only this person's own) and the work that is waiting.
   const supabase = await createClient();
   const none = Promise.resolve({ count: 0 });
   const [{ count: unread }, { count: needReply }, { count: drafts }] = await Promise.all([
-    supabase.from("notices").select("id", { count: "exact", head: true }).is("read_at", null),
+    desk ? supabase.from("notices").select("id", { count: "exact", head: true }).is("read_at", null) : none,
     support ? supabase.from("support_conversations").select("id", { count: "exact", head: true }).in("status", ["new", "open"]) : none,
     support ? supabase.from("agent_actions").select("id", { count: "exact", head: true }).eq("status", "proposed") : none,
   ]);
@@ -47,7 +47,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         { href: "/owner", label: "Owner home", show: admin },
         { href: "/shifts", label: "My shifts", show: crew },
         { href: "/pay", label: "My pay", show: crew },
-        { href: "/notices", label: "Notices", show: true, badge: unread ?? 0 },
+        // Notices are for the office; crew get their shifts by email and text.
+        { href: "/notices", label: "Notices", show: desk, badge: unread ?? 0 },
         { href: "/tasks", label: "Tasks", show: desk },
         { href: "/calendar", label: "Calendar", show: desk },
       ],

@@ -368,7 +368,9 @@ step tags, so re-tag the steps after one.
 
 ## Notices
 
-`/notices` is each person's own list. A notice is one row in `notices`,
+Notices are for the office (owner, admin, office, support). Crew get none:
+`private.notify` writes nothing for someone who is crew only, and the page
+and its menu item are closed to them. `/notices` is each person's own list. A notice is one row in `notices`,
 written only by triggers through `private.notify()`, which skips the person
 who did the thing, inactive people and any kind they turned off
 (`notice_mutes`). Three kinds exist: a task someone else assigned you, a
