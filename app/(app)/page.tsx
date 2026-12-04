@@ -16,6 +16,7 @@ import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore } from "@/li
 import { dayBefore, daysOutLabel, deadlines, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
 import { STALE_AFTER, helperProblems, syncProblems, type SyncFact } from "@/lib/today/health";
 import { loadBoard } from "@/lib/production/load";
+import { folderProblems } from "@/lib/production/folder";
 import { CASE_WAITING } from "@/lib/production/no-photos";
 import { STAGE_LABEL } from "@/lib/labels";
 import { shiftDay } from "@/lib/orders/plan";
@@ -184,7 +185,7 @@ export default async function TodayPage() {
   const authorIds = [...new Set((notesForMe ?? []).map((n) => n.author_id).filter((x): x is string => !!x))];
 
   // Second round: what depends on the first. The owner's extra reads ride along.
-  const [{ data: ready }, { data: notionRows }, { data: authors }, { data: sync }, { count: lateTasks }, { count: openTasks }, { data: customerMail }] =
+  const [{ data: ready }, { data: notionRows }, { data: authors }, { data: sync }, { count: lateTasks }, { count: openTasks }, { data: customerMail }, { data: folderRows }] =
     await Promise.all([
       soon.length
         ? supabase.from("photo_day_readiness").select("photo_day_id, agreement_signed, planning_form, roster, schedule").in("photo_day_id", soon.map((d) => d.id))
@@ -201,6 +202,10 @@ export default async function TodayPage() {
       admin
         ? supabase.from("support_conversations").select("last_inbound_at, assignee_id").eq("kind", "customer").in("status", ["new", "open"]).limit(2000)
         : none(null),
+      // What the helper has seen of the jobs in production, to notice a folder that never came.
+      office && production?.working.length
+        ? supabase.from("job_folder_evidence").select("job_id, import_exists, folder_created_at, upload_exists, import_done_at, upload_done_at").in("job_id", production.working)
+        : none([]),
     ]);
 
   const switchedOn = new Map((syncSettings ?? []).map((x) => [x.key, x.value === true]));
@@ -214,14 +219,20 @@ export default async function TodayPage() {
     lastError: ranBy.get(x.key)?.last_error ?? null,
     staleAfterHours: STALE_AFTER[x.key],
   }));
+  // A job folder that is late is the first sign the helper has stopped.
+  const folderJobs = (production?.jobs ?? []).filter((j) => j.status === "in_production");
+  const folderEvidence = new Map((folderRows ?? []).map((r) => [r.job_id, r]));
+  const lateFolderLines = folderProblems(folderJobs, folderEvidence, now);
   const problems = [
     ...syncProblems(syncFacts, now),
+    ...lateFolderLines,
     ...helperProblems(
       (helpers ?? []).map((h) => {
-        const report = (h.last_report ?? {}) as { photo_import?: unknown; nas?: unknown };
-        return { name: h.name, lastSeenAt: h.last_seen_at, photoImport: report.photo_import, nas: report.nas };
+        const report = (h.last_report ?? {}) as { photo_import?: unknown; nas?: unknown; problem?: unknown };
+        return { name: h.name, lastSeenAt: h.last_seen_at, photoImport: report.photo_import, nas: report.nas, problem: report.problem };
       }),
       now,
+      { folderWaiting: lateFolderLines.length > 0 },
     ),
   ];
 

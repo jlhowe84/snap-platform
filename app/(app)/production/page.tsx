@@ -10,6 +10,7 @@ import { formatDate, todayIn } from "@/lib/dates";
 import { STAGE_LABEL } from "@/lib/labels";
 import type { BoardCard } from "@/lib/production/board";
 import { loadBoard } from "@/lib/production/load";
+import { folderState, lateFolders, waitedLabel, type FolderState } from "@/lib/production/folder";
 import { finishTask, markDelivered, startProduction } from "./actions";
 
 export const metadata: Metadata = { title: "Production" };
@@ -29,7 +30,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
   const supabase = await createClient();
   const today = todayIn(viewer.timeZone);
 
-  const { working, board } = await loadBoard(supabase, today);
+  const { jobs, working, board } = await loadBoard(supabase, today);
 
   const { count: noPhotos } = await supabase
     .from("prepay_photo_cases")
@@ -41,9 +42,15 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
 
   // What the iMac helper has seen: imports and NAS copies, shown on each card.
   const { data: seenRows } = working.length
-    ? await supabase.from("job_folder_evidence").select("job_id, import_done_at, upload_done_at").in("job_id", working)
+    ? await supabase
+        .from("job_folder_evidence")
+        .select("job_id, import_exists, folder_created_at, upload_exists, import_done_at, upload_done_at")
+        .in("job_id", working)
     : { data: [] };
   const folderSeen = new Map((seenRows ?? []).map((r) => [r.job_id, r]));
+  // A folder that never came is the first sign the helper has stopped.
+  const now = new Date();
+  const lateFolder = lateFolders(jobs, folderSeen, now);
 
   const inProduction = board.stages.reduce((n, s) => n + s.cards.length, 0);
   const late = board.stages.reduce((n, s) => n + s.cards.filter((c) => c.late > 0).length, 0);
@@ -73,6 +80,17 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         </Link>
       </div>
 
+      {lateFolder.length > 0 && (
+        <p role="alert" className="mb-6 rounded-lg border border-risk/40 bg-risk/10 px-4 py-3 text-sm">
+          <span className="font-medium">
+            {lateFolder.length === 1 ? `${lateFolder[0].job.name} has` : `${lateFolder.length} jobs have`} waited {waitedLabel(lateFolder[0].minutes)} for a job
+            folder.
+          </span>{" "}
+          The helper on the production computer makes it within 5 minutes, so the helper may have stopped. Restart it on that computer; the folder is made on its
+          next check.
+        </p>
+      )}
+
       {/* One row of columns on a wide screen, each scrolling on its own; the
           columns stack on a phone, where a sideways board is hard to use. */}
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:overflow-x-auto md:pb-4">
@@ -93,7 +111,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         {board.stages.map(({ stage, cards }) => (
           <Column key={stage} title={STAGE_LABEL[stage]} count={cards.length} showEmpty={showAll}>
             {cards.map((c) => (
-              <StageCard key={c.job.id} card={c} seen={folderSeen.get(c.job.id)} />
+              <StageCard key={c.job.id} card={c} seen={folderSeen.get(c.job.id)} folder={folderState(c.job, folderSeen.get(c.job.id), now)} />
             ))}
           </Column>
         ))}
@@ -169,7 +187,7 @@ function Column({ title, count, showEmpty, children }: { title: string; count: n
 
 type FolderSeen = { import_done_at: string | null; upload_done_at: string | null };
 
-function StageCard({ card: c, seen }: { card: BoardCard; seen?: FolderSeen }) {
+function StageCard({ card: c, seen, folder }: { card: BoardCard; seen?: FolderSeen; folder: FolderState | null }) {
   return (
     <li className="rounded-lg border border-line bg-surface p-3 text-sm">
       <Link href={`/jobs/${c.job.id}#tasks`} className="font-medium hover:text-accent">
@@ -182,6 +200,9 @@ function StageCard({ card: c, seen }: { card: BoardCard; seen?: FolderSeen }) {
       <div className="mt-2 flex flex-wrap gap-2">
         {c.daysInStage !== null && <Pill>{c.daysInStage === 0 ? "Here since today" : `Here ${c.daysInStage} ${c.daysInStage === 1 ? "day" : "days"}`}</Pill>}
         {c.late > 0 && <Pill tone="risk">{c.late} past due</Pill>}
+        {folder?.kind === "made" && !seen?.import_done_at && <Pill tone="ok">Folder made</Pill>}
+        {folder?.kind === "waiting" &&
+          (folder.late ? <Pill tone="risk">No folder yet, {waitedLabel(folder.minutes)}</Pill> : <Pill>Folder: waiting for the iMac</Pill>)}
         {seen?.import_done_at && <Pill tone="ok">Imported</Pill>}
         {seen?.upload_done_at && <Pill tone="ok">On the NAS</Pill>}
       </div>

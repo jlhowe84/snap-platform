@@ -48,6 +48,26 @@ production board shows them on each card.
    from Terminal works because Terminal has its own access). From version
    1.0.1 the helper reports this in Settings instead of counting 0.
 
+## When a check gets stuck (from version 1.2.0)
+
+launchd never starts a check while the last one is still running, so one
+stuck check used to stop every later one without a word (2026-12-04: the log
+went silent at 12:56 AM and a job started that afternoon got no folder).
+
+- A check still going after 4 minutes is stopped. The log says
+  `STOPPED: the last check was stopped after 4 minutes while <step>`, and the
+  next report carries the same line to Settings and Today.
+- Reading the key from the Keychain is given 20 seconds. A locked Keychain or
+  a box asking whether python3 may read the key no longer waits for ever.
+- Folders are made for every job before anything is counted, so a NAS that
+  stopped answering cannot hold up a new job's folder.
+- The platform says so when a job in production has waited 15 minutes for its
+  folder: a line on Today, a notice on the production board, and
+  "No folder yet" on the job's card.
+
+To update the iMac: replace `snap-helper.py` with the new file. The schedule
+keeps calling `run`, so nothing needs installing again.
+
 `status` shows what it finds; `uninstall` stops it. The log is
 `~/Library/Logs/snap-helper/snap-helper.log`. To stop a computer for good,
 press Disconnect next to it in Settings; its key stops working at once.

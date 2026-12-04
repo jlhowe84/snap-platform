@@ -47,23 +47,36 @@ export function syncProblems(facts: SyncFact[], now: Date): Problem[] {
   return out;
 }
 
-export type HelperFact = { name: string; lastSeenAt: string | null; photoImport?: unknown; nas?: unknown };
+export type HelperFact = { name: string; lastSeenAt: string | null; photoImport?: unknown; nas?: unknown; problem?: unknown };
 
 /** The iMac only reports while it is awake, so a quiet weekend is not a problem. */
 export const HELPER_QUIET_HOURS = 72;
+/** With a job waiting for its folder, six missed checks in a row is. */
+export const HELPER_QUIET_MINUTES_WHEN_WAITING = 30;
 
-export function helperProblems(devices: HelperFact[], now: Date): Problem[] {
+export function helperProblems(devices: HelperFact[], now: Date, opts: { folderWaiting?: boolean } = {}): Problem[] {
   const out: Problem[] = [];
   for (const d of devices) {
     // A helper that was set up but never reported is still being installed.
     if (!d.lastSeenAt) continue;
     const hours = hoursBetween(d.lastSeenAt, now);
+    const minutes = Math.max(0, Math.floor((now.getTime() - new Date(d.lastSeenAt).getTime()) / 60_000));
     if (hours >= HELPER_QUIET_HOURS) {
       out.push({ key: `helper:${d.name}`, text: `The helper on ${d.name} has not reported for ${waitLabel(hours)}.`, href: "/settings" });
+    } else if (opts.folderWaiting && minutes >= HELPER_QUIET_MINUTES_WHEN_WAITING) {
+      const wait = hours < 1 ? `${minutes} minutes` : waitLabel(hours);
+      out.push({
+        key: `helper:${d.name}`,
+        text: `The helper on ${d.name} has not reported for ${wait}, and a job is waiting for its folder. Restart it on that computer.`,
+        href: "/settings",
+      });
     } else if (d.photoImport === false) {
       out.push({ key: `helper:${d.name}`, text: `The helper on ${d.name} cannot find the PHOTO IMPORT folder.`, href: "/settings" });
     } else if (d.nas === false) {
       out.push({ key: `helper:${d.name}`, text: `The helper on ${d.name} says the NAS is not mounted.`, href: "/settings" });
+    } else if (typeof d.problem === "string" && d.problem.includes("was stopped after")) {
+      // From helper 1.2.0: a check that got stuck and was ended.
+      out.push({ key: `helper:${d.name}`, text: `The helper on ${d.name} got stuck: ${d.problem}.`, href: "/settings" });
     }
   }
   return out;
