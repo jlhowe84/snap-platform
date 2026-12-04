@@ -11,6 +11,8 @@ import { shiftDay } from "@/lib/orders/plan";
 import { STAGE_LABEL } from "@/lib/labels";
 import { filterBoard, filterIsOn, isStuck, NO_ONE, STUCK_DAYS_DEFAULT, STUCK_DAYS_SETTING, WORK_STAGES, type BoardCard, type BoardFilter } from "@/lib/production/board";
 import { buildFeed, type FeedItem } from "@/lib/production/feed";
+import { evidenceKind } from "@/lib/production/evidence";
+import { evidenceLine } from "@/lib/helper/evidence";
 import { loadBoard } from "@/lib/production/load";
 import { folderState, lateFolders, waitedLabel, type FolderState } from "@/lib/production/folder";
 import { finishTask, markDelivered, startProduction } from "./actions";
@@ -112,7 +114,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
   const { data: seenRows } = working.length
     ? await supabase
         .from("job_folder_evidence")
-        .select("job_id, import_exists, folder_created_at, upload_exists, import_done_at, upload_done_at")
+        .select("job_id, import_exists, folder_created_at, upload_exists, import_done_at, upload_done_at, import_images, upload_images")
         .in("job_id", working)
     : { data: [] };
   const folderSeen = new Map((seenRows ?? []).map((r) => [r.job_id, r]));
@@ -395,7 +397,7 @@ function Column({ title, count, showEmpty, children }: { title: string; count: n
   );
 }
 
-type FolderSeen = { import_done_at: string | null; upload_done_at: string | null };
+type FolderSeen = { import_done_at: string | null; upload_done_at: string | null; import_images: number; upload_images: number | null };
 
 function StageCard({
   card: c,
@@ -452,6 +454,9 @@ function StageCard({
               {owner ?? "No one yet"}
               {c.next.due_on ? ` · due ${formatDate(c.next.due_on)}` : ""}
             </span>
+            {evidenceKind(c.next.rule) && (
+              <span className="mt-1 block rounded-md bg-surface-2 px-2 py-1 text-xs text-muted">Ticks itself. {evidenceLine(seen ?? null)}</span>
+            )}
           </p>
           <form action={finishTask.bind(null, c.job.id, c.next.id)}>
             <SubmitButton className={primary}>Done</SubmitButton>

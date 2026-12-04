@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAPTURA_TAG } from "@/lib/captura/setup";
+import { EVIDENCE_KINDS } from "@/lib/production/evidence";
 
 // Playbook steps are rows an owner or admin edits in Settings. These helpers
 // turn the edit form into a row and describe a step's timing in plain words.
@@ -20,6 +21,10 @@ export const StepForm = z.object({
   // whether only jobs with one delivery method need the step.
   default_assignee_id: z.preprocess(blank, z.uuid().optional()),
   only_delivery: z.preprocess(blank, z.enum(["league_delivery", "mailer"]).optional()),
+  // Production steps only: what the step ticks itself on. `ticks` says the
+  // form offered the choice, so a form without it leaves the rule alone.
+  ticks: z.boolean(),
+  evidence_kind: z.preprocess(blank, z.enum(EVIDENCE_KINDS).optional()),
 });
 export type StepFormValues = z.infer<typeof StepForm>;
 
@@ -35,6 +40,8 @@ export function readStepForm(form: FormData) {
     active: form.get("active") === "on",
     default_assignee_id: form.get("default_assignee_id"),
     only_delivery: form.get("only_delivery"),
+    ticks: form.has("evidence_kind"),
+    evidence_kind: form.get("evidence_kind"),
   });
 }
 
@@ -75,6 +82,7 @@ export function stepRow(v: StepFormValues, existingTags: string[] = []) {
     active: v.active,
     default_assignee_id: v.default_assignee_id ?? null,
     only_delivery: v.only_delivery ?? null,
+    ...(v.ticks ? { evidence_rule: v.evidence_kind ? { kind: v.evidence_kind } : null } : {}),
   };
 }
 

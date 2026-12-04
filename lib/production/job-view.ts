@@ -17,6 +17,10 @@ export type ViewTask = {
   assignee_id: string | null;
   completed_at: string | null;
   completed_by: string | null;
+  /** What a step that ticked itself was judged on, as stored on the task. */
+  evidence?: unknown;
+  /** The step's evidence rule, when it has one. */
+  rule?: unknown;
   position: number;
   /** The step's stage as the playbook writes it ("Gallery Prep"), or null. */
   stage: string | null;

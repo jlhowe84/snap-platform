@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { useToast } from "@/components/toast";
+import { EVIDENCE_KINDS, EVIDENCE_WHEN } from "@/lib/production/evidence";
 import { addStep, saveStep, type StepState } from "./actions";
 
 export type StepValues = {
@@ -14,12 +15,13 @@ export type StepValues = {
   active: boolean;
   default_assignee_id: string | null;
   only_delivery: string | null;
+  evidence_kind: string | null;
 };
 
 const field = "rounded-lg border border-line bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none";
 const label = "flex flex-col gap-1 text-xs text-muted";
 
-const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true, default_assignee_id: null, only_delivery: null };
+const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true, default_assignee_id: null, only_delivery: null, evidence_kind: null };
 
 // One form for both: editing a step (stepId) or adding one to a list (playbookId).
 export function StepForm({
@@ -107,6 +109,17 @@ export function StepForm({
               <option value="">Every job</option>
               <option value="league_delivery">Only league delivery jobs</option>
               <option value="mailer">Only mailer jobs</option>
+            </select>
+          </label>
+          <label className={`${label} sm:col-span-2`}>
+            Ticks itself
+            <select name="evidence_kind" defaultValue={values.evidence_kind ?? ""} className={field}>
+              <option value="">Never: someone presses Done</option>
+              {EVIDENCE_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  When {EVIDENCE_WHEN[k]}
+                </option>
+              ))}
             </select>
           </label>
         </div>
