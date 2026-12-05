@@ -118,9 +118,15 @@ export default async function ShiftsPage() {
           <ul className="space-y-3">
             {mine.map((s) => (
               <Shift key={s.shift_id} s={s}>
-                <Link href={`/field/${s.photo_day_id}`} className="mt-3 inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
-                  View details
-                </Link>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`/field/${s.photo_day_id}`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    View details
+                  </Link>
+                  {/* A plain link: the calendar file opens in the phone's own calendar. */}
+                  <a href={`/shifts/${s.shift_id}/calendar`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    Add to calendar
+                  </a>
+                </div>
               </Shift>
             ))}
           </ul>
