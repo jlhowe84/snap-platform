@@ -132,7 +132,7 @@ export default async function ShiftsPage() {
             {mine.map((s) => (
               <Shift key={s.shift_id} s={s}>
                 <Link href={`/field/${s.photo_day_id}`} className="mt-3 inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
-                  Open the day: crew, kits, schedule and contact
+                  View details
                 </Link>
               </Shift>
             ))}
