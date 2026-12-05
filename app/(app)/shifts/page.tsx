@@ -56,22 +56,6 @@ function Shift({ s, children }: { s: Row; children?: React.ReactNode }) {
   );
 }
 
-// The buttons on an open shift, or why it cannot be taken: a person cannot be
-// in two places at once, so a shift that overlaps one they hold is shown with
-// the reason. The database refuses it too (respond_to_shift).
-function Offer({ s, mine }: { s: Row; mine: Row[] }) {
-  const clash = clashingShift(s, mine);
-  if (!clash) return <Answer shiftId={s.shift_id} />;
-  const times = [formatTime(clash.start_time), formatTime(clash.end_time)].filter(Boolean).join(" to ");
-  return (
-    <p className="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
-      You can&apos;t take this one. You already have a shift at this time: {(POSITION_LABEL[clash.position] ?? clash.position).toLowerCase()} at{" "}
-      {clash.location_name ?? clash.job_name}
-      {times && `, ${times}`}. To switch, call or text the office.
-    </p>
-  );
-}
-
 // The crew phone page: offers open to me, then my coming shifts.
 export default async function ShiftsPage() {
   const viewer = await requireStaff(["crew"]);
@@ -98,8 +82,11 @@ export default async function ShiftsPage() {
       policies={policies}
     />
   );
-  const offered = rows.filter((r) => r.kind === "offered");
   const mine = rows.filter((r) => r.kind === "mine");
+  // A person cannot be in two places at once, so an open shift that overlaps
+  // one they already hold is left off the list. The database refuses it too
+  // (respond_to_shift). If the held shift is taken away, the open one returns.
+  const offered = rows.filter((r) => r.kind === "offered" && !clashingShift(r, mine));
 
   return (
     <div className="mx-auto max-w-xl">
@@ -118,7 +105,7 @@ export default async function ShiftsPage() {
           <ul className="space-y-3">
             {offered.map((s) => (
               <Shift key={s.shift_id} s={s}>
-                <Offer s={s} mine={mine} />
+                <Answer shiftId={s.shift_id} />
               </Shift>
             ))}
           </ul>
@@ -131,9 +118,15 @@ export default async function ShiftsPage() {
           <ul className="space-y-3">
             {mine.map((s) => (
               <Shift key={s.shift_id} s={s}>
-                <Link href={`/field/${s.photo_day_id}`} className="mt-3 inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
-                  Open the day: crew, kits, schedule and contact
-                </Link>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`/field/${s.photo_day_id}`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    View details
+                  </Link>
+                  {/* A plain link: the calendar file opens in the phone's own calendar. */}
+                  <a href={`/shifts/${s.shift_id}/calendar`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    Add to calendar
+                  </a>
+                </div>
               </Shift>
             ))}
           </ul>
