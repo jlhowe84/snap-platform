@@ -124,3 +124,17 @@ export function responseMessage(result: string): { ok: boolean; message: string 
       return { ok: false, message: "Someone else took that shift, or it is no longer open." };
   }
 }
+
+/**
+ * Open shifts gathered by photo day, in the order they came: My shifts shows
+ * one card per day with a button for each position, not a card per position.
+ */
+export function offersByDay<T extends { photo_day_id: string }>(offers: T[]): T[][] {
+  const days = new Map<string, T[]>();
+  for (const o of offers) {
+    const day = days.get(o.photo_day_id);
+    if (day) day.push(o);
+    else days.set(o.photo_day_id, [o]);
+  }
+  return [...days.values()];
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clashingShift, crewForShift, defaultCounts, nextWave, planShifts, responseMessage, staffingSummary, waveLabel } from "@/lib/staffing/plan";
+import { clashingShift, crewForShift, offersByDay, defaultCounts, nextWave, planShifts, responseMessage, staffingSummary, waveLabel } from "@/lib/staffing/plan";
 
 describe("planShifts", () => {
   it("numbers per-station positions when the count matches the stations", () => {
@@ -111,5 +111,13 @@ describe("clashingShift", () => {
   it("treats a shift with no end time as the whole day", () => {
     expect(clashingShift({ date: "2026-12-12", start_time: "16:00:00", end_time: null }, held)?.id).toBe("south");
     expect(clashingShift({ date: "2026-12-12", start_time: "16:00:00", end_time: "18:00:00" }, [{ ...held[0], end_time: null }])?.id).toBe("south");
+  });
+});
+
+describe("offersByDay", () => {
+  it("gathers open shifts by photo day and keeps their order", () => {
+    const o = (id: string, photo_day_id: string) => ({ id, photo_day_id });
+    const days = offersByDay([o("a", "d1"), o("b", "d2"), o("c", "d1"), o("d", "d3")]);
+    expect(days.map((d) => d.map((s) => s.id))).toEqual([["a", "c"], ["b"], ["d"]]);
   });
 });

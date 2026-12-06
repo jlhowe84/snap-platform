@@ -26,10 +26,17 @@ test("shift published, accepted on a phone, then paid", async ({ browser }) => {
   const crew = await browser.newContext({ storageState: "e2e/.auth/crew.json", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phone = await crew.newPage();
   await phone.goto("/shifts");
-  await phone.getByRole("button", { name: "I'll take it" }).first().click();
+  await phone.getByRole("listitem").filter({ hasText: "Tap to take it" }).getByRole("button").first().click();
   await expect
     .poll(async () => (await db.from("shifts").select("status, crew_member_id").eq("photo_day_id", DAY).single()).data)
     .toEqual({ status: "filled", crew_member_id: CREW });
+
+  // The shift they took can go on their own calendar.
+  await phone.goto("/shifts");
+  const href = await phone.getByRole("link", { name: "Add to calendar" }).first().getAttribute("href");
+  const file = await phone.request.get(href!);
+  expect(file.headers()["content-type"]).toContain("text/calendar");
+  expect(await file.text()).toContain("BEGIN:VEVENT");
 
   // Owner: pay for the dates, approve, mark paid. 4 hours at $25.
   await page.goto("/crew/pay?from=2027-04-26&to=2027-05-09");

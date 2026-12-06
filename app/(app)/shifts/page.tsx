@@ -4,7 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill } from "@/components/ui";
 import { formatDate, formatTime } from "@/lib/dates";
-import { POSITION_LABEL, clashingShift } from "@/lib/staffing/plan";
+import { POSITION_LABEL, clashingShift, offersByDay } from "@/lib/staffing/plan";
 import { consentWording } from "@/lib/sms/crew";
 import { formatUsMobile, toUsMobile } from "@/lib/sms/phone";
 import { Answer } from "./answer";
@@ -32,43 +32,54 @@ type Row = {
   job_name: string;
 };
 
-function Shift({ s, children }: { s: Row; children?: React.ReactNode }) {
+const times = (s: Row) => [formatTime(s.start_time), formatTime(s.end_time)].filter(Boolean).join(" to ");
+const role = (s: Row) => `${POSITION_LABEL[s.position] ?? s.position}${s.station != null ? ` · station ${s.station}` : ""}`;
+
+function Place({ s }: { s: Row }) {
   const where = [s.location_name, s.address, s.city, s.state].filter(Boolean).join(", ");
   const map = s.address || s.location_name ? `https://maps.google.com/?q=${encodeURIComponent(where)}` : null;
+  if (!where) return null;
+  return (
+    <p className="mt-1 text-sm text-muted">
+      {map ? <a href={map} className="underline-offset-2 hover:underline">{where}</a> : where}
+      {s.indoor != null && ` · ${s.indoor ? "indoors" : "outdoors"}`}
+    </p>
+  );
+}
+
+function Shift({ s, children }: { s: Row; children?: React.ReactNode }) {
   return (
     <li className="rounded-xl border border-line bg-surface p-4">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">{formatDate(s.date, { weekday: true })}</p>
       <p className="mt-1 text-lg font-semibold">{s.job_name}</p>
-      <p className="text-sm">
-        {POSITION_LABEL[s.position] ?? s.position}
-        {s.station != null && ` · station ${s.station}`}
-        {(s.start_time || s.end_time) && ` · ${[formatTime(s.start_time), formatTime(s.end_time)].filter(Boolean).join(" to ")}`}
-      </p>
-      {where && (
-        <p className="mt-1 text-sm text-muted">
-          {map ? <a href={map} className="underline-offset-2 hover:underline">{where}</a> : where}
-          {s.indoor != null && ` · ${s.indoor ? "indoors" : "outdoors"}`}
-        </p>
-      )}
+      <p className="text-sm">{[role(s), times(s)].filter(Boolean).join(" · ")}</p>
+      <Place s={s} />
       {s.notes && <p className="mt-1 text-sm text-muted">{s.notes}</p>}
       {children}
     </li>
   );
 }
 
-// The buttons on an open shift, or why it cannot be taken: a person cannot be
-// in two places at once, so a shift that overlaps one they hold is shown with
-// the reason. The database refuses it too (respond_to_shift).
-function Offer({ s, mine }: { s: Row; mine: Row[] }) {
-  const clash = clashingShift(s, mine);
-  if (!clash) return <Answer shiftId={s.shift_id} />;
-  const times = [formatTime(clash.start_time), formatTime(clash.end_time)].filter(Boolean).join(" to ");
+// One photo day's open shifts on a single card: the day and place once, then
+// a button for each position this person can take. When every position has
+// the same hours they are shown once at the top; otherwise on each button.
+function OfferDay({ day }: { day: Row[] }) {
+  const first = day[0];
+  const sameTimes = day.every((s) => times(s) === times(first));
   return (
-    <p className="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
-      You can&apos;t take this one. You already have a shift at this time: {(POSITION_LABEL[clash.position] ?? clash.position).toLowerCase()} at{" "}
-      {clash.location_name ?? clash.job_name}
-      {times && `, ${times}`}. To switch, call or text the office.
-    </p>
+    <li className="rounded-xl border border-line bg-surface p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">{formatDate(first.date, { weekday: true })}</p>
+      <p className="mt-1 text-lg font-semibold">{first.job_name}</p>
+      {sameTimes && times(first) && <p className="text-sm">{times(first)}</p>}
+      <Place s={first} />
+      <Answer
+        choices={day.map((s) => ({
+          shiftId: s.shift_id,
+          label: sameTimes ? role(s) : [role(s), times(s)].filter(Boolean).join(" · "),
+          notes: s.notes,
+        }))}
+      />
+    </li>
   );
 }
 
@@ -98,8 +109,12 @@ export default async function ShiftsPage() {
       policies={policies}
     />
   );
-  const offered = rows.filter((r) => r.kind === "offered");
   const mine = rows.filter((r) => r.kind === "mine");
+  // A person cannot be in two places at once, so an open shift that overlaps
+  // one they already hold is left off the list. The database refuses it too
+  // (respond_to_shift). If the held shift is taken away, the open one returns.
+  const offered = rows.filter((r) => r.kind === "offered" && !clashingShift(r, mine));
+  const offerDays = offersByDay(offered);
 
   return (
     <div className="mx-auto max-w-xl">
@@ -112,14 +127,12 @@ export default async function ShiftsPage() {
       {!consent && texts}
       <section className="mb-8">
         <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold uppercase tracking-wider text-muted">
-          Open shifts {offered.length > 0 && <Pill tone="accent">{offered.length}</Pill>}
+          Open shifts {offerDays.length > 0 && <Pill tone="accent">{offerDays.length}</Pill>}
         </h2>
-        {offered.length ? (
+        {offerDays.length ? (
           <ul className="space-y-3">
-            {offered.map((s) => (
-              <Shift key={s.shift_id} s={s}>
-                <Offer s={s} mine={mine} />
-              </Shift>
+            {offerDays.map((day) => (
+              <OfferDay key={day[0].photo_day_id} day={day} />
             ))}
           </ul>
         ) : (
@@ -131,9 +144,15 @@ export default async function ShiftsPage() {
           <ul className="space-y-3">
             {mine.map((s) => (
               <Shift key={s.shift_id} s={s}>
-                <Link href={`/field/${s.photo_day_id}`} className="mt-3 inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
-                  Open the day: crew, kits, schedule and contact
-                </Link>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`/field/${s.photo_day_id}`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    View details
+                  </Link>
+                  {/* A plain link: the calendar file opens in the phone's own calendar. */}
+                  <a href={`/shifts/${s.shift_id}/calendar`} className="inline-block rounded-lg border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                    Add to calendar
+                  </a>
+                </div>
               </Shift>
             ))}
           </ul>
