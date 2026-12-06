@@ -26,7 +26,7 @@ test("shift published, accepted on a phone, then paid", async ({ browser }) => {
   const crew = await browser.newContext({ storageState: "e2e/.auth/crew.json", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const phone = await crew.newPage();
   await phone.goto("/shifts");
-  await phone.getByRole("button", { name: "I'll take it" }).first().click();
+  await phone.getByRole("listitem").filter({ hasText: "Tap to take it" }).getByRole("button").first().click();
   await expect
     .poll(async () => (await db.from("shifts").select("status, crew_member_id").eq("photo_day_id", DAY).single()).data)
     .toEqual({ status: "filled", crew_member_id: CREW });

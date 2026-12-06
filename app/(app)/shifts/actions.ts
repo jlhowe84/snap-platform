@@ -25,6 +25,19 @@ export async function answerShift(shiftId: string, accept: boolean, _prev: Shift
   return responseMessage(data);
 }
 
+// "Can't" on a photo day's card: pass on every position offered that day.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export async function passOnShifts(shiftIds: string[], _prev: ShiftAnswer, _form: FormData): Promise<ShiftAnswer> {
+  await requireStaff(["crew"]);
+  const ids = z.array(z.uuid()).min(1).max(40).safeParse(shiftIds);
+  if (!ids.success) return { ok: false, message: "That shift was not found." };
+  const supabase = await createClient();
+  const results = await Promise.all(ids.data.map((id) => supabase.rpc("respond_to_shift", { p_shift_id: id, p_accept: false })));
+  revalidatePath("/shifts");
+  if (results.some((r) => r.error)) return { ok: false, message: "That did not go through. Try again." };
+  return ids.data.length > 1 ? { ok: true, message: "Got it. That day is off your list." } : responseMessage(results[0].data ?? "");
+}
+
 // A crew member keeps their own phone, town, home address and emergency
 // contact current. The database function only ever touches the row of the
 // person signed in, and nothing else about them.
