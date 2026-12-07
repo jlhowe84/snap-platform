@@ -115,14 +115,15 @@ describe("day-before and offer texts", () => {
 describe("text guard", () => {
   const text = { to_phone: "+12155550142", body: "Photo Co: hello", created_at: "2027-04-16T10:00:00Z" };
   const now = new Date("2027-04-16T10:05:00Z");
-  const on = { enabled: true, testMode: true, testRecipient: "+12155550100" };
+  const on = { enabled: true, testMode: true, testRecipient: "+12155550100", testGroup: [] as string[] };
 
   it("reads the settings, off and in test mode when missing", () => {
-    expect(smsSettingsFrom([])).toEqual({ enabled: false, testMode: true, testRecipient: null });
+    expect(smsSettingsFrom([])).toEqual({ enabled: false, testMode: true, testRecipient: null, testGroup: [] });
     expect(smsSettingsFrom([{ key: "sms.enabled", value: true }, { key: "sms.test_mode", value: false }, { key: "sms.test_recipient", value: "215 555 0100" }])).toEqual({
       enabled: true,
       testMode: false,
       testRecipient: "+12155550100",
+      testGroup: [],
     });
   });
 
@@ -188,8 +189,8 @@ describe("a company's own text wording", () => {
   const texts = MESSAGES.filter((m) => m.channel === "text");
   const base = { company: "Photo Co", jobName: "River League", date: "2027-04-17", position: "photo_attendant", startTime: "09:00", endTime: "13:00", link: "https://example.com/shifts" };
 
-  it("has a catalog entry for each of the four texts, and each starting wording saves and fits two texts at its longest", () => {
-    expect(texts.map((m) => m.key).sort()).toEqual(["text.crew.added", "text.crew.day_before", "text.crew.offer", "text.crew.removed"]);
+  it("has a catalog entry for each text, and each starting wording saves and fits two texts at its longest", () => {
+    expect(texts.map((m) => m.key).sort()).toEqual(["text.crew.added", "text.crew.day_before", "text.crew.group_moved", "text.crew.group_start", "text.crew.offer", "text.crew.removed"]);
     for (const def of texts) {
       expect(textProblem(def, "SNAP Photo", def.body), def.key).toBeNull();
       expect(gsmLength(longestText(def, "SNAP Photo", def.body)), def.key).toBeLessThanOrEqual(TEXT_MAX);

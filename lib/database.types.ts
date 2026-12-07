@@ -5811,6 +5811,217 @@ export type Database = {
           },
         ]
       }
+      text_group_members: {
+        Row: {
+          company_id: string
+          created_at: string
+          crew_member_id: string | null
+          group_id: string
+          id: string
+          left_at: string | null
+          name: string
+          participant_id: string | null
+          phone: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          crew_member_id?: string | null
+          group_id: string
+          id?: string
+          left_at?: string | null
+          name: string
+          participant_id?: string | null
+          phone: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          crew_member_id?: string | null
+          group_id?: string
+          id?: string
+          left_at?: string | null
+          name?: string
+          participant_id?: string | null
+          phone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "text_group_members_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_group_members_crew_member_id_fkey"
+            columns: ["crew_member_id"]
+            isOneToOne: false
+            referencedRelation: "crew_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_group_members_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "text_groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      text_group_messages: {
+        Row: {
+          author_name: string | null
+          body: string
+          company_id: string
+          created_at: string
+          crew_member_id: string | null
+          direction: string
+          from_phone: string | null
+          group_id: string
+          id: string
+          note: string | null
+          profile_id: string | null
+          provider_id: string | null
+          sent_at: string | null
+          status: string
+        }
+        Insert: {
+          author_name?: string | null
+          body: string
+          company_id: string
+          created_at?: string
+          crew_member_id?: string | null
+          direction: string
+          from_phone?: string | null
+          group_id: string
+          id?: string
+          note?: string | null
+          profile_id?: string | null
+          provider_id?: string | null
+          sent_at?: string | null
+          status: string
+        }
+        Update: {
+          author_name?: string | null
+          body?: string
+          company_id?: string
+          created_at?: string
+          crew_member_id?: string | null
+          direction?: string
+          from_phone?: string | null
+          group_id?: string
+          id?: string
+          note?: string | null
+          profile_id?: string | null
+          provider_id?: string | null
+          sent_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "text_group_messages_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_group_messages_crew_member_id_fkey"
+            columns: ["crew_member_id"]
+            isOneToOne: false
+            referencedRelation: "crew_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_group_messages_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "text_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_group_messages_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      text_groups: {
+        Row: {
+          closed_at: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          first_body: string
+          id: string
+          note: string | null
+          opened_at: string | null
+          photo_day_id: string
+          provider_id: string | null
+          sender_phone: string | null
+          sent_to: string[]
+          status: string
+          test: boolean
+        }
+        Insert: {
+          closed_at?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          first_body: string
+          id?: string
+          note?: string | null
+          opened_at?: string | null
+          photo_day_id: string
+          provider_id?: string | null
+          sender_phone?: string | null
+          sent_to?: string[]
+          status?: string
+          test?: boolean
+        }
+        Update: {
+          closed_at?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          first_body?: string
+          id?: string
+          note?: string | null
+          opened_at?: string | null
+          photo_day_id?: string
+          provider_id?: string | null
+          sender_phone?: string | null
+          sent_to?: string[]
+          status?: string
+          test?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "text_groups_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_groups_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "text_groups_photo_day_id_fkey"
+            columns: ["photo_day_id"]
+            isOneToOne: false
+            referencedRelation: "photo_days"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       text_messages: {
         Row: {
           agent_action_id: string | null
@@ -6378,6 +6589,24 @@ export type Database = {
         }[]
       }
       season_label: { Args: { p_date: string }; Returns: string }
+      close_text_group: { Args: { p_group_id: string }; Returns: undefined }
+      post_text_group_message: {
+        Args: { p_body: string; p_group_id: string }
+        Returns: string
+      }
+      start_text_group: {
+        Args: { p_first_body: string; p_photo_day_id: string }
+        Returns: string
+      }
+      text_group_crew: {
+        Args: { p_photo_day_id: string }
+        Returns: {
+          crew_member_id: string
+          full_name: string
+          phone: string
+          reason: string
+        }[]
+      }
       set_my_text_consent: {
         Args: { p_opt_in: boolean; p_phone: string; p_wording_version: string }
         Returns: undefined

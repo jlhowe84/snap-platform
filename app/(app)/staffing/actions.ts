@@ -10,6 +10,8 @@ import { liveSiteUrl } from "@/lib/site-url";
 import { SHIFT_POSITIONS, nextWave, planShifts } from "@/lib/staffing/plan";
 import { CREW_NOTICE_KEY, crewNotice, firstNameOf } from "@/lib/staffing/notices";
 import { logOfferTexts } from "@/lib/sms/offers";
+import { groupMovedText, groupStartText } from "@/lib/sms/group-text";
+import { closeGroupAtCarrier, openGroup, sendGroupMessages } from "@/lib/sms/groups";
 
 // Shifts for a photo day. Owner, admin and office publish and assign; RLS
 // says the same. Crew answer offers on their own page (/shifts).
@@ -256,4 +258,103 @@ export async function assignDirect(dayId: string, _prev: StaffingState, form: Fo
   refresh(pd.id);
   revalidatePath(`/jobs/${pd.job_id}`);
   return { ok: true, message: "Added. Their notice is waiting in the approval queue." };
+}
+
+// ---------------------------------------------------------------------------
+// The photo day's group text. The database functions check the role and pick
+// the crew; the carrier work then runs as the server (lib/sms/groups.ts),
+// through the text guard.
+// ---------------------------------------------------------------------------
+
+type DayForGroup = { date: string; start_time: string | null; end_time: string | null; location_name: string | null; city: string | null; jobs: { name: string } };
+
+async function dayForGroup(dayId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("photo_days").select("date, start_time, end_time, location_name, city, jobs!inner(name)").eq("id", dayId).maybeSingle();
+  return { supabase, day: data as DayForGroup | null };
+}
+
+async function beginGroup(viewer: Viewer, dayId: string): Promise<StaffingState> {
+  const { supabase, day } = await dayForGroup(dayId);
+  if (!day || !viewer.companyId) return { ok: false, message: "That photo day was not found." };
+  const base = liveSiteUrl(await headers());
+  const firstBody = groupStartText(
+    {
+      company: viewer.companyName,
+      jobName: day.jobs.name,
+      date: day.date,
+      startTime: day.start_time,
+      endTime: day.end_time,
+      place: [day.location_name, day.city].filter(Boolean).join(", ") || null,
+      link: `${base}/field/${dayId}`,
+    },
+    await savedMessages(supabase),
+  );
+  const { data: groupId, error } = await supabase.rpc("start_text_group", { p_photo_day_id: dayId, p_first_body: firstBody });
+  if (error || !groupId) return { ok: false, message: `The group text could not start: ${error?.message ?? "nothing was saved"}.` };
+  const opened = await openGroup(viewer.companyId, groupId, `${base}/api/sms/group`);
+  if (!opened.ok) return { ok: false, message: `The group text could not start: ${opened.reason}.` };
+  return {
+    ok: true,
+    message: opened.test
+      ? `Test mode: the group text went to the ${opened.count} test number${opened.count === 1 ? "" : "s"}, not the crew.`
+      : `Group text started with ${opened.count} crew.`,
+  };
+}
+
+export async function startGroupText(dayId: string, _prev: StaffingState, _form: FormData): Promise<StaffingState> {
+  void _form;
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!id.safeParse(dayId).success) return { ok: false, message: "That photo day was not found." };
+  const result = await beginGroup(viewer, dayId);
+  refresh(dayId);
+  return result;
+}
+
+export async function postGroupText(dayId: string, groupId: string, _prev: StaffingState, form: FormData): Promise<StaffingState> {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const body = z.string().trim().min(1).max(1000).safeParse(form.get("body"));
+  if (!viewer.companyId || !id.safeParse(groupId).success) return { ok: false, message: "That group text was not found." };
+  if (!body.success) return { ok: false, message: "Write a message of up to 1,000 characters." };
+  const supabase = await createClient();
+  const { data: messageId, error } = await supabase.rpc("post_text_group_message", { p_group_id: groupId, p_body: body.data });
+  if (error || !messageId) return { ok: false, message: `The message was not sent: ${error?.message ?? "nothing was saved"}.` };
+  const sent = await sendGroupMessages(viewer.companyId, [messageId]);
+  refresh(dayId);
+  return sent.sent ? { ok: true, message: "Sent to the group." } : { ok: false, message: "The message was saved but the carrier did not send it. The reason is beside it." };
+}
+
+async function endGroup(viewer: Viewer, groupId: string, lastLine: string | null): Promise<string | null> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("close_text_group", { p_group_id: groupId });
+  if (error) return error.message;
+  await closeGroupAtCarrier(viewer.companyId!, groupId, lastLine);
+  return null;
+}
+
+export async function closeGroupText(dayId: string, groupId: string, _prev: StaffingState, _form: FormData): Promise<StaffingState> {
+  void _form;
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!viewer.companyId || !id.safeParse(groupId).success) return { ok: false, message: "That group text was not found." };
+  const problem = await endGroup(viewer, groupId, null);
+  refresh(dayId);
+  return problem ? { ok: false, message: `The group text was not closed: ${problem}.` } : { ok: true, message: "Group text closed. Nothing more is sent to it." };
+}
+
+/** The crew changed: say so in the old group, close it, and start a new one with the people now on the day. */
+export async function updateGroupText(dayId: string, groupId: string, _prev: StaffingState, _form: FormData): Promise<StaffingState> {
+  void _form;
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!viewer.companyId || !id.safeParse(groupId).success || !id.safeParse(dayId).success) return { ok: false, message: "That group text was not found." };
+  const { supabase, day } = await dayForGroup(dayId);
+  if (!day) return { ok: false, message: "That photo day was not found." };
+  const lastLine = groupMovedText({ company: viewer.companyName, jobName: day.jobs.name, date: day.date }, await savedMessages(supabase));
+  const problem = await endGroup(viewer, groupId, lastLine);
+  if (problem) {
+    refresh(dayId);
+    return { ok: false, message: `The old group text was not closed: ${problem}.` };
+  }
+  const result = await beginGroup(viewer, dayId);
+  refresh(dayId);
+  return result;
 }

@@ -22,6 +22,11 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { addKitToDay, checkKitIn, removeKitFromDay, sendKitOut } from "../../gear/actions";
 import { CHECKOUT_LABEL, KIT_STATUS_LABEL } from "@/lib/gear/field";
 import { SubmitButton } from "@/components/submit-button";
+import { GroupText, type GroupTextView } from "./group-text";
+import { smsSettingsFrom } from "@/lib/sms/guard";
+import { LEFT_OUT, crewChanged, type LeftOutReason } from "@/lib/sms/group-text";
+import { formatUsMobile } from "@/lib/sms/phone";
+import { twilioKeys } from "@/lib/sms/twilio";
 
 export const metadata: Metadata = { title: "Staffing" };
 
@@ -30,7 +35,7 @@ const primary = "rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-acc
 const STATUS_TONE = { draft: "warn", open: "info", filled: "ok", cancelled: "muted" } as const;
 
 export default async function StaffingDayPage({ params }: PageProps<"/staffing/[dayId]">) {
-  await requireStaff(OFFICE_ROLES);
+  const viewer = await requireStaff(OFFICE_ROLES);
   const { dayId } = await params;
   if (!z.uuid().safeParse(dayId).success) notFound();
   const supabase = await createClient();
@@ -57,6 +62,58 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
     supabase.from("kit_checkouts").select("kit_id, photo_days!inner(date)").eq("photo_days.date", day.date).neq("status", "back"),
     supabase.from("kit_checklist_items").select("name, outdoor_only").eq("active", true).order("position"),
   ]);
+  // The day's group text: the newest one, who is in it, and what was said.
+  const [{ data: groups }, { data: groupCrew }, { data: smsRows }] = await Promise.all([
+    supabase.from("text_groups").select("id, status, test, note, sender_phone").eq("photo_day_id", dayId).order("created_at", { ascending: false }).limit(1),
+    supabase.rpc("text_group_crew", { p_photo_day_id: dayId }),
+    supabase.from("settings").select("key, value").like("key", "sms.%"),
+  ]);
+  const group = groups?.[0] ?? null;
+  const [{ data: groupMembers }, { data: groupMessages }] = group
+    ? await Promise.all([
+        supabase.from("text_group_members").select("crew_member_id, name, left_at").eq("group_id", group.id).order("name"),
+        supabase.from("text_group_messages").select("id, direction, status, author_name, from_phone, body, note, created_at").eq("group_id", group.id).order("created_at").limit(300),
+      ])
+    : [{ data: null }, { data: null }];
+  const sms = smsSettingsFrom(smsRows ?? []);
+  const canBeIn = (groupCrew ?? []).filter((c) => c.reason === "ok");
+  const stamp = new Intl.DateTimeFormat("en-US", { timeZone: viewer.timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const groupView: GroupTextView = {
+    dayId: day.id,
+    blocked: !sms.enabled
+      ? "Texts are switched off, so a group cannot start."
+      : !twilioKeys()
+        ? "The carrier keys are not set, so a group cannot start."
+        : sms.testMode
+          ? sms.testGroup.length ? null : "Add test group numbers in Settings first."
+          : canBeIn.length < 2
+            ? "A group text needs at least two crew on this day who said yes to texts."
+            : canBeIn.length > 9
+              ? "A group text holds 9 crew at most."
+              : null,
+    testMode: sms.testMode,
+    testGroup: sms.testGroup.map(formatUsMobile),
+    included: canBeIn.map((c) => ({ id: c.crew_member_id, name: c.full_name })),
+    leftOut: (groupCrew ?? []).filter((c) => c.reason !== "ok").map((c) => ({ id: c.crew_member_id, name: c.full_name, why: LEFT_OUT[c.reason as LeftOutReason] ?? "cannot get texts" })),
+    group: group && {
+      id: group.id,
+      status: group.status as NonNullable<GroupTextView["group"]>["status"],
+      test: group.test,
+      note: group.note,
+      from: formatUsMobile(group.sender_phone),
+      people: (groupMembers ?? []).map((m) => ({ name: m.name, left: !!m.left_at })),
+      changed: crewChanged(canBeIn.map((c) => c.crew_member_id), (groupMembers ?? []).filter((m) => !m.left_at).map((m) => m.crew_member_id)),
+    },
+    messages: (groupMessages ?? []).map((m) => ({
+      id: m.id,
+      mine: m.direction === "out",
+      who: m.direction === "out" ? (m.author_name ?? viewer.companyName ?? "The platform") : (m.author_name ?? formatUsMobile(m.from_phone)),
+      body: m.body,
+      at: stamp.format(new Date(m.created_at)),
+      problem: m.direction === "out" && m.status === "failed" ? (m.note ?? "the carrier did not take it") : null,
+    })),
+  };
+
   const takenKits = new Set((kitsThatDate ?? []).map((k) => k.kit_id));
   const freeKits = (kits ?? []).filter((k) => !takenKits.has(k.id));
   const checkItems = (checklist ?? []).filter((i) => !i.outdoor_only || day.indoor !== true);
@@ -210,6 +267,10 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
           crew={choices.map((c) => ({ id: c.id, full_name: c.full_name, level: c.level, positions: c.positions, busy: busyIds.has(c.id) }))}
         />
         <p className="mt-2 text-xs text-muted">Puts them on this day straight away, without an offer. Their notice waits in the approval queue.</p>
+      </Card>
+
+      <Card title="Group text" className="mb-6" id="group-text">
+        <GroupText view={groupView} />
       </Card>
 
       <Card title="Kits" className="mb-6">

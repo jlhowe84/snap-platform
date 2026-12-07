@@ -631,6 +631,45 @@ SNAP Photo needs its own carrier registration first, so every text is logged.
 - `sms.enabled` and `sms.test_mode` are not editable in the app. An owner or
   admin sets the test number under Settings, Integrations, Crew texts.
 
+### Crew group texts
+
+One group text per photo day, started by the office (owner, admin, office)
+from the Group text card on `/staffing/<dayId>`. Everyone in it sees every
+reply, so the crew can talk before the day and on arrival.
+
+- `text_groups`, `text_group_members`, `text_group_messages`: the office reads
+  them, nobody writes them directly. `start_text_group`,
+  `post_text_group_message` and `close_text_group` check the role;
+  `private.text_group_crew` picks the crew: people on a filled shift whose
+  newest answer is yes and who said yes on their shifts page to a wording
+  later than `crew-v1` (a group shows each number to the others, which the
+  first wording did not say). `text_group_crew` gives the office the same list
+  with why someone is left out. A photo day has one waiting or open group.
+- The carrier side is `lib/sms/groups.ts` (service role) over a Twilio
+  Conversation (`lib/sms/twilio.ts`): the company's number joins as the
+  platform's own participant (its projected address), each phone joins by its
+  number, and the first message (`text.crew.group_start` in the catalog)
+  carries the link to `/field/<dayId>`. US and Canada long codes only, ten in
+  a group counting the company's number, so nine crew.
+- The guard is `planGroup` in `lib/sms/guard.ts`: nothing opens while
+  `sms.enabled` is false or the keys are missing; in test mode the group is
+  the numbers in `sms.test_group` (Settings, Integrations, Crew texts), marked
+  "TEST for <names>", and no crew phone is in it; live, a group needs two to
+  nine crew.
+- A phone keeps one group per exact set of people on each company number. The
+  sender takes the first number in the Messaging Service that has no open
+  group with the same phones (`freeNumber`); when every number is taken the
+  start fails and says so. More numbers in the service are used on their own.
+- Replies: the platform sets a webhook on each conversation, and Twilio posts
+  new messages to `/api/sms/group` (signed, `lib/sms/webhook.ts`). A message
+  from a phone is kept for the office; a STOP word from a crew member also
+  records their no and takes them out of the group. What the office posts
+  goes out with the writer's first name in front.
+- When the crew changes the card offers Update group: the old group gets a
+  last line (`text.crew.group_moved`) and closes, and a new one starts.
+  Nothing changes on its own. The daily run closes a group two days after its
+  photo day (`closePastGroups`).
+
 ## Staffing (Wave B, module 7)
 
 Replaces StaffMate: shift picking, pay rates, pay per shift with mileage, the

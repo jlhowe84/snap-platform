@@ -77,6 +77,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     enabled: sms.enabled,
     testMode: sms.testMode,
     testNumber: sms.testRecipient ? formatUsMobile(sms.testRecipient) : "",
+    testGroup: sms.testGroup.map(formatUsMobile).join("\n"),
     keysSet: twilioKeys() !== null,
     webhookUrl: `${liveSiteUrl(await headers())}/api/sms/inbound`,
     policies: ([["privacy", "Privacy policy"], ["terms", "Terms"]] as const).map(([name, label]) => ({
