@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill } from "@/components/ui";
 import { GROUP_LABEL, MESSAGES, SENDS_LABEL, readTemplate, settingKeyOf, type MessageGroup } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
-import { TEXT_SENDS } from "@/lib/messages/texts";
+import { textSends } from "@/lib/messages/texts";
 import { guideUrl, portalGuides } from "@/lib/portal/guide";
 import { GUIDE_KINDS, GUIDE_LABEL } from "@/lib/portal/guide-types";
 import { formatDate } from "@/lib/dates";
@@ -71,7 +71,7 @@ export default async function MessagesSettings() {
                       </span>
                       <span className="flex flex-wrap items-center gap-2">
                         {t.edited && <Pill tone="accent">Your wording</Pill>}
-                        <Pill tone={m.sends === "auto" ? "info" : "muted"}>{m.channel === "text" ? TEXT_SENDS[m.sends].pill : SENDS_LABEL[m.sends].pill}</Pill>
+                        <Pill tone={m.sends === "auto" ? "info" : "muted"}>{m.channel === "text" ? textSends(m).pill : SENDS_LABEL[m.sends].pill}</Pill>
                       </span>
                     </Link>
                   </li>

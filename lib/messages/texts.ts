@@ -20,6 +20,13 @@ export const TEXT_SENDS: Record<MessageDef["sends"], { pill: string; note: strin
   compose: { pill: "With the email", note: "It goes out as a text with the matching email, to crew who said yes to texts." },
 };
 
+const GROUP_SENDS = { pill: "Group text", note: "It goes to the photo day's group text when the office presses the button on the staffing page, to crew who said yes to texts." };
+
+/** How this text goes out. A group text goes when the office presses its button, with no email. */
+export function textSends(def: MessageDef) {
+  return def.key.startsWith("text.crew.group_") ? GROUP_SENDS : TEXT_SENDS[def.sends];
+}
+
 const FIELD = /\{([A-Za-z_]+)\}/g;
 
 export function textOpening(company: string | null | undefined) {

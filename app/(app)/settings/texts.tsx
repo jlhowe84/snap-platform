@@ -2,12 +2,14 @@
 
 import { useActionState } from "react";
 import { useToast } from "@/components/toast";
-import { saveTextPolicyLinks, saveTextTestNumber, type TextLinksState, type TextNumberState } from "./actions";
+import { saveTextPolicyLinks, saveTextTestGroup, saveTextTestNumber, type TextLinksState, type TextNumberState } from "./actions";
 
 export type TextsStatus = {
   enabled: boolean;
   testMode: boolean;
   testNumber: string;
+  /** The test group's numbers, one per line. */
+  testGroup: string;
   keysSet: boolean;
   webhookUrl: string;
   policies: { name: "privacy" | "terms"; label: string; url: string; text: string }[];
@@ -19,6 +21,8 @@ const row = "flex items-center justify-between gap-3 py-2";
 export function CrewTexts({ status }: { status: TextsStatus }) {
   const [saved, save, saving] = useActionState<TextNumberState, FormData>(saveTextTestNumber, null);
   useToast(saved);
+  const [groupSaved, saveGroup, savingGroup] = useActionState<TextNumberState, FormData>(saveTextTestGroup, null);
+  useToast(groupSaved);
   const [linksSaved, saveLinks, savingLinks] = useActionState<TextLinksState, FormData>(saveTextPolicyLinks, null);
   useToast(linksSaved);
   const c = status.counts;
@@ -64,6 +68,25 @@ export function CrewTexts({ status }: { status: TextsStatus }) {
         </button>
       </form>
       {saved && <p role="status" className={saved.ok ? "text-ok" : "text-risk"}>{saved.message}</p>}
+      <form action={saveGroup} className="flex flex-wrap items-end gap-3">
+        <label className="min-w-0 flex-1">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted">Test group numbers</span>
+          <textarea
+            name="numbers"
+            rows={3}
+            defaultValue={status.testGroup}
+            placeholder={"(215) 555-0142\n(215) 555-0143"}
+            className="w-full max-w-xs rounded-lg border border-line bg-surface px-3 py-2 text-base md:text-sm"
+          />
+          <span className="mt-1 block text-xs text-muted">
+            In test mode a photo day&apos;s group text goes to these phones in place of the crew. One number per line; two or more make a real group.
+          </span>
+        </label>
+        <button disabled={savingGroup} className="min-h-12 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60 md:min-h-0">
+          {savingGroup ? "Saving…" : "Save test group"}
+        </button>
+      </form>
+      {groupSaved && <p role="status" className={groupSaved.ok ? "text-ok" : "text-risk"}>{groupSaved.message}</p>}
       <form action={saveLinks} className="space-y-3">
         <p className="text-muted">
           Crew can open these two pages beside the consent box on their shifts page. Keep the wording the same as the public page, since carriers

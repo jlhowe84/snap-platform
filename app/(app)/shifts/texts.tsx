@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { answerTexts, type TextsState } from "./actions";
 
-export type TextConsent = { opted_in: boolean; phone: string | null; at: string } | null;
+export type TextConsent = { opted_in: boolean; phone: string | null; at: string; group_texts?: boolean } | null;
 
 const field = "min-h-12 w-full rounded-lg border border-line bg-bg px-3 py-2 text-base text-text focus:border-accent focus:outline-none";
 const quiet = "min-h-12 rounded-lg border border-line px-4 text-sm hover:bg-surface-2 disabled:opacity-60";
@@ -82,6 +82,17 @@ export function TextsCard({ consent, wording, phoneOnFile, phoneShown, policies 
               "You said no to shift texts. Email notices still come."
             )}
           </p>
+          {consent.opted_in && consent.group_texts === false && (
+            <div className="mt-3 rounded-lg border border-accent/50 bg-accent/10 p-3 text-sm">
+              <p>
+                New: a group text with the crew of each day you work, so everyone can talk before the day and on arrival. The others in the group
+                see your number, so we need your yes again.
+              </p>
+              <button type="button" onClick={() => setChanging(true)} className="mt-2 min-h-12 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-ink hover:brightness-110">
+                Read and say yes
+              </button>
+            </div>
+          )}
           <form action={action} className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => setChanging(true)} className={quiet}>
               {consent.opted_in ? "Change number" : "Get shift texts"}

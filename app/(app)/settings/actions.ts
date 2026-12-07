@@ -251,6 +251,31 @@ export async function saveTextTestNumber(_prev: TextNumberState, form: FormData)
     : { ok: true, message: "Cleared. In test mode no text goes anywhere." };
 }
 
+// The numbers a crew group text goes to while texts are in test mode, in
+// place of the crew. One number per line or separated by commas; an empty box
+// clears them, which holds every group text.
+export async function saveTextTestGroup(_prev: TextNumberState, form: FormData): Promise<TextNumberState> {
+  const viewer = await requireStaff(ADMIN_ROLES);
+  if (!viewer.companyId) return { ok: false, message: "No company on this account." };
+  const { toUsMobile, formatUsMobile } = await import("@/lib/sms/phone");
+  const { GROUP_MAX } = await import("@/lib/sms/guard");
+  const typed = String(form.get("numbers") ?? "").split(/[\n,;]+/).map((n) => n.trim()).filter(Boolean);
+  const numbers = typed.map((n) => toUsMobile(n));
+  const bad = typed.find((_, i) => !numbers[i]);
+  if (bad) return { ok: false, message: `"${bad.slice(0, 40)}" is not a US mobile number. Enter each with its area code.` };
+  const list = [...new Set(numbers as string[])];
+  if (list.length > GROUP_MAX) return { ok: false, message: `A group text holds ${GROUP_MAX} numbers at most.` };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("settings")
+    .upsert({ company_id: viewer.companyId, key: "sms.test_group", value: list }, { onConflict: "company_id,key" });
+  if (error) return { ok: false, message: "The numbers could not be saved." };
+  revalidatePath("/settings");
+  return list.length
+    ? { ok: true, message: `Saved. In test mode a group text goes to ${list.map(formatUsMobile).join(", ")}.` }
+    : { ok: true, message: "Cleared. In test mode no group text starts." };
+}
+
 // The privacy policy and terms shown beside the shift texts consent box: each
 // page's public https address and its wording. An empty box clears it.
 export type TextLinksState = { ok: boolean; message: string } | null;

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
 import { GROUP_LABEL, SENDS_LABEL, messageDef, readTemplate, settingKeyOf } from "@/lib/messages/catalog";
 import { savedMessages } from "@/lib/messages/server";
-import { TEXT_SENDS } from "@/lib/messages/texts";
+import { textSends } from "@/lib/messages/texts";
 import { MessageForm } from "../form";
 import { TextForm } from "../text-form";
 
@@ -19,7 +19,7 @@ export default async function MessagePage({ params }: PageProps<"/settings/messa
   if (!def) notFound();
   const saved = await savedMessages(await createClient());
   const template = readTemplate(def, saved[settingKeyOf(def)]);
-  const sends = def.channel === "text" ? TEXT_SENDS[def.sends] : SENDS_LABEL[def.sends];
+  const sends = def.channel === "text" ? textSends(def) : SENDS_LABEL[def.sends];
 
   return (
     <>

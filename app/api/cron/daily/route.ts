@@ -3,6 +3,7 @@ import { isCronCall } from "@/lib/cron/auth";
 import { runClock } from "@/lib/clock/run";
 import { runMakeupReminders, runParentReminders } from "@/lib/makeups/reminders";
 import { liveSiteUrl } from "@/lib/site-url";
+import { closePastGroups } from "@/lib/sms/groups";
 import { runCrewDayBefore } from "@/lib/sms/reminders";
 import { sendAllLoggedTexts } from "@/lib/sms/send";
 
@@ -28,6 +29,8 @@ export async function GET(request: NextRequest) {
 
   const crewTexts = await runCrewDayBefore(liveSiteUrl(request.headers)).catch(() => null);
   await sendAllLoggedTexts().catch(() => null);
+  // A photo day's group text closes on its own a couple of days after the day.
+  const groupsClosed = await closePastGroups().catch(() => null);
 
   try {
     const results = await runClock();
@@ -36,6 +39,7 @@ export async function GET(request: NextRequest) {
       makeups: makeups?.reduce((n, m) => n + m.reminded, 0) ?? null,
       parentReminders: parents?.reduce((n, m) => n + m.sent, 0) ?? null,
       crewDayBeforeTexts: crewTexts?.reduce((n, c) => n + c.logged, 0) ?? null,
+      groupTextsClosed: groupsClosed,
       companies: results.map((r) => ({ today: r.today, due: r.due, queued: r.queued, errors: r.errors.length })),
     });
   } catch {

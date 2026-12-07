@@ -1801,6 +1801,75 @@ select t.login('office');
 select t.count_is($$select count(*) from (select public.log_crew_text(id, 'crew.removed', 'You are off a shift', null) v from public.crew_members where full_name = 'Crew A') x where v is null$$, 1, 'no text is logged after an opt-out');
 select t.count_is($$select count(*) from public.sms_consents$$, 2, 'both answers are kept');
 reset role;
+-- Crew group texts: the office starts, posts to and closes a group for a photo
+-- day; the database picks the crew (only those who said yes to a wording that
+-- mentions group texts); nobody writes the tables directly.
+insert into public.photo_days (id, company_id, job_id, date) values ('9a000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', '2027-09-18');
+insert into public.shifts (company_id, job_id, photo_day_id, position, status, crew_member_id, filled_by)
+select d.company_id, d.job_id, d.id, 'photographer', 'filled', c.id, 'office'
+from public.photo_days d, public.crew_members c
+where d.id = '9a000000-0000-0000-0000-0000000000a1' and c.full_name = 'Crew A'
+  and not exists (select 1 from public.shifts s where s.photo_day_id = d.id and s.crew_member_id = c.id and s.status = 'filled');
+insert into public.shifts (company_id, job_id, photo_day_id, position, status, crew_member_id, filled_by)
+select d.company_id, d.job_id, d.id, 'poser', 'filled', c.id, 'office'
+from public.photo_days d, public.crew_members c
+where d.id = '9a000000-0000-0000-0000-0000000000a1' and c.full_name = 'Crew A two'
+  and not exists (select 1 from public.shifts s where s.photo_day_id = d.id and s.crew_member_id = c.id and s.status = 'filled');
+select t.login('office');
+select t.count_is($$select count(*) from public.text_group_crew('9a000000-0000-0000-0000-0000000000a1') where full_name = 'Crew A' and reason = 'said_no' and phone is null$$, 1, 'someone who said no is left out of a group text');
+select t.count_is($$select count(*) from public.text_group_crew('9a000000-0000-0000-0000-0000000000a1') where full_name = 'Crew A two' and reason = 'no_answer'$$, 1, 'someone who never answered is left out of a group text');
+select t.login('crew');
+select t.works($$select public.set_my_text_consent(true, '+12155550142', 'crew-v1')$$, 'a crew member says yes to the first wording again');
+select t.fails($$select * from public.text_group_crew('9a000000-0000-0000-0000-0000000000a1')$$, 'crew cannot list who is in a group text');
+select t.fails($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', 'Hello crew')$$, 'crew cannot start a group text');
+select t.login('office');
+select t.count_is($$select count(*) from public.text_group_crew('9a000000-0000-0000-0000-0000000000a1') where full_name = 'Crew A' and reason = 'old_wording'$$, 1, 'a yes to the wording without group texts is not enough');
+select t.login('crew');
+select t.count_is($$select count(*) from (select public.my_text_consent() d) x where (d ->> 'opted_in')::boolean and not (d ->> 'group_texts')::boolean$$, 1, 'their own answer says it does not cover group texts yet');
+select t.works($$select public.set_my_text_consent(true, '+12155550142', 'crew-v2')$$, 'a crew member says yes to the wording with group texts');
+select t.count_is($$select count(*) from (select public.my_text_consent() d) x where (d ->> 'group_texts')::boolean$$, 1, 'their own answer now covers group texts');
+select t.login('office');
+select t.count_is($$select count(*) from public.text_group_crew('9a000000-0000-0000-0000-0000000000a1') where full_name = 'Crew A' and reason = 'ok' and phone = '+12155550142'$$, 1, 'now they can be in a group text');
+select t.fails($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', '')$$, 'a group text needs a first message');
+select t.works($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', 'Hello crew')$$, 'the office starts a group text');
+select t.count_is($$select count(*) from public.text_groups where photo_day_id = '9a000000-0000-0000-0000-0000000000a1' and status = 'pending' and not test and provider_id is null$$, 1, 'the group waits for the server to open it');
+select t.count_is($$select count(*) from public.text_group_members m join public.text_groups g on g.id = m.group_id where g.photo_day_id = '9a000000-0000-0000-0000-0000000000a1' and m.name = 'Crew A' and m.phone = '+12155550142'$$, 1, 'only crew who said yes are in the group');
+select t.count_is($$select count(*) from public.text_group_members$$, 1, 'nobody else is in the group');
+select t.fails($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', 'Hello again')$$, 'a photo day has one group text at a time');
+select t.fails($$select public.post_text_group_message(id, 'Hi') from public.text_groups$$, 'nothing is posted to a group that is not open');
+select t.fails($$update public.text_groups set status = 'open'$$, 'the office cannot mark a group open');
+select t.fails($$insert into public.text_group_members (company_id, group_id, name, phone) select company_id, id, 'X', '+12155550143' from public.text_groups$$, 'the office cannot add a number to a group directly');
+select t.fails($$insert into public.text_group_messages (company_id, group_id, direction, status, body) select company_id, id, 'out', 'sent', 'x' from public.text_groups$$, 'the office cannot write group messages directly');
+reset role;
+update public.text_groups set status = 'open', opened_at = now() where photo_day_id = '9a000000-0000-0000-0000-0000000000a1';
+select t.login('office');
+select t.works($$select public.post_text_group_message(id, 'See you at 8') from public.text_groups$$, 'the office posts to an open group');
+select t.count_is($$select count(*) from public.text_group_messages where direction = 'out' and status = 'logged' and body = 'See you at 8' and profile_id is not null$$, 1, 'the message is logged for the server to send');
+select t.fails($$update public.text_group_messages set status = 'sent'$$, 'the office cannot mark a group message sent');
+select t.login('support');
+select t.count_is($$select count(*) from public.text_groups$$, 0, 'support do not read group texts');
+select t.count_is($$select count(*) from public.text_group_messages$$, 0, 'support do not read group messages');
+select t.fails($$select public.close_text_group(id) from (select '00000000-0000-0000-0000-000000000000'::uuid id) x$$, 'support cannot close a group text');
+select t.login('crew');
+select t.count_is($$select count(*) from public.text_groups$$, 0, 'crew do not read the group tables');
+select t.count_is($$select count(*) from public.text_group_members$$, 0, 'crew do not read who is in a group');
+reset role;
+create temp table group_a_id as select id from public.text_groups where photo_day_id = '9a000000-0000-0000-0000-0000000000a1';
+grant select on group_a_id to authenticated;
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.text_groups$$, 0, 'another company sees no group texts');
+select t.count_is($$select count(*) from public.text_group_members$$, 0, 'another company sees nobody in a group');
+select t.count_is($$select count(*) from public.text_group_messages$$, 0, 'another company sees no group messages');
+select t.fails($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', 'Hello')$$, 'another company cannot start a group for this day');
+select t.fails($$select public.post_text_group_message((select id from group_a_id), 'Hello')$$, 'another company cannot post to this group');
+select t.fails($$select public.close_text_group((select id from group_a_id))$$, 'another company cannot close this group');
+select t.login('admin');
+select t.works($$select public.close_text_group((select id from group_a_id))$$, 'an admin closes a group text');
+select t.count_is($$select count(*) from public.text_groups where status = 'closed' and closed_at is not null$$, 1, 'the group is closed');
+select t.works($$select public.start_text_group('9a000000-0000-0000-0000-0000000000a1', 'Hello again')$$, 'a new group can start once the old one is closed');
+select t.login('crew');
+select t.works($$select public.set_my_text_consent(false, null, 'crew-v2')$$, 'the crew member opts out again');
+reset role;
 -- Agent test set: only an owner or admin reads or adds cases and runs; a case
 -- is copied from a conversation that has a reply from us.
 insert into public.support_messages (company_id, conversation_id, direction, gmail_message_id, from_address, body_text, sent_at) values

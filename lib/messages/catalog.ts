@@ -658,6 +658,34 @@ const TEXT_MESSAGES: MessageDef[] = [
     subject: "",
     body: "Reminder, you work tomorrow as {role}, {job}, {times}, {place}. Crew, kits and schedule: {link}",
   },
+  {
+    key: "text.crew.group_start",
+    group: "crew_texts",
+    channel: "text",
+    label: "Group text: first message",
+    when: "When the office starts a group text for a photo day, to everyone on the day who said yes to texts. Every reply reaches the whole group.",
+    sends: "compose",
+    fields: [
+      t.job,
+      t.date,
+      { name: "times", what: "The day's start and end times, when they are set", sample: "9:00 AM to 1:00 PM", max: 20 },
+      { name: "place", what: "Where the photo day is, cut short past 60 characters", sample: "Main Park, Springfield", max: 60 },
+      { name: "link", what: "The day's page, with crew, kits and schedule", sample: "https://example.com/field/day", max: 72, required: true },
+    ],
+    subject: "",
+    body: "Crew group for {job}, {date}, {times}, {place}. Day details: {link}",
+  },
+  {
+    key: "text.crew.group_moved",
+    group: "crew_texts",
+    channel: "text",
+    label: "Group text: the crew changed",
+    when: "When the office updates a photo day's group text after the crew changed. It is the last message in the old group.",
+    sends: "compose",
+    fields: [t.job, t.date],
+    subject: "",
+    body: "The crew for {job} on {date} has changed, so this group is closed. Look for a new group text.",
+  },
 ];
 
 MESSAGES.push(...TEXT_MESSAGES);

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { replyIntent } from "@/lib/sms/keywords";
 import { toUsMobile } from "@/lib/sms/phone";
-import { twilioKeys, validTwilioSignature } from "@/lib/sms/twilio";
+import { signedCarrierPost } from "@/lib/sms/webhook";
 
 // Twilio posts each reply to a company number here. Only a signed request is
 // read. A STOP-type reply becomes a "no" for every crew member whose newest
@@ -13,24 +13,10 @@ export const dynamic = "force-dynamic";
 
 const EMPTY = new NextResponse("<Response/>", { headers: { "Content-Type": "text/xml" } });
 
-function publicUrl(request: NextRequest) {
-  const url = new URL(request.url);
-  const host = request.headers.get("x-forwarded-host") ?? url.host;
-  const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  return `${proto}://${host}${url.pathname}${url.search}`;
-}
-
 export async function POST(request: NextRequest) {
-  const keys = twilioKeys();
-  if (!keys) return NextResponse.json({ error: "texts are not set up" }, { status: 404 });
-  const form = await request.formData().catch(() => null);
-  if (!form) return NextResponse.json({ error: "bad request" }, { status: 400 });
-  const params: Record<string, string> = {};
-  for (const [k, v] of form.entries()) if (typeof v === "string") params[k] = v;
-  if (!validTwilioSignature(keys.authToken, publicUrl(request), params, request.headers.get("x-twilio-signature"))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  if (params.AccountSid !== keys.accountSid) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const signed = await signedCarrierPost(request);
+  if ("refuse" in signed) return signed.refuse;
+  const { params } = signed;
 
   const intent = replyIntent(params.Body);
   const from = toUsMobile(params.From);

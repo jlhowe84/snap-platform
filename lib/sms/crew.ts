@@ -10,13 +10,15 @@ import type { SavedMessages } from "@/lib/messages/catalog";
 import { renderText } from "@/lib/messages/texts";
 
 /** Bump when the opt-in wording changes, so each answer records what was shown. */
-export const CONSENT_VERSION = "crew-v1";
+export const CONSENT_VERSION = "crew-v2";
 
 export function consentWording(company: string | null): string {
   const name = company?.trim() || "the company";
   return (
     `Text me about my ${name} shifts: when I am added to or taken off a shift, when a new shift opens to me, ` +
-    `and a reminder the day before I work. Usually a few messages a month. Message and data rates may apply. ` +
+    `and a reminder the day before I work. I may also be put in a group text with the crew of a day I work, ` +
+    `where everyone in the group sees each other's mobile number and replies. ` +
+    `Message frequency varies. Message and data rates may apply. ` +
     `Reply STOP to stop at any time or HELP for help. Saying yes is not a condition of working with ${name}.`
   );
 }
