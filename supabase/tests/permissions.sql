@@ -1979,6 +1979,42 @@ select t.count_is($$select count(*) from public.tasks where job_id = '40000000-0
 select t.login('anon');
 select t.fails($$select count(*) from public.helper_devices$$, 'anonymous visitors cannot read helpers');
 select t.fails($$select count(*) from public.job_folder_evidence$$, 'anonymous visitors cannot read folder evidence');
+-- Team folder QA: the server writes what the helper found; the office reads
+-- it and may only tick a finding off.
+reset role;
+insert into public.job_team_qa (job_id, company_id, folder, teams, cutouts, renamed) values
+  ('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '27 Job A1', 2, 20, 3);
+insert into public.job_qa_findings (company_id, job_id, severity, kind, team, detail) values
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'fix', 'duplicate', 'U10 Blue', 'Smith-Al is here twice'),
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'check', 'small', 'U8 Red', '2 players, 1 coach');
+select t.fails($$update public.playbook_steps set panel = 'anything' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry'$$, 'a step takes only the known panels');
+select t.login('office');
+select t.count_is($$select count(*) from public.job_team_qa$$, 1, 'the office reads the team QA check');
+select t.count_is($$select count(*) from public.job_qa_findings$$, 2, 'the office reads QA findings');
+select t.works($$update public.job_qa_findings set resolved_at = now(), resolved_by = (select id from t.who where name = 'office') where kind = 'small'$$, 'the office ticks a finding off');
+select t.fails($$update public.job_qa_findings set resolved_by = (select id from t.who where name = 'owner') where kind = 'small'$$, 'a finding cannot be ticked off in another person''s name');
+select t.fails($$update public.job_qa_findings set detail = 'changed' where kind = 'small'$$, 'the office cannot rewrite a finding');
+select t.fails($$insert into public.job_qa_findings (company_id, job_id, severity, kind, detail) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'note', 'small', 'made up')$$, 'nobody signed in adds a finding');
+select t.fails($$delete from public.job_qa_findings$$, 'nobody signed in deletes findings');
+select t.fails($$update public.job_team_qa set renamed = 0$$, 'nobody signed in writes the team QA check');
+select t.login('owner');
+select t.count_is($$select count(*) from public.job_qa_findings where resolved_at is not null$$, 1, 'the owner reads QA findings');
+select t.login('support');
+select t.count_is($$select count(*) from public.job_team_qa$$, 0, 'support do not read the team QA check');
+select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'support do not read QA findings');
+select t.login('crew');
+select t.count_is($$select count(*) from public.job_team_qa$$, 0, 'crew do not read the team QA check');
+select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'crew do not read QA findings');
+select t.count_is($$with u as (update public.job_qa_findings set resolved_at = now() returning 1) select count(*) from u$$, 0, 'crew cannot tick findings off');
+select t.login('coord');
+select t.count_is($$select count(*) from public.job_team_qa$$, 0, 'coordinators do not read the team QA check');
+select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'coordinators do not read QA findings');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.job_team_qa$$, 0, 'another company sees no team QA check');
+select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'another company sees no QA findings');
+select t.login('anon');
+select t.fails($$select count(*) from public.job_team_qa$$, 'anonymous visitors cannot read the team QA check');
+select t.fails($$select count(*) from public.job_qa_findings$$, 'anonymous visitors cannot read QA findings');
 -- ---------------------------------------------------------------------------
 -- Notion sync: the server job adds rows; office reads and decides changes.
 -- ---------------------------------------------------------------------------

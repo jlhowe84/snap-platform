@@ -18,7 +18,8 @@ Every 5 minutes it:
    and in the NAS copy at `/Volumes/SNAP Photo/PHOTOS/<YY Job>/`, and notes a
    verify receipt there.
 4. Sends those counts and folder names (`POST /api/helper/report`). Never
-   images, file names, file contents or passwords.
+   images, file contents or passwords. Only the team folder QA below sends
+   file names.
 
 The platform marks the **import done** when as many part folders hold images
 as photographers were booked on the job (at least one; the session when the
@@ -28,6 +29,44 @@ as many originals as were ever seen in PHOTO IMPORT. From version 1.1.0 the job
 page shows the NAS session's originals and `FINAL JPEGS` separately (Josh,
 2026-11-30); older versions sent one total for the whole folder. The job page shows both, and the
 production board shows them on each card.
+
+## Team folder QA (from version 1.3.0)
+
+After the counts are sent, the helper checks the team cut-out folders of each
+job whose QA step is open on the platform (the production step with the
+`team_qa` panel, "QA Team png folders & rename coach images with TOP_"). It
+is the script half of the SNAP-OS `team-png-qa` skill; looking at jerseys,
+uniforms and ages is still done from the contact sheet.
+
+1. It waits until `<NAS job folder>/TEAMS/PNG/<team>/` holds the same files at
+   two checks in a row, so a copy still running is never judged.
+2. It lists duplicated people (twice in a team, or a player in two teams),
+   coaches typed as players, teams of three players or fewer, empty folders,
+   file names that do not follow `Last-First-player|coach-FRAME_T.png`, and
+   coaches on more than one team.
+3. It adds `TOP_` to the front of every coach file that lacks it (Josh,
+   2026-12-07: rename them without asking). This is the only change the helper
+   ever makes on the NAS. It never renames over an existing file and never
+   touches a player's file.
+4. It writes `sheetNN.jpg` and `Team cut-out contact sheet.pdf` into
+   `<NAS job folder>/TEAMS/QA/`. This needs Pillow, once:
+   `/usr/bin/python3 -m pip install --user pillow`. Without it the list still
+   arrives and the job says why there is no sheet.
+5. It sends the list (`POST /api/helper/qa`): team names and the cut-out file
+   names concerned. Images stay on the NAS.
+
+The job's Production view shows the list under the QA step, and the board
+card shows "QA: 3 to fix, 2 to check". A person ticks lines off and finishes
+the step. When the files change (a team exported again), the helper checks
+again, drops what no longer holds and keeps the ticks on what does.
+
+`python3 snap-helper.py qa --dry-run` prints what it would report and rename
+for every job on the list, and changes and sends nothing. The QA has its own
+time limit (15 minutes, `SNAP_HELPER_QA_LIMIT`), apart from the 4 minutes of
+the check.
+
+Not included yet: the Captura flags the skill folds in (no team pose, two
+records), and the visual check.
 
 ## Setup on the iMac
 

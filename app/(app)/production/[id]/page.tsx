@@ -11,6 +11,7 @@ import { EVIDENCE_WHEN, evidenceKind, tickedOn } from "@/lib/production/evidence
 import { buildJobView, type ViewRow, type ViewStep, type ViewTask } from "@/lib/production/job-view";
 import { FoldersCard } from "../../jobs/[id]/folders-card";
 import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../actions";
+import { TeamQa, type TeamQaCheck, type TeamQaFinding } from "./team-qa";
 
 export const metadata: Metadata = { title: "Job production" };
 
@@ -37,10 +38,10 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     .maybeSingle();
   if (!job) notFound();
 
-  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }] = await Promise.all([
+  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, playbooks!inner(kind))")
+      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind))")
       .eq("job_id", id)
       .eq("playbook_steps.playbooks.kind", "production")
       .limit(500),
@@ -58,6 +59,14 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
       .eq("job_id", id)
       .is("cleared_at", null)
       .in("status", ["open", "offered", "makeup_booked"]),
+    supabase.from("job_team_qa").select("folder, teams, cutouts, renamed, sheets, sheets_problem, checked_at").eq("job_id", id).maybeSingle(),
+    supabase
+      .from("job_qa_findings")
+      .select("id, source, severity, kind, team, detail, resolved_at, resolved_by")
+      .eq("job_id", id)
+      .order("team")
+      .order("detail")
+      .limit(2000),
   ]);
 
   const tasks: ViewTask[] = (taskRows ?? []).map((t) => ({
@@ -71,6 +80,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     completed_by: t.completed_by,
     evidence: t.evidence,
     rule: t.playbook_steps.evidence_rule,
+    panel: t.playbook_steps.panel,
     position: Number(t.playbook_steps.position),
     stage: t.playbook_steps.stage,
   }));
@@ -170,7 +180,16 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
                   </h2>
                   <ul className="divide-y divide-line">
                     {g.rows.map((r) => (
-                      <StepRow key={r.task.id} jobId={job.id} row={r} people={people} nameOf={nameOf} when={when} canWork={working || job.status === "at_lab"} />
+                      <StepRow
+                        key={r.task.id}
+                        jobId={job.id}
+                        row={r}
+                        people={people}
+                        nameOf={nameOf}
+                        when={when}
+                        canWork={working || job.status === "at_lab"}
+                        qa={r.task.panel === "team_qa" ? { check: qaCheck ?? null, findings: qaRows ?? [] } : null}
+                      />
                     ))}
                     {g.skipped.map((s) => (
                       <li key={s.step.id} className="flex items-start gap-3 px-4 py-3 text-sm text-muted">
@@ -236,6 +255,7 @@ function StepRow({
   nameOf,
   when,
   canWork,
+  qa,
 }: {
   jobId: string;
   row: ViewRow;
@@ -243,6 +263,8 @@ function StepRow({
   nameOf: Map<string, string>;
   when: (iso: string) => string;
   canWork: boolean;
+  /** The team folder check, on the step it belongs to. */
+  qa: { check: TeamQaCheck | null; findings: TeamQaFinding[] } | null;
 }) {
   const owner = t.assignee_id ? (nameOf.get(t.assignee_id) ?? "Someone") : "No one yet";
   const rule = evidenceKind(t.rule);
@@ -273,6 +295,7 @@ function StepRow({
           {ticked && <p className="mt-0.5 text-xs text-ok">{ticked}</p>}
           {state !== "done" && rule && <p className="mt-0.5 text-xs text-muted">Ticks itself when {EVIDENCE_WHEN[rule]}.</p>}
           {t.notes && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-xs">{t.notes}</p>}
+          {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} />}
           {canWork && (
             <details className="mt-2">
               <summary className="inline-flex min-h-12 cursor-pointer items-center text-xs text-muted hover:text-accent sm:min-h-0">

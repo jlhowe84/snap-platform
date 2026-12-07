@@ -78,3 +78,17 @@ export async function markDelivered(jobId: string) {
   await supabase.from("jobs").update({ status: "delivered" }).eq("id", jobId).eq("status", "at_lab");
   refresh(jobId);
 }
+
+/** Tick one team QA finding off as dealt with, or put it back. */
+export async function setFindingResolved(jobId: string, findingId: string, resolved: boolean) {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!z.uuid().safeParse(jobId).success || !z.uuid().safeParse(findingId).success) return;
+  const supabase = await createClient();
+  await supabase
+    .from("job_qa_findings")
+    .update(resolved ? { resolved_at: new Date().toISOString(), resolved_by: viewer.id } : { resolved_at: null, resolved_by: null })
+    .eq("id", findingId)
+    .eq("job_id", jobId);
+  revalidatePath("/production");
+  revalidatePath(`/production/${jobId}`);
+}
