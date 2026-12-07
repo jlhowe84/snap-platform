@@ -48,6 +48,8 @@ export type HelperJob = {
   import: boolean;
   /** Count images on the NAS. */
   upload: boolean;
+  /** Check the team cut-out folders on the NAS (see lib/helper/qa.ts). */
+  qa: boolean;
 };
 
 const DAY = 86_400_000;
@@ -57,12 +59,13 @@ const DAY = 86_400_000;
  * production that started after this computer was connected, so folders made
  * by hand under other names are never doubled. A job is watched for its
  * import while in production and for its upload until the NAS copy is seen,
- * for up to 60 days after its last photo day.
+ * for up to 60 days after its last photo day. Its team cut-out folders are
+ * checked while its team QA step is open.
  */
 export function helperJobs(
   rows: HelperJobRow[],
   evidence: Map<string, { import_done_at: string | null; upload_done_at: string | null }>,
-  opts: { connectedAt: string; today: string },
+  opts: { connectedAt: string; today: string; qa?: Set<string> },
 ): HelperJob[] {
   const out: HelperJob[] = [];
   const todayMs = Date.parse(`${opts.today}T00:00:00Z`);
@@ -75,13 +78,16 @@ export function helperJobs(
     const create = inProduction && !!j.production_started_at && j.production_started_at >= opts.connectedAt;
     const watchImport = inProduction && !e?.import_done_at;
     const watchUpload = ["in_production", "at_lab", "delivered"].includes(j.status) && !e?.upload_done_at;
-    if (!create && !watchImport && !watchUpload) continue;
+    // While the job's team QA step is open, whatever else is finished.
+    const qa = inProduction && !!opts.qa?.has(j.id);
+    if (!create && !watchImport && !watchUpload && !qa) continue;
     out.push({
       id: j.id,
       folder: j.nas_folder?.trim() || defaultFolderName(j.name, days[0] ?? null, opts.today),
       create,
       import: watchImport,
       upload: watchUpload,
+      qa,
     });
   }
   return out;

@@ -2157,6 +2157,145 @@ export type Database = {
           },
         ]
       }
+      job_qa_findings: {
+        Row: {
+          company_id: string
+          created_at: string
+          detail: string
+          id: string
+          job_id: string
+          kind: string
+          resolved_at: string | null
+          resolved_by: string | null
+          severity: string
+          source: string
+          team: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          detail: string
+          id?: string
+          job_id: string
+          kind: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity: string
+          source?: string
+          team?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          detail?: string
+          id?: string
+          job_id?: string
+          kind?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity?: string
+          source?: string
+          team?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_qa_findings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_qa_findings_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "job_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_qa_findings_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_qa_findings_resolved_by_fkey"
+            columns: ["resolved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_team_qa: {
+        Row: {
+          checked_at: string
+          company_id: string
+          cutouts: number
+          device_id: string | null
+          folder: string
+          job_id: string
+          renamed: number
+          sheets: number | null
+          sheets_problem: string | null
+          teams: number
+        }
+        Insert: {
+          checked_at?: string
+          company_id: string
+          cutouts?: number
+          device_id?: string | null
+          folder: string
+          job_id: string
+          renamed?: number
+          sheets?: number | null
+          sheets_problem?: string | null
+          teams?: number
+        }
+        Update: {
+          checked_at?: string
+          company_id?: string
+          cutouts?: number
+          device_id?: string | null
+          folder?: string
+          job_id?: string
+          renamed?: number
+          sheets?: number | null
+          sheets_problem?: string | null
+          teams?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_team_qa_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_team_qa_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "helper_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_team_qa_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "job_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_team_qa_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       jobs: {
         Row: {
           chase_snoozed_at: string | null
@@ -4117,6 +4256,7 @@ export type Database = {
           offset_text: string | null
           only_delivery: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint: string | null
+          panel: string | null
           playbook_id: string
           position: number
           priority: string | null
@@ -4138,6 +4278,7 @@ export type Database = {
           offset_text?: string | null
           only_delivery?: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint?: string | null
+          panel?: string | null
           playbook_id: string
           position: number
           priority?: string | null
@@ -4159,6 +4300,7 @@ export type Database = {
           offset_text?: string | null
           only_delivery?: Database["public"]["Enums"]["delivery_method"] | null
           owner_hint?: string | null
+          panel?: string | null
           playbook_id?: string
           position?: number
           priority?: string | null

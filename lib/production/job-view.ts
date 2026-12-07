@@ -21,6 +21,8 @@ export type ViewTask = {
   evidence?: unknown;
   /** The step's evidence rule, when it has one. */
   rule?: unknown;
+  /** What is shown under the step on the job view ("team_qa"), when anything. */
+  panel?: string | null;
   position: number;
   /** The step's stage as the playbook writes it ("Gallery Prep"), or null. */
   stage: string | null;

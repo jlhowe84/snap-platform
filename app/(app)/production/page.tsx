@@ -13,6 +13,7 @@ import { filterBoard, filterIsOn, isStuck, NO_ONE, STUCK_DAYS_DEFAULT, STUCK_DAY
 import { buildFeed, type FeedItem } from "@/lib/production/feed";
 import { evidenceKind } from "@/lib/production/evidence";
 import { evidenceLine } from "@/lib/helper/evidence";
+import { openCounts, qaLine } from "@/lib/helper/qa";
 import { loadBoard } from "@/lib/production/load";
 import { folderState, lateFolders, waitedLabel, type FolderState } from "@/lib/production/folder";
 import { finishTask, markDelivered, startProduction } from "./actions";
@@ -118,6 +119,15 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         .in("job_id", working)
     : { data: [] };
   const folderSeen = new Map((seenRows ?? []).map((r) => [r.job_id, r]));
+  // The helper's team folder check: what is still open on each job.
+  const [{ data: qaChecks }, { data: qaOpen }] = working.length
+    ? await Promise.all([
+        supabase.from("job_team_qa").select("job_id").in("job_id", working),
+        supabase.from("job_qa_findings").select("job_id, severity, resolved_at").in("job_id", working).is("resolved_at", null).in("severity", ["fix", "check"]).limit(5000),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const qaChecked = new Set((qaChecks ?? []).map((r) => r.job_id));
+  const qaLines = new Map(working.map((id) => [id, qaLine(qaChecked.has(id), openCounts((qaOpen ?? []).filter((f) => f.job_id === id)))]));
   // A folder that never came is the first sign the helper has stopped.
   const now = new Date();
   const lateFolder = lateFolders(jobs, folderSeen, now);
@@ -265,6 +275,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
                 folder={folderState(c.job, folderSeen.get(c.job.id), now)}
                 owner={c.next?.assignee_id ? firstName(c.next.assignee_id) : null}
                 stuck={isStuck(c, stuckDays)}
+                qa={qaLines.get(c.job.id) ?? null}
               />
             ))}
           </Column>
@@ -405,12 +416,15 @@ function StageCard({
   folder,
   owner,
   stuck,
+  qa,
 }: {
   card: BoardCard;
   seen?: FolderSeen;
   folder: FolderState | null;
   owner: string | null;
   stuck: boolean;
+  /** "QA: 3 to fix, 2 to check" from the helper's team folder check. */
+  qa: string | null;
 }) {
   const at = WORK_STAGES.indexOf((c.job.production_stage === "complete" ? WORK_STAGES.at(-1)! : (c.job.production_stage ?? WORK_STAGES[0])) as (typeof WORK_STAGES)[number]);
   return (
@@ -437,6 +451,7 @@ function StageCard({
           (folder.late ? <Pill tone="risk">No folder yet, {waitedLabel(folder.minutes)}</Pill> : <Pill>Folder: waiting for the iMac</Pill>)}
         {seen?.import_done_at && <Pill tone="ok">Imported</Pill>}
         {seen?.upload_done_at && <Pill tone="ok">On the NAS</Pill>}
+        {qa && <Pill tone={qa.includes("to fix") ? "risk" : qa.includes("to check") ? "warn" : "ok"}>{qa}</Pill>}
       </div>
       {c.total === 0 ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
