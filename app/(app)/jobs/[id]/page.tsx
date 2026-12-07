@@ -479,7 +479,10 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                           dayId={d.id}
                           crew={(crewList ?? []).map((c) => ({ ...c, busy: busyOn(d.date).has(c.id) }))}
                         />
-                        <Link href={`/staffing/${d.id}`} className="inline-block text-sm text-accent hover:underline">Staffing for this day</Link>
+                        <div className="flex flex-wrap gap-x-5 gap-y-1">
+                          <Link href={`/staffing/${d.id}`} className="inline-block text-sm text-accent hover:underline">Staffing for this day</Link>
+                          <Link href={`/staffing/${d.id}#group-text`} className="inline-block text-sm text-accent hover:underline">Group text the crew</Link>
+                        </div>
                       </div>
                     )}
                     {office && <DayEditor jobId={id} day={d} />}
