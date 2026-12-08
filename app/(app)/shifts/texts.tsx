@@ -130,7 +130,7 @@ export function TextsCard({ consent, wording, phoneOnFile, phoneShown, policies 
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <button name="intent" value="yes" disabled={saving} className="min-h-12 rounded-lg bg-accent px-4 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+            <button name="intent" value="yes" disabled={saving} className="min-h-12 rounded-lg btn-brand px-4 text-base font-semibold hover:brightness-110 disabled:opacity-60">
               {saving ? "Saving…" : "Yes, text me"}
             </button>
             {consent ? (

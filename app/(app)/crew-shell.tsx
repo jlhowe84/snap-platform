@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BrandLogo } from "@/components/brand-logo";
 import { NavIcon } from "./nav-icon";
 import { activeHref, type MenuItem } from "@/lib/menu";
 
@@ -23,15 +24,15 @@ export function CrewShell({
 }) {
   const path = usePathname();
   const active = activeHref(path, items.map((i) => i.href));
-  const dot = (i: MenuItem) => !!i.badge && <span className="absolute -right-2 -top-1 h-2.5 w-2.5 rounded-full bg-accent" aria-hidden />;
+  const dot = (i: MenuItem) => !!i.badge && <span className="absolute -right-2 -top-1 h-2.5 w-2.5 rounded-full bg-brand" aria-hidden />;
 
   return (
     <div className="outward min-h-screen">
       <header className="border-b border-line bg-surface print:hidden">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0 leading-tight">
-            <p className="font-display text-xl font-bold uppercase tracking-wide">{companyName}</p>
-            <p className="truncate text-xs text-muted">{name}</p>
+            <BrandLogo companyName={companyName} />
+            <p className="mt-1 truncate text-xs text-muted">{name}</p>
           </div>
           <form action="/auth/signout" method="post">
             <button className="rounded-lg border border-line px-3 py-2 text-sm text-muted hover:text-text">Sign out</button>

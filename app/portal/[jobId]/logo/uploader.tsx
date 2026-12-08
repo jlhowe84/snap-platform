@@ -58,7 +58,7 @@ export function ConfirmLogoButton({ jobId }: { jobId: string }) {
   const [state, action, pending] = useActionState<LogoState, FormData>(() => confirmLogo(jobId), null);
   return (
     <form action={action}>
-      <button disabled={pending} className="rounded-lg bg-accent px-4 py-2.5 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+      <button disabled={pending} className="rounded-lg btn-brand px-4 py-2.5 text-base font-semibold hover:brightness-110 disabled:opacity-60">
         {pending ? "Saving…" : "Yes, this is still our logo"}
       </button>
       {state && <p className={`mt-2 text-sm ${state.ok ? "text-ok" : "text-risk"}`} aria-live="polite">{state.message}</p>}

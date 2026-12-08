@@ -1,21 +1,43 @@
 @import "tailwindcss";
 
-/* Design tokens. Dark first (the office runs on big screens all day), with the
-   brand accent kept in one place so a second company can restyle by tokens. */
+/* Design tokens. The SNAP! brand sheet (2026-12-08): red is the one accent,
+   navy the main dark color. Kept in one place so a second company can restyle
+   by tokens.
+
+   Contrast rules that shape the tokens below (WCAG AA):
+   - Brand red never carries small text, and small text never sits on it
+     (white on red is 3.8). Red is for the logo, large bold buttons
+     (.btn-brand), icons and markers.
+   - So the everyday "accent" splits three ways: a fill for small buttons and
+     selected items (navy on light pages, light on dark pages), a readable
+     blue for links and small labels, and a blue edge for hover and focus. */
 :root {
-  --bg: #0f1012;
-  --surface: #17181b;
-  --surface-2: #1f2125;
-  --surface-3: #27292e;
-  --line: #2a2d32;
-  --text: #f2f2f0;
-  --muted: #9a9ea6;
-  --accent: #f0803f;
-  --accent-ink: #1a0d05;
-  --ok: #4cc38a;
-  --warn: #e8b84a;
-  --risk: #ef6461;
-  --info: #6aa9ff;
+  --snap-red: #e74c3c;
+  --snap-navy: #2c3e50;
+  --snap-blue: #6483a1;
+  --snap-gray: #a8a6aa;
+  --snap-light: #f2f0f2;
+  --snap-charcoal: #222222;
+
+  --bg: var(--snap-charcoal);
+  --surface: var(--snap-navy);
+  --surface-2: #35495e;
+  --surface-3: #30435a;
+  --line: #4a5563;
+  --text: var(--snap-light);
+  /* snap-gray is 4.6 on navy but 3.8 on the raised navy, so muted text is a
+     step lighter than the sheet's gray. */
+  --muted: #b4b6bc;
+  --brand: var(--snap-red);
+  --brand-ink: #ffffff;
+  --accent: var(--snap-light);
+  --accent-ink: var(--snap-navy);
+  --accent-text: #a9c3dc;
+  --accent-line: #8fa9c4;
+  --ok: #6fd3a3;
+  --warn: #f0c665;
+  --risk: #ff8a80;
+  --info: #a9c3dc;
 }
 
 @theme inline {
@@ -26,31 +48,42 @@
   --color-line: var(--line);
   --color-text: var(--text);
   --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
+  /* text-accent, border-accent, ring-accent and outline-accent read these. */
+  --text-color-accent: var(--accent-text);
+  --border-color-accent: var(--accent-line);
+  --ring-color-accent: var(--accent-line);
+  --outline-color-accent: var(--accent-line);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-risk: var(--risk);
   --color-info: var(--info);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-barlow), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-display: var(--font-figtree), var(--font-inter), ui-sans-serif, sans-serif;
 }
 
-/* Light mode, chosen by the person (theme toggle, kept in the "theme" cookie). */
-:root[data-theme="light"] {
-  --bg: #f6f5f2;
+/* Light mode, chosen by the person (theme toggle, kept in the "theme" cookie),
+   and the outward door: pages crew, coordinators, parents and the public open. */
+:root[data-theme="light"],
+.outward {
+  --bg: var(--snap-light);
   --surface: #ffffff;
-  --surface-2: #f0eee9;
-  --surface-3: #f8f7f4;
-  --line: #e2dfd7;
-  --text: #17181b;
-  --muted: #5d6169;
-  --accent: #d9601c;
-  --accent-ink: #ffffff;
-  --ok: #1f8a5b;
-  --warn: #9a6a00;
-  --risk: #c23b38;
-  --info: #2f6fd1;
+  --surface-2: #e9e7ec;
+  --surface-3: #f8f7f9;
+  --line: #d5d3d8;
+  --text: var(--snap-navy);
+  --muted: #5b6570;
+  --accent: var(--snap-navy);
+  --accent-ink: var(--snap-light);
+  --accent-text: #3a5a7c;
+  --accent-line: var(--snap-blue);
+  --ok: #1a7049;
+  --warn: #855900;
+  --risk: #b3261e;
+  --info: #3a5a7c;
 }
 
 html {
@@ -67,34 +100,43 @@ html:not([data-theme="light"]) .when-light {
   display: none;
 }
 
+/* The logo follows the page it sits on: the red wordmark on light pages, the
+   light wordmark on dark pages. */
+.logo-on-light,
+html[data-theme="light"] .logo-on-dark,
+.outward .logo-on-dark {
+  display: none;
+}
+
+html[data-theme="light"] .logo-on-light,
+.outward .logo-on-light {
+  display: block;
+}
+
 body {
   background: var(--bg);
   color: var(--text);
 }
 
 ::selection {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--snap-blue);
+  color: #ffffff;
 }
 
-/* The outward door: pages parents and the public open. Light, same accent. */
 .outward {
-  --bg: #f6f5f2;
-  --surface: #ffffff;
-  --surface-2: #f0eee9;
-  --surface-3: #f8f7f4;
-  --line: #e2dfd7;
-  --text: #17181b;
-  --muted: #5d6169;
-  --accent: #d9601c;
-  --accent-ink: #ffffff;
-  --ok: #1f8a5b;
-  --warn: #9a6a00;
-  --risk: #c23b38;
-  --info: #2f6fd1;
   color-scheme: light;
   background: var(--bg);
   color: var(--text);
+}
+
+/* The one red button: the main action of a page a person lands on. The label
+   is 19px bold, the smallest size white on brand red stays readable. */
+.btn-brand {
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: 1.1875rem;
+  line-height: 1.5rem;
+  font-weight: 700;
 }
 
 /* Every field, one behaviour. Left outside a layer on purpose so it wins over
@@ -111,6 +153,6 @@ body {
 
 /* One clear focus mark for keyboard users, on fields, buttons and links. */
 :where(input, select, textarea, button, a, summary):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
