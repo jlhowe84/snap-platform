@@ -64,7 +64,9 @@ test("helper lists the team folders and the office works the Teams board", async
   execFileSync("python3", ["-c", "import sys\nfrom PIL import Image\nImage.new('RGB', (3000, 2000), 'darkgreen').save(sys.argv[1], 'JPEG')", join(teams, "JPEG", "U8 Green.jpg")]);
   utimesSync(join(teams, "JPEG", "U8 Green.jpg"), old, old);
   save("U8 Gren.jpg");
-  const env = { ...process.env, HOME: root, SNAP_PLATFORM_URL: "http://localhost:3100", SNAP_HELPER_KEY: KEY, SNAP_NAS_PHOTOS: join(root, "PHOTOS"), SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT") };
+  // The helper runs with its own HOME, so point it at wherever this machine keeps Pillow.
+  const pillow = execFileSync("python3", ["-c", "import os, PIL; print(os.path.dirname(os.path.dirname(PIL.__file__)))"], { encoding: "utf8" }).trim();
+  const env = { ...process.env, HOME: root, SNAP_PLATFORM_URL: "http://localhost:3100", SNAP_HELPER_KEY: KEY, SNAP_NAS_PHOTOS: join(root, "PHOTOS"), SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT"), PYTHONPATH: pillow };
   execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
 
   // 1. The job view sums the board under its step.

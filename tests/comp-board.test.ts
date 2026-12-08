@@ -175,6 +175,8 @@ describe("the helper's teams listing", () => {
       SNAP_NAS_PHOTOS: nas,
       SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT"),
       SNAP_HELPER_STATE: join(root, "state", "state.json"),
+      // The helper runs with its own HOME, so point it at wherever this machine keeps Pillow.
+      PYTHONPATH: (await run("python3", ["-c", "import os, PIL; print(os.path.dirname(os.path.dirname(PIL.__file__)))"])).stdout.trim(),
     };
   });
 
