@@ -120,7 +120,7 @@ export function createCapturaClient(rawCreds: CapturaCredentials, fetchImpl: Fet
   return {
     listGalleries: (range?: { start?: number; end?: number }) => get("gallery", range),
     getGallery: (galleryId: string | number) => get(`gallery/${galleryId}`),
-    listOrders: (q?: { start?: number; end?: number; orderStartDate?: string; orderEndDate?: string }) =>
+    listOrders: (q?: { start?: number; end?: number; orderStartDate?: string; orderEndDate?: string; paymentStatus?: string }) =>
       get("order", q),
     listGalleryOrders: (galleryId: string | number, range?: { start?: number; end?: number }) =>
       get(`order/gallery/${galleryId}`, range),

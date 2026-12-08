@@ -4,7 +4,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createCapturaClient, loadCapturaCredentials } from "@/lib/captura/client";
 import { pageRows } from "@/lib/captura/shape";
 import { mapOrder, singleOrders, type GalleryRow, type OrderRow } from "./map";
-import { historyWindow, ORDER_SETTING_KEYS, orderSettings, PAGE, REFERENCE_REFRESH, shiftDay, type SyncCounts } from "./plan";
+import {
+  advanceRefundPass,
+  historyWindow,
+  ORDER_SETTING_KEYS,
+  orderSettings,
+  PAGE,
+  REFERENCE_REFRESH,
+  REFUND_PASS_KEY,
+  REFUND_PASS_STATUSES,
+  shiftDay,
+  type SyncCounts,
+} from "./plan";
 
 // Reads Captura orders into the ledger. A server job, so it uses the service
 // role, and it only reads Captura. Each run does three things within a time
@@ -191,6 +202,33 @@ export async function runOrderSync(onlyCompanyId?: string, budgetMs = BUDGET_MS)
             await admin.from("captura_galleries").update({ refreshed_at: new Date().toISOString() }).eq("company_id", company.id).eq("gallery_id", g.gallery_id);
           }
         }
+      }
+
+      // 4. Once only: every refunded or disputed order Captura holds, read
+      // again, a page at a time with the place saved after each page. It
+      // waits for the history, so it never competes with the first load.
+      let pass = settings.refundPass;
+      while (historyDone && !pass.done && Date.now() < deadline) {
+        const wanted = REFUND_PASS_STATUSES[pass.status];
+        const page = await captura.listOrders({
+          start: pass.start,
+          end: pass.start + PAGE - 1,
+          orderStartDate: shiftDay(settings.historyFrom ?? shiftDay(todayUtc, -1095), -1),
+          orderEndDate: todayUtc,
+          paymentStatus: wanted,
+        });
+        counts.pages += 1;
+        const { rows } = pageRows(page);
+        const strays = rows.filter((r) => (r as { paymentStatus?: unknown } | null)?.paymentStatus !== wanted).length;
+        const before = counts.orders;
+        // A page with strays is everything, not refunds: leave it unstored.
+        if (strays === 0) {
+          const folded = fold(rows, company.id, timeZone, counts);
+          await store(admin, company.id, folded.rows, folded.galleries);
+          for (const id of folded.galleries.keys()) touched.add(id);
+        }
+        pass = advanceRefundPass(pass, { read: rows.length, stored: counts.orders - before, strays });
+        await admin.from("settings").upsert({ company_id: company.id, key: REFUND_PASS_KEY, value: pass }, { onConflict: "company_id,key" });
       }
 
       await stampGalleries(admin, company.id, [...touched]);
