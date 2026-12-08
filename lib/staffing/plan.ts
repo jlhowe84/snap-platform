@@ -138,3 +138,23 @@ export function offersByDay<T extends { photo_day_id: string }>(offers: T[]): T[
   }
   return [...days.values()];
 }
+
+export type DayStep = { id: string; date: string; start_time: string | null };
+
+/** Photo days in the order the office works them: date, then start time (days with no time last), then id so ties never flip. */
+export function sortDays<T extends DayStep>(days: T[]): T[] {
+  return [...days].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.start_time == null ? (b.start_time == null ? 0 : 1) : b.start_time == null ? -1 : a.start_time.localeCompare(b.start_time)) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+/** The photo day just before and just after this one among `days`. The day itself need not be in the list (a cancelled day still steps to its neighbours). */
+export function dayNeighbours<T extends DayStep>(day: DayStep, days: T[]): { prev: T | null; next: T | null } {
+  const self = { id: day.id, date: day.date, start_time: day.start_time };
+  const sorted = sortDays<DayStep>([...days.filter((d) => d.id !== day.id), self]);
+  const at = sorted.findIndex((d) => d.id === day.id);
+  return { prev: (sorted[at - 1] as T | undefined) ?? null, next: (sorted[at + 1] as T | undefined) ?? null };
+}

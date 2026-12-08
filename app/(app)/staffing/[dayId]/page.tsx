@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { Card, Empty, PageHeader, Pill } from "@/components/ui";
+import { Card, Empty, PageHeader, Pill, cx } from "@/components/ui";
 import { formatDate, formatTime } from "@/lib/dates";
 import {
   POSITION_LABEL,
   crewForShift,
+  dayNeighbours,
   defaultCounts,
   staffingSummary,
   waveLabel,
@@ -46,6 +47,27 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
     .eq("id", dayId)
     .maybeSingle();
   if (!day) notFound();
+
+  // Previous and Next walk every photo day in date order, then start time, so
+  // the office can staff one day after another without going back to the list.
+  // Cancelled days and jobs that are off the books are skipped, as on the list.
+  const steps = () =>
+    supabase
+      .from("photo_days")
+      .select("id, date, start_time, jobs!inner(status)")
+      .neq("status", "cancelled")
+      .not("jobs.status", "in", "(cancelled,released,archived)");
+  const [{ data: sameDate }, { data: before }, { data: after }] = await Promise.all([
+    steps().eq("date", day.date).limit(200),
+    steps().lt("date", day.date).order("date", { ascending: false }).limit(1),
+    steps().gt("date", day.date).order("date").limit(1),
+  ]);
+  const [{ data: beforeDate }, { data: afterDate }] = await Promise.all([
+    before?.[0] ? steps().eq("date", before[0].date).limit(200) : Promise.resolve({ data: null }),
+    after?.[0] ? steps().eq("date", after[0].date).limit(200) : Promise.resolve({ data: null }),
+  ]);
+  const { prev, next } = dayNeighbours(day, [...(beforeDate ?? []), ...(sameDate ?? []), ...(afterDate ?? [])]);
+  const step = "inline-flex min-h-12 items-center rounded-lg border border-line px-3 text-sm font-medium sm:min-h-9";
 
   const [{ data: shifts }, { data: crew }, { data: busy }, { data: kits }, { data: dayKits }, { data: kitsThatDate }, { data: checklist }] = await Promise.all([
     supabase
@@ -126,9 +148,21 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
 
   return (
     <>
-      <p className="mb-2 text-sm">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
         <Link href="/staffing" className="text-muted hover:text-text">Staffing</Link>
-      </p>
+        <nav aria-label="Photo days in date order" className="flex gap-2">
+          {prev ? (
+            <Link href={`/staffing/${prev.id}`} title={formatDate(prev.date, { weekday: true })} className={cx(step, "hover:border-accent hover:text-accent")}>← Previous</Link>
+          ) : (
+            <span aria-disabled className={cx(step, "text-muted opacity-50")}>← Previous</span>
+          )}
+          {next ? (
+            <Link href={`/staffing/${next.id}`} title={formatDate(next.date, { weekday: true })} className={cx(step, "hover:border-accent hover:text-accent")}>Next →</Link>
+          ) : (
+            <span aria-disabled className={cx(step, "text-muted opacity-50")}>Next →</span>
+          )}
+        </nav>
+      </div>
       <PageHeader eyebrow={formatDate(day.date, { weekday: true })} title={day.jobs.name}>
         <Link href={`/field/${day.id}`} className={quiet}>Field view</Link>
         <Link href={`/jobs/${day.jobs.id}`} className={quiet}>Open the job</Link>
