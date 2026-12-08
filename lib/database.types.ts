@@ -897,6 +897,179 @@ export type Database = {
           },
         ]
       }
+      comp_proof_items: {
+        Row: {
+          company_id: string
+          file_name: string
+          id: string
+          job_id: string
+          note: string | null
+          path: string | null
+          position: number
+          proof_id: string
+          roster: Json
+          team_id: string | null
+          team_name: string
+        }
+        Insert: {
+          company_id: string
+          file_name: string
+          id?: string
+          job_id: string
+          note?: string | null
+          path?: string | null
+          position?: number
+          proof_id: string
+          roster?: Json
+          team_id?: string | null
+          team_name: string
+        }
+        Update: {
+          company_id?: string
+          file_name?: string
+          id?: string
+          job_id?: string
+          note?: string | null
+          path?: string | null
+          position?: number
+          proof_id?: string
+          roster?: Json
+          team_id?: string | null
+          team_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comp_proof_items_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proof_items_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proof_items_proof_id_fkey"
+            columns: ["proof_id"]
+            isOneToOne: false
+            referencedRelation: "comp_proofs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proof_items_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "job_comp_teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comp_proofs: {
+        Row: {
+          company_id: string
+          conversation_id: string | null
+          decided_at: string | null
+          decision: string | null
+          decision_note: string | null
+          emailed_test: boolean
+          expires_at: string
+          first_opened_at: string | null
+          id: string
+          job_id: string
+          last_opened_at: string | null
+          message: string | null
+          recipient_email: string
+          recipient_name: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          sent_at: string
+          sent_by: string | null
+          token_hash: string
+        }
+        Insert: {
+          company_id: string
+          conversation_id?: string | null
+          decided_at?: string | null
+          decision?: string | null
+          decision_note?: string | null
+          emailed_test?: boolean
+          expires_at: string
+          first_opened_at?: string | null
+          id?: string
+          job_id: string
+          last_opened_at?: string | null
+          message?: string | null
+          recipient_email: string
+          recipient_name?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          token_hash: string
+        }
+        Update: {
+          company_id?: string
+          conversation_id?: string | null
+          decided_at?: string | null
+          decision?: string | null
+          decision_note?: string | null
+          emailed_test?: boolean
+          expires_at?: string
+          first_opened_at?: string | null
+          id?: string
+          job_id?: string
+          last_opened_at?: string | null
+          message?: string | null
+          recipient_email?: string
+          recipient_name?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comp_proofs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proofs_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "support_conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proofs_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proofs_revoked_by_fkey"
+            columns: ["revoked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comp_proofs_sent_by_fkey"
+            columns: ["sent_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       companies: {
         Row: {
           created_at: string

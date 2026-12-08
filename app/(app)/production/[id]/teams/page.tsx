@@ -8,7 +8,9 @@ import { SubmitButton } from "@/components/submit-button";
 import { STAGE_LABEL } from "@/lib/labels";
 import { closestTeam, countState, filesOf, namesOf, summarize, teamsFromGallery, type RosterPerson } from "@/lib/production/comp-board";
 import { countsAreStale, refreshCompCounts } from "@/lib/production/comp-refresh";
-import { refreshTeamCounts, saveTeamFields, setTeamDone } from "../../actions";
+import { daysSetting, PROOF_LINK_DAYS, PROOF_LINK_DAYS_SETTING, PROOF_QUIET_DAYS, PROOF_QUIET_DAYS_SETTING, PROOF_STATE_LABEL, proofIsQuiet, proofState, type ProofState } from "@/lib/production/proofs";
+import { refreshTeamCounts, revokeProof, saveTeamFields, sendProof, setTeamDone } from "../../actions";
+import { ProofForm } from "./proof-form";
 import { AutoRefresh, CompositePicture, CopyName, PrintButton, TeamFields } from "./parts";
 
 export const metadata: Metadata = { title: "Teams" };
@@ -50,7 +52,7 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
     ({ data: board } = await supabase.from("job_comp_boards").select("folder, captura_at, captura_problem, folder_at, unmatched").eq("job_id", id).maybeSingle());
   }
 
-  const [{ data: teamRows }, { data: findings }, { data: staff }, { data: pictures }] = await Promise.all([
+  const [{ data: teamRows }, { data: findings }, { data: staff }, { data: pictures }, { data: proofRows }, { data: proofSettings }, { data: jobPeople }] = await Promise.all([
     supabase
       .from("job_comp_teams")
       .select("id, name, in_captura, players, coaches, expected, no_pose, duplicates, cutouts, files, graphic_name, sponsors, notes, done_at, done_by")
@@ -62,10 +64,32 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
       : Promise.resolve({ data: [] as { id: string; severity: string; team: string; detail: string }[] }),
     supabase.from("profiles").select("id, full_name, email"),
     supabase.from("job_comp_images").select("id, name, saved_at").eq("job_id", id).limit(5000),
+    supabase
+      .from("comp_proofs")
+      .select("id, recipient_email, recipient_name, sent_by, sent_at, emailed_test, expires_at, revoked_at, first_opened_at, decision, decided_at, decision_note, comp_proof_items(id, team_id, team_name, note, position)")
+      .eq("job_id", id)
+      .order("sent_at", { ascending: false })
+      .limit(200),
+    supabase.from("settings").select("key, value").in("key", [PROOF_LINK_DAYS_SETTING, PROOF_QUIET_DAYS_SETTING]),
+    supabase.from("job_contacts").select("contacts(full_name, email)").eq("job_id", id).limit(200),
   ]);
+  const setting = (k: string) => proofSettings?.find((r) => r.key === k)?.value;
+  const linkDays = daysSetting(setting(PROOF_LINK_DAYS_SETTING), PROOF_LINK_DAYS, 90);
+  const quietDays = daysSetting(setting(PROOF_QUIET_DAYS_SETTING), PROOF_QUIET_DAYS, 60);
+  const proofs = (proofRows ?? []).map((p) => ({ ...p, state: proofState(p), quiet: proofIsQuiet(p, quietDays), items: [...(p.comp_proof_items ?? [])].sort((a, b) => a.position - b.position) }));
+  // The newest proof that includes a team is the one its row speaks of.
+  const proofOfTeam = new Map<string, (typeof proofs)[number]>();
+  for (const p of proofs) for (const i of p.items) if (i.team_id && !proofOfTeam.has(i.team_id)) proofOfTeam.set(i.team_id, p);
+  const proofTone: Record<ProofState, "ok" | "warn" | "muted"> = { approved: "ok", changes: "warn", open: "muted", revoked: "muted", expired: "muted" };
+  const contactChoices = (jobPeople ?? []).flatMap((r) => {
+    const c = r.contacts as { full_name: string; email: string | null } | null;
+    const email = c?.email?.split(/[,;\s]+/).find((a) => a.includes("@"));
+    return c && email ? [{ name: c.full_name, email: email.toLowerCase() }] : [];
+  });
   // A picture belongs to the file of the same name; the save time in its address makes a re-save a new picture.
   const pictureOf = new Map((pictures ?? []).map((p) => [p.name, `/production/${id}/teams/image/${p.id}?v=${Date.parse(p.saved_at)}`]));
   const teams = [...(teamRows ?? [])].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }));
+  const proofTeams = teams.filter((t) => filesOf(t.files).some((f) => pictureOf.has(f.name))).map((t) => ({ id: t.id, name: t.name }));
   const nameOf = new Map((staff ?? []).map((p) => [p.id, p.full_name ?? p.email]));
   const sum = summarize(teams);
   const openQa = findings ?? [];
@@ -142,6 +166,54 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
           ))}
         </nav>
       </div>
+
+      <Card className="mb-4 print:hidden" id="proofs">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-lg font-semibold">Proofs</h2>
+          <p className="text-xs text-muted">For the odd time a coach or league contact should check a composite before print.</p>
+        </div>
+        {proofs.length > 0 && (
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {proofs.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-start justify-between gap-3 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="[overflow-wrap:anywhere]">
+                    <span className="font-semibold">{p.recipient_name ? `${p.recipient_name} (${p.recipient_email})` : p.recipient_email}</span>{" "}
+                    <Pill tone={p.quiet ? "warn" : proofTone[p.state]}>{p.quiet ? `No answer in ${quietDays} days` : PROOF_STATE_LABEL[p.state]}</Pill>
+                    {p.emailed_test && <> <Pill tone="muted">Test: went to the test address only</Pill></>}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {[...new Set(p.items.map((i) => i.team_name))].join(", ")} · sent {when(p.sent_at)}
+                    {p.sent_by ? ` by ${nameOf.get(p.sent_by) ?? "someone"}` : ""} · {p.first_opened_at ? `opened ${when(p.first_opened_at)}` : "not opened yet"}
+                    {p.decided_at ? ` · answered ${when(p.decided_at)}` : p.state === "open" ? ` · link ends ${when(p.expires_at)}` : ""}
+                  </p>
+                  {p.decision_note && <p className="mt-1 whitespace-pre-wrap text-xs">Note: {p.decision_note}</p>}
+                  {p.items
+                    .filter((i) => i.note)
+                    .map((i) => (
+                      <p key={i.id} className="mt-1 whitespace-pre-wrap text-xs">
+                        {i.team_name}: {i.note}
+                      </p>
+                    ))}
+                </div>
+                {p.state === "open" && (
+                  <form action={revokeProof.bind(null, id, p.id)}>
+                    <SubmitButton className={quiet}>Close link</SubmitButton>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {proofTeams.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">A proof can be sent once a team has a composite picture on this board.</p>
+        ) : (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm text-accent">Send a proof</summary>
+            <ProofForm action={sendProof.bind(null, id)} teams={proofTeams} contacts={contactChoices} linkDays={linkDays} />
+          </details>
+        )}
+      </Card>
 
       {unmatched.length > 0 && (
         <div className="mb-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
@@ -247,6 +319,17 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
                       QA, {f.severity === "fix" ? "fix before composites" : "check"}: {f.detail}
                     </p>
                   ))}
+                  {proofOfTeam.has(t.id) &&
+                    (() => {
+                      const p = proofOfTeam.get(t.id)!;
+                      const note = p.items.find((i) => i.team_id === t.id)?.note;
+                      return (
+                        <p className={cx("mt-1.5 text-xs", p.state === "approved" ? "text-ok" : p.state === "changes" || p.quiet ? "text-warn" : "text-muted")}>
+                          Proof: {PROOF_STATE_LABEL[p.state].toLowerCase()} · {p.recipient_name ?? p.recipient_email}
+                          {note ? ` · "${note}"` : ""}
+                        </p>
+                      );
+                    })()}
                   {t.done_at && (
                     <p className="mt-1.5 text-xs text-muted">
                       Done{t.done_by ? ` by ${nameOf.get(t.done_by) ?? "someone"}` : ""} · {when(t.done_at)}

@@ -6,6 +6,8 @@ export type CompPanelData = {
   teams: { name: string; expected: number | null; cutouts: number | null; files: unknown; done_at: string | null }[];
   folderAt: string | null;
   unmatched: unknown;
+  /** Proofs sent for this job, by state. */
+  proofs?: { waiting: number; quiet: number; changes: number; approved: number };
 };
 
 /**
@@ -52,6 +54,18 @@ export function CompPanel({ jobId, data, when }: { jobId: string; data: CompPane
         {stray > 0 ? `${stray} ${stray === 1 ? "file" : "files"} in TEAMS/JPEG ${stray === 1 ? "matches" : "match"} no team · ` : ""}
         {data.folderAt ? `Folder checked by the iMac ${when(data.folderAt)}` : "The iMac has not listed the TEAMS folder yet"}
       </p>
+      {data.proofs && data.proofs.waiting + data.proofs.changes + data.proofs.approved > 0 && (
+        <p className={cx("mt-1 text-xs", data.proofs.changes || data.proofs.quiet ? "text-warn" : "text-muted")}>
+          Proofs:{" "}
+          {[
+            data.proofs.changes ? `${data.proofs.changes} with changes requested` : "",
+            data.proofs.waiting ? `${data.proofs.waiting} waiting for an answer${data.proofs.quiet ? ` (${data.proofs.quiet} quiet too long)` : ""}` : "",
+            data.proofs.approved ? `${data.proofs.approved} approved` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {s.done === s.teams && <p className="mt-2 text-xs text-ok">Every team is ticked. Finish this step when you are ready.</p>}
     </div>
   );

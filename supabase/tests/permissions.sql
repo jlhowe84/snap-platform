@@ -2070,6 +2070,43 @@ select t.login('owner_b');
 select t.count_is($$select count(*) from public.job_comp_images$$, 0, 'another company sees no composite pictures');
 select t.login('anon');
 select t.fails($$select count(*) from public.job_comp_images$$, 'anonymous visitors cannot read composite pictures');
+-- Composite proofs: the server sends them and records the answer; the desk
+-- roles read them and may only close a link, in their own name.
+reset role;
+insert into public.comp_proofs (id, company_id, job_id, token_hash, recipient_email, expires_at) values
+  ('95000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', repeat('a', 64), 'coach@example.com', now() + interval '14 days'),
+  ('95000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', repeat('b', 64), 'league@example.com', now() + interval '14 days');
+insert into public.comp_proof_items (company_id, proof_id, job_id, team_name, file_name, path) values
+  ('a0000000-0000-0000-0000-00000000000a', '95000000-0000-0000-0000-0000000000a1', '40000000-0000-0000-0000-0000000000a1', 'U8 Red', 'U8 Red.jpg', 'a/b/proofs/c/d.jpg');
+select t.fails($$insert into public.comp_proofs (company_id, job_id, token_hash, recipient_email, expires_at) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'not-a-hash', 'x@example.com', now())$$, 'a proof keeps only the hash of its link');
+select t.fails($$update public.comp_proofs set decision = 'approved' where id = '95000000-0000-0000-0000-0000000000a1'$$, 'an answer always carries when it was given');
+select t.login('office');
+select t.count_is($$select count(*) from public.comp_proofs$$, 2, 'the office reads the proofs');
+select t.count_is($$select count(*) from public.comp_proof_items$$, 1, 'the office reads what a proof holds');
+select t.fails($$insert into public.comp_proofs (company_id, job_id, token_hash, recipient_email, expires_at) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', repeat('c', 64), 'x@example.com', now())$$, 'nobody signed in makes a proof by hand');
+select t.fails($$update public.comp_proofs set decision = 'approved', decided_at = now()$$, 'nobody signed in answers a proof');
+select t.fails($$update public.comp_proofs set recipient_email = 'other@example.com'$$, 'nobody signed in points a proof at another address');
+select t.fails($$update public.comp_proofs set expires_at = now() + interval '1 year'$$, 'nobody signed in stretches a link');
+select t.fails($$update public.comp_proof_items set note = 'made up'$$, 'nobody signed in writes the recipient''s note');
+select t.fails($$delete from public.comp_proofs$$, 'nobody signed in deletes a proof');
+select t.fails($$update public.comp_proofs set revoked_at = now(), revoked_by = (select id from t.who where name = 'owner') where id = '95000000-0000-0000-0000-0000000000a1'$$, 'a link cannot be closed in another person''s name');
+select t.works($$update public.comp_proofs set revoked_at = now(), revoked_by = (select id from t.who where name = 'office') where id = '95000000-0000-0000-0000-0000000000a1'$$, 'the office closes a proof''s link');
+select t.count_is($$with u as (update public.comp_proofs set revoked_at = now(), revoked_by = (select id from t.who where name = 'office') where id = '95000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from u$$, 0, 'a closed link is not closed again');
+select t.login('support');
+select t.count_is($$select count(*) from public.comp_proofs where revoked_at is not null$$, 1, 'support read the proofs');
+select t.works($$update public.comp_proofs set revoked_at = now(), revoked_by = (select id from t.who where name = 'support') where id = '95000000-0000-0000-0000-0000000000a2'$$, 'support close a proof''s link');
+select t.login('crew');
+select t.count_is($$select count(*) from public.comp_proofs$$, 0, 'crew do not read proofs');
+select t.count_is($$select count(*) from public.comp_proof_items$$, 0, 'crew do not read what a proof holds');
+select t.login('coord');
+select t.count_is($$select count(*) from public.comp_proofs$$, 0, 'coordinators do not read proofs');
+select t.count_is($$select count(*) from public.comp_proof_items$$, 0, 'coordinators do not read what a proof holds');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.comp_proofs$$, 0, 'another company sees no proofs');
+select t.count_is($$select count(*) from public.comp_proof_items$$, 0, 'another company sees no proof items');
+select t.login('anon');
+select t.fails($$select count(*) from public.comp_proofs$$, 'anonymous visitors cannot read proofs');
+select t.fails($$select count(*) from public.comp_proof_items$$, 'anonymous visitors cannot read proof items');
 -- ---------------------------------------------------------------------------
 -- Notion sync: the server job adds rows; office reads and decides changes.
 -- ---------------------------------------------------------------------------

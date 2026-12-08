@@ -147,3 +147,51 @@ export async function refreshTeamCounts(jobId: string) {
   revalidatePath(`/production/${jobId}`);
   revalidatePath(`/production/${jobId}/teams`);
 }
+
+export type ProofFormState = { ok: boolean; message: string } | null;
+
+/** Send a proof of the picked teams' composites to one address, from the Teams board. */
+export async function sendProof(jobId: string, _prev: ProofFormState, form: FormData): Promise<ProofFormState> {
+  const viewer = await requireStaff(DESK_ROLES);
+  if (!viewer.companyId || !z.uuid().safeParse(jobId).success) return { ok: false, message: "That job was not found." };
+  const { ProofRequest } = await import("@/lib/production/proofs");
+  const parsed = ProofRequest.safeParse({
+    email: form.get("email") ?? "",
+    name: form.get("name") ?? "",
+    message: form.get("message") ?? "",
+    teams: form.getAll("team").filter((v): v is string => typeof v === "string"),
+  });
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    return { ok: false, message: field === "teams" ? "Tick at least one team to include." : field === "email" ? "Type the email address to send it to." : "Check the name and note: they are too long." };
+  }
+  // The job must be one this person can see; the send itself runs on the server.
+  const supabase = await createClient();
+  const { data: job } = await supabase.from("jobs").select("id").eq("id", jobId).maybeSingle();
+  if (!job) return { ok: false, message: "That job was not found." };
+  const { sendCompProof } = await import("@/lib/production/proof-send");
+  const { liveSiteUrl } = await import("@/lib/site-url");
+  const { headers } = await import("next/headers");
+  const result = await sendCompProof({ companyId: viewer.companyId, authorId: viewer.id, jobId, request: parsed.data, baseUrl: liveSiteUrl(await headers()) });
+  revalidatePath(`/production/${jobId}/teams`);
+  revalidatePath(`/production/${jobId}`);
+  revalidatePath("/support");
+  if (!result.ok) return { ok: false, message: `Not sent. ${result.message}` };
+  const what = result.teams === 1 ? "1 team" : `${result.teams} teams`;
+  return {
+    ok: true,
+    message: result.testMode
+      ? `Test mode: the proof of ${what} went only to the test address, not to ${result.sentTo}. The link in it works, so you can try it.`
+      : `Proof of ${what} sent to ${result.sentTo}.`,
+  };
+}
+
+/** Close a proof's link, so it stops showing the pictures. */
+export async function revokeProof(jobId: string, proofId: string) {
+  const viewer = await requireStaff(DESK_ROLES);
+  if (!z.uuid().safeParse(jobId).success || !z.uuid().safeParse(proofId).success) return;
+  const supabase = await createClient();
+  await supabase.from("comp_proofs").update({ revoked_at: new Date().toISOString(), revoked_by: viewer.id }).eq("id", proofId).eq("job_id", jobId).is("revoked_at", null);
+  revalidatePath(`/production/${jobId}/teams`);
+  revalidatePath(`/production/${jobId}`);
+}
