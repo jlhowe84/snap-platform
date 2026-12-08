@@ -332,7 +332,7 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
                     })()}
                   {t.done_at && (
                     <p className="mt-1.5 text-xs text-muted">
-                      Done{t.done_by ? ` by ${nameOf.get(t.done_by) ?? "someone"}` : ""} · {when(t.done_at)}
+                      {t.done_by ? `Done by ${nameOf.get(t.done_by) ?? "someone"}` : "Done when the composite arrived"} · {when(t.done_at)}
                     </p>
                   )}
                 </div>

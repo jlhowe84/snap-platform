@@ -3,7 +3,7 @@ import "server-only";
 import { createCapturaClient, loadCapturaCredentials } from "@/lib/captura/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dropMissingCompImages } from "./comp-images";
-import { fileTeams, filesOf, teamsFromGallery, type CompFile, type HelperTeamsReport } from "./comp-board";
+import { autoDoneLapses, fileTeams, filesOf, teamsFromGallery, type CompFile, type HelperTeamsReport } from "./comp-board";
 
 // Server-side writes for the Teams board. Counts come from two places that
 // know nothing of each other: Captura (who is on each team) and the iMac
@@ -23,7 +23,7 @@ export function countsAreStale(capturaAt: string | null) {
   return !capturaAt || Date.now() - Date.parse(capturaAt) > 30 * 60_000;
 }
 
-const ROW = "id, name, in_captura, cutouts, files, graphic_name, sponsors, notes, done_at";
+const ROW = "id, name, in_captura, cutouts, files, graphic_name, sponsors, notes, done_at, done_by";
 
 /**
  * Reads the job's gallery from Captura and writes each team's counts. Returns
@@ -94,12 +94,15 @@ export async function applyHelperTeams(admin: Admin, device: { id: string; compa
   }
   const { byTeam, unmatched } = fileTeams([...rows.values()].map((r) => r.name), job.files);
   for (const r of rows.values()) {
-    const next = { cutouts: cutouts.get(key(r.name))?.cutouts ?? null, files: (byTeam.get(r.name) ?? []) as CompFile[] };
+    const files = (byTeam.get(r.name) ?? []) as CompFile[];
+    // A tick the platform made when the composite arrived goes when the composite does.
+    const lapsed = autoDoneLapses({ done_at: r.done_at, done_by: r.done_by, hadFiles: filesOf(r.files).length > 0 }, files.length);
+    const next = { cutouts: cutouts.get(key(r.name))?.cutouts ?? null, files, ...(lapsed ? { done_at: null } : {}) };
     if (isEmpty({ ...r, ...next })) {
       await admin.from("job_comp_teams").delete().eq("id", r.id);
       continue;
     }
-    if (next.cutouts !== r.cutouts || JSON.stringify(next.files) !== JSON.stringify(filesOf(r.files))) {
+    if (lapsed || next.cutouts !== r.cutouts || JSON.stringify(next.files) !== JSON.stringify(filesOf(r.files))) {
       await admin.from("job_comp_teams").update(next).eq("id", r.id);
     }
   }

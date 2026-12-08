@@ -113,6 +113,14 @@ test("helper lists the team folders and the office works the Teams board", async
   await green.getByLabel("Sponsors").fill("Main Street Pizza");
   await green.getByLabel("Notes").click();
   await expect.poll(async () => (await db.from("job_comp_teams").select("sponsors").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.sponsors).toBe("Main Street Pizza");
+  // The composite's arrival ticked the team by itself; U10 Blue, with no composite, is not ticked.
+  await expect(green.getByText(/Done when the composite arrived/)).toBeVisible();
+  await expect(blue.getByRole("button", { name: "Mark done" })).toBeVisible();
+  // A person's Undo holds when the helper comes round again with the same file.
+  await green.getByRole("button", { name: "Undo" }).click();
+  await expect(green.getByRole("button", { name: "Mark done" })).toBeVisible();
+  execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
+  expect((await db.from("job_comp_teams").select("done_at").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.done_at).toBeNull();
   await green.getByRole("button", { name: "Mark done" }).click();
   await expect(green.getByText(/Done by Oscar Office/)).toBeVisible();
   const { data: row } = await db.from("job_comp_teams").select("sponsors, done_at, cutouts").eq("job_id", JOB).eq("name", "U8 Green").single();
@@ -192,9 +200,21 @@ test("helper lists the team folders and the office works the Teams board", async
   expect((await coach.request.get(`${link2}/image/${closed!.comp_proof_items[0].id}`)).status()).toBe(404);
   await coach.close();
 
-  // 6. A composite deleted on the NAS takes its picture with it.
+  // 6. A composite deleted on the NAS takes its picture with it. A person's
+  //    tick stays; a tick the platform made goes with the composite.
   unlinkSync(join(teams, "JPEG", "U8 Green.jpg"));
   execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
+  expect((await db.from("job_comp_teams").select("done_at").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.done_at).not.toBeNull();
+  execFileSync("python3", ["-c", "import sys\nfrom PIL import Image\nImage.new('RGB', (3000, 2000), 'darkgreen').save(sys.argv[1], 'JPEG')", join(teams, "JPEG", "U8 Green.jpg")]);
+  utimesSync(join(teams, "JPEG", "U8 Green.jpg"), old, old);
+  await db.from("job_comp_teams").update({ done_at: null, done_by: null }).eq("job_id", JOB).eq("name", "U8 Green");
+  execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
+  const { data: auto } = await db.from("job_comp_teams").select("done_at, done_by").eq("job_id", JOB).eq("name", "U8 Green").single();
+  expect(auto?.done_at).not.toBeNull();
+  expect(auto?.done_by).toBeNull();
+  unlinkSync(join(teams, "JPEG", "U8 Green.jpg"));
+  execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
+  expect((await db.from("job_comp_teams").select("done_at").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.done_at).toBeNull();
   expect((await db.from("job_comp_images").select("name").eq("job_id", JOB)).data).toEqual([]);
   expect((await page.request.get(src!)).status()).toBe(404);
 });

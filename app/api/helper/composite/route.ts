@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { helperFrom } from "@/lib/helper/auth";
 import { COMP_IMAGE_MAX_BYTES, isCompositeName, isJpeg } from "@/lib/production/comp-board";
-import { storeCompImage } from "@/lib/production/comp-images";
+import { markTeamDoneForFile, storeCompImage } from "@/lib/production/comp-images";
 
 // The iMac helper sends a web-size copy of one finished team composite from a
 // job's TEAMS/JPEG folder, for the Teams board. The body is the JPEG itself;
@@ -30,5 +31,11 @@ export async function POST(request: NextRequest) {
 
   const stored = await storeCompImage(admin, device, { jobId: job.id, name: q.data.name, savedAt: q.data.saved_at, bytes });
   if ("error" in stored) return NextResponse.json(stored, { status: 500 });
-  return NextResponse.json({ stored: true });
+  const done = stored.first ? await markTeamDoneForFile(admin, job.id, q.data.name) : false;
+  if (done) {
+    revalidatePath("/production");
+    revalidatePath(`/production/${job.id}`);
+    revalidatePath(`/production/${job.id}/teams`);
+  }
+  return NextResponse.json({ stored: true, done });
 }

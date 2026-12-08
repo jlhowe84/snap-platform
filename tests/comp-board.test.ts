@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { helperJobs } from "@/lib/helper/evidence";
-import { isCompositeName, isJpeg, jobsToPurge, closestTeam, compLine, countState, fileTeams, HelperTeamsReport, summarize, teamsFromGallery } from "@/lib/production/comp-board";
+import { autoDoneLapses, teamForFile, isCompositeName, isJpeg, jobsToPurge, closestTeam, compLine, countState, fileTeams, HelperTeamsReport, summarize, teamsFromGallery } from "@/lib/production/comp-board";
 
 const run = promisify(execFile);
 const JOB = "11111111-1111-4111-8111-111111111111";
@@ -68,6 +68,21 @@ describe("composite files and their teams", () => {
   it("names the nearest team for a typing slip and nothing for a stranger", () => {
     expect(closestTeam("U10 Tigres.jpg", names)).toBe("U10 Tigers");
     expect(closestTeam("League composite.jpg", names)).toBeNull();
+  });
+});
+
+describe("a team marked done by its composite", () => {
+  it("finds the team a file is named after, and guesses at none", () => {
+    expect(teamForFile(["U8 Green", "U10 Tigers"], "u10 tigers_2.JPG")).toBe("U10 Tigers");
+    expect(teamForFile(["U8 Green"], "U8 Gren.jpg")).toBeNull();
+  });
+  it("takes back only its own tick, and only when the last composite has gone", () => {
+    const auto = { done_at: "2026-12-08T10:00:00Z", done_by: null, hadFiles: true };
+    expect(autoDoneLapses(auto, 0)).toBe(true);
+    expect(autoDoneLapses(auto, 1)).toBe(false);
+    expect(autoDoneLapses({ ...auto, done_by: "a-person" }, 0)).toBe(false);
+    expect(autoDoneLapses({ ...auto, hadFiles: false }, 0)).toBe(false);
+    expect(autoDoneLapses({ ...auto, done_at: null }, 0)).toBe(false);
   });
 });
 

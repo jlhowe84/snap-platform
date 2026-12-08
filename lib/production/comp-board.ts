@@ -130,6 +130,20 @@ export function fileTeams(teamNames: string[], files: CompFile[]): { byTeam: Map
   return { byTeam, unmatched };
 }
 
+/** The team one composite file is named after, or null when it fits none. */
+export function teamForFile(teamNames: string[], file: string): string | null {
+  return teamOfFile(file, new Map(teamNames.map((n) => [n.trim().toLowerCase(), n])));
+}
+
+/**
+ * Whether a helper listing takes a team's tick back: only a tick the platform
+ * made itself (nobody's name on it), and only when the team's last composite
+ * has left the folder. A person's tick is never undone for them.
+ */
+export function autoDoneLapses(row: { done_at: string | null; done_by: string | null; hadFiles: boolean }, filesNow: number): boolean {
+  return !!row.done_at && !row.done_by && row.hadFiles && filesNow === 0;
+}
+
 /** The team whose name is nearest a stray file's, when one is near enough to be a typing slip. */
 export function closestTeam(file: string, teamNames: string[]): string | null {
   const stem = file.replace(/\.jpe?g$/i, "").replace(/_\d+$/, "").trim().toLowerCase();
