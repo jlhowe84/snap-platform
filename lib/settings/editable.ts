@@ -36,6 +36,7 @@ export const EDITABLE_SETTINGS: { group: string; items: EditableSetting[] }[] = 
     group: "Production",
     items: [
       { key: "production.stuck_days", label: "Stuck after", hint: "Days a job can sit in one production stage before the board marks it stuck.", min: 1, max: 60, unit: "days" },
+      { key: "production.coupon_expiry_days", label: "Coupon lasts", hint: "Days from the day a gallery goes live that a job's coupon code is offered to end on. The date can be changed on each job.", min: 1, max: 90, unit: "days" },
       { key: "production.composite_keep_days", label: "Keep composite pictures", hint: "Days after a job closes out that the team composite pictures on its Teams board are removed. The files on the NAS are never touched.", min: 1, max: 365, unit: "days" },
       { key: "production.proof_link_days", label: "Proof link lasts", hint: "Days a composite proof's link works after it is sent to a coach or league contact.", min: 1, max: 90, unit: "days" },
       { key: "production.proof_quiet_days", label: "Proof is quiet after", hint: "Days without an answer before the Teams board marks a proof as waiting too long.", min: 1, max: 60, unit: "days" },

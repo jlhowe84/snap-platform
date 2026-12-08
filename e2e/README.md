@@ -20,6 +20,7 @@ Needs Docker and `psql`. `scripts/e2e-db.sh` starts Supabase from
 | `posing-path` | The office builds a posing gallery with pictures, the job picks it up by its sport, a crew member swipes through it on a phone, and the office switches it off for the job |
 | `crew-signin-path` | The office invites a crew member; they choose a password on the emailed link, then sign in with it, with an emailed code, and after Forgot password; a stranger's address gets nothing |
 | `text-wording-path` | The owner rewords a crew text on the Messages page: fixed opening and ending, too-long wording refused, saved, then back to the original |
+| `copy-block-path` | The owner writes the gallery welcome message as a copy block and chooses it for a production step; the job's step shows it filled in and copies only once the coupon code and expiry date are set |
 | `help-path` | A parent books a makeup on a phone, gets the confirmation, cancels |
 | `test-set` | A finished support conversation is added to the agent test set; a run refuses cleanly with no Claude key |
 | `smoke` | Signed-out visitors go to sign in; the main staff pages load |

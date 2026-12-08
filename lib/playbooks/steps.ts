@@ -25,6 +25,10 @@ export const StepForm = z.object({
   // form offered the choice, so a form without it leaves the rule alone.
   ticks: z.boolean(),
   evidence_kind: z.preprocess(blank, z.enum(EVIDENCE_KINDS).optional()),
+  // Production steps only: the copy block shown under the step. `blocks` says
+  // the form offered the choice, so a form without it leaves the block alone.
+  blocks: z.boolean(),
+  copy_block_id: z.preprocess(blank, z.uuid().optional()),
 });
 export type StepFormValues = z.infer<typeof StepForm>;
 
@@ -42,6 +46,8 @@ export function readStepForm(form: FormData) {
     only_delivery: form.get("only_delivery"),
     ticks: form.has("evidence_kind"),
     evidence_kind: form.get("evidence_kind"),
+    blocks: form.has("copy_block_id"),
+    copy_block_id: form.get("copy_block_id"),
   });
 }
 
@@ -83,6 +89,7 @@ export function stepRow(v: StepFormValues, existingTags: string[] = []) {
     default_assignee_id: v.default_assignee_id ?? null,
     only_delivery: v.only_delivery ?? null,
     ...(v.ticks ? { evidence_rule: v.evidence_kind ? { kind: v.evidence_kind } : null } : {}),
+    ...(v.blocks ? { copy_block_id: v.copy_block_id ?? null } : {}),
   };
 }
 

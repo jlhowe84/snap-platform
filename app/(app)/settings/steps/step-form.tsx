@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { useToast } from "@/components/toast";
 import { EVIDENCE_KINDS, EVIDENCE_WHEN } from "@/lib/production/evidence";
@@ -16,12 +17,13 @@ export type StepValues = {
   default_assignee_id: string | null;
   only_delivery: string | null;
   evidence_kind: string | null;
+  copy_block_id: string | null;
 };
 
 const field = "rounded-lg border border-line bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none";
 const label = "flex flex-col gap-1 text-xs text-muted";
 
-const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true, default_assignee_id: null, only_delivery: null, evidence_kind: null };
+const EMPTY: StepValues = { name: "", stage: null, owner_hint: null, description: null, offset_days: null, captura: false, active: true, default_assignee_id: null, only_delivery: null, evidence_kind: null, copy_block_id: null };
 
 // One form for both: editing a step (stepId) or adding one to a list (playbookId).
 export function StepForm({
@@ -31,6 +33,7 @@ export function StepForm({
   stages,
   listId,
   people,
+  blocks,
 }: {
   stepId?: string;
   playbookId?: string;
@@ -39,6 +42,8 @@ export function StepForm({
   listId: string;
   /** Given for production steps: the staff a step can default to. */
   people?: { id: string; name: string }[];
+  /** Given for production steps: the copy blocks a step can show. */
+  blocks?: { id: string; name: string }[];
 }) {
   const run = stepId ? saveStep.bind(null, stepId) : addStep.bind(null, playbookId ?? "");
   const [state, action, pending] = useActionState<StepState, FormData>(run, null);
@@ -122,6 +127,26 @@ export function StepForm({
               ))}
             </select>
           </label>
+          {blocks && (
+            <label className={`${label} sm:col-span-2`}>
+              Shows under the step
+              <select key={values.copy_block_id ?? "none"} name="copy_block_id" defaultValue={values.copy_block_id ?? ""} className={field}>
+                <option value="">Nothing to copy</option>
+                {blocks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Copy block: {b.name}
+                  </option>
+                ))}
+              </select>
+              <span>
+                A copy block is wording to copy and paste, filled in for the job. Write or change one under{" "}
+                <Link href="/settings/copy-blocks" className="text-accent hover:underline">
+                  Settings, Copy blocks
+                </Link>
+                .
+              </span>
+            </label>
+          )}
         </div>
       )}
       <label className={label}>

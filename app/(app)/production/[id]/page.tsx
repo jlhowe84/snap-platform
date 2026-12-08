@@ -14,6 +14,8 @@ import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../act
 import { TeamQa, type TeamQaCheck, type TeamQaFinding } from "./team-qa";
 import { PROOF_QUIET_DAYS, proofIsQuiet, proofState } from "@/lib/production/proofs";
 import { CompPanel, type CompPanelData } from "./comp-panel";
+import { CopyBlockPanel, type CopyBlockData } from "./copy-block-panel";
+import { COUPON_DAYS_SETTING, couponDays, daysAfter, fieldsUsed, fillBlock, longDate } from "@/lib/production/copy-block";
 
 export const metadata: Metadata = { title: "Job production" };
 
@@ -35,17 +37,17 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
 
   const { data: job } = await supabase
     .from("jobs")
-    .select("id, name, status, lab, delivery_method, nas_folder, production_stage, production_stage_since, production_started_at, photo_days(date)")
+    .select("id, name, status, lab, delivery_method, nas_folder, production_stage, production_stage_since, production_started_at, coupon, coupon_expires_on, organizations(name), photo_days(date)")
     .eq("id", id)
     .maybeSingle();
   if (!job) notFound();
 
   const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams },
-    { data: compProofs },
+    { data: compProofs }, { data: couponDaysRow },
   ] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind))")
+      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind), copy_blocks(name, body))")
       .eq("job_id", id)
       .eq("playbook_steps.playbooks.kind", "production")
       .limit(500),
@@ -74,7 +76,32 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     supabase.from("job_comp_boards").select("folder_at, unmatched").eq("job_id", id).maybeSingle(),
     supabase.from("job_comp_teams").select("name, expected, cutouts, files, done_at").eq("job_id", id).limit(2000),
     supabase.from("comp_proofs").select("sent_at, emailed_test, expires_at, revoked_at, decision").eq("job_id", id).limit(200),
+    supabase.from("settings").select("value").eq("key", COUPON_DAYS_SETTING).maybeSingle(),
   ]);
+  // A step's copy block, filled in for this job. The date offered when none
+  // is saved counts from today, the day the gallery is being put live.
+  const expiryDays = couponDays(couponDaysRow?.value);
+  const suggestedOn = daysAfter(today, expiryDays);
+  const copyBlocks = new Map<string, CopyBlockData>();
+  for (const t of taskRows ?? []) {
+    const block = t.playbook_steps.copy_blocks;
+    if (!block) continue;
+    const filled = fillBlock(block.body, { coupon: job.coupon, expiresOn: job.coupon_expires_on, job: job.name, league: job.organizations?.name ?? null });
+    const used = fieldsUsed(block.body);
+    copyBlocks.set(t.id, {
+      name: block.name,
+      text: filled.text,
+      html: filled.html,
+      missing: filled.missing,
+      usesCoupon: used.includes("[COUPONCODE]") || used.includes("[DATE]"),
+      coupon: job.coupon,
+      expiresOn: job.coupon_expires_on,
+      expiresLong: longDate(job.coupon_expires_on),
+      suggestedOn,
+      suggestedLong: longDate(suggestedOn) ?? suggestedOn,
+      suggestedDays: expiryDays,
+    });
+  }
   const proofStates = (compProofs ?? []).map((p) => ({ state: proofState(p), quiet: proofIsQuiet(p, PROOF_QUIET_DAYS) }));
   const comp: CompPanelData = {
     teams: compTeams ?? [],
@@ -209,6 +236,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
                         canWork={working || job.status === "at_lab"}
                         qa={r.task.panel === "team_qa" ? { check: qaCheck ?? null, findings: qaRows ?? [] } : null}
                         comp={r.task.panel === "comp_board" ? comp : null}
+                        copyBlock={copyBlocks.get(r.task.id) ?? null}
                       />
                     ))}
                     {g.skipped.map((s) => (
@@ -277,6 +305,7 @@ function StepRow({
   canWork,
   qa,
   comp,
+  copyBlock,
 }: {
   jobId: string;
   row: ViewRow;
@@ -288,6 +317,8 @@ function StepRow({
   qa: { check: TeamQaCheck | null; findings: TeamQaFinding[] } | null;
   /** The Teams board's summary, on the step it belongs to. */
   comp: CompPanelData | null;
+  /** The step's copy block from Settings, filled in for this job. */
+  copyBlock: CopyBlockData | null;
 }) {
   const owner = t.assignee_id ? (nameOf.get(t.assignee_id) ?? "Someone") : "No one yet";
   const rule = evidenceKind(t.rule);
@@ -319,6 +350,7 @@ function StepRow({
           {state !== "done" && rule && <p className="mt-0.5 text-xs text-muted">Ticks itself when {EVIDENCE_WHEN[rule]}.</p>}
           {t.notes && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-xs">{t.notes}</p>}
           {comp && <CompPanel jobId={jobId} data={comp} when={when} />}
+          {copyBlock && <CopyBlockPanel jobId={jobId} data={copyBlock} open={state !== "done"} canWork={canWork} />}
           {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} />}
           {canWork && (
             <details className="mt-2">

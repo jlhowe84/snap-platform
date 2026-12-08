@@ -1153,6 +1153,41 @@ export type Database = {
           },
         ]
       }
+      copy_blocks: {
+        Row: {
+          body: string
+          company_id: string
+          created_at: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          company_id: string
+          created_at?: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          company_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "copy_blocks_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crew_members: {
         Row: {
           active: boolean
@@ -2671,6 +2706,7 @@ export type Database = {
           closed_out_at: string | null
           company_id: string
           coupon: string | null
+          coupon_expires_on: string | null
           created_at: string
           delivered_at: string | null
           delivery_method: Database["public"]["Enums"]["delivery_method"] | null
@@ -2712,6 +2748,7 @@ export type Database = {
           closed_out_at?: string | null
           company_id: string
           coupon?: string | null
+          coupon_expires_on?: string | null
           created_at?: string
           delivered_at?: string | null
           delivery_method?:
@@ -2755,6 +2792,7 @@ export type Database = {
           closed_out_at?: string | null
           company_id?: string
           coupon?: string | null
+          coupon_expires_on?: string | null
           created_at?: string
           delivered_at?: string | null
           delivery_method?:
@@ -4612,6 +4650,7 @@ export type Database = {
         Row: {
           active: boolean
           company_id: string
+          copy_block_id: string | null
           created_at: string
           default_assignee_id: string | null
           description: string | null
@@ -4634,6 +4673,7 @@ export type Database = {
         Insert: {
           active?: boolean
           company_id: string
+          copy_block_id?: string | null
           created_at?: string
           default_assignee_id?: string | null
           description?: string | null
@@ -4656,6 +4696,7 @@ export type Database = {
         Update: {
           active?: boolean
           company_id?: string
+          copy_block_id?: string | null
           created_at?: string
           default_assignee_id?: string | null
           description?: string | null
@@ -4676,6 +4717,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "playbook_steps_copy_block_id_fkey"
+            columns: ["copy_block_id"]
+            isOneToOne: false
+            referencedRelation: "copy_blocks"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "playbook_steps_default_assignee_id_fkey"
             columns: ["default_assignee_id"]

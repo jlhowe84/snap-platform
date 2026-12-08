@@ -22,15 +22,17 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
   await requireStaff(ADMIN_ROLES);
   const { list: wanted } = await searchParams;
   const supabase = await createClient();
-  const [{ data: playbooks }, { data: steps }, { data: staff }] = await Promise.all([
+  const [{ data: playbooks }, { data: steps }, { data: staff }, { data: blocks }] = await Promise.all([
     supabase.from("playbooks").select("id, name, kind, notes").eq("active", true).order("kind"),
     supabase
       .from("playbook_steps")
-      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active, default_assignee_id, only_delivery, evidence_rule")
+      .select("id, playbook_id, position, name, description, stage, offset_days, owner_hint, tags, active, default_assignee_id, only_delivery, evidence_rule, copy_block_id")
       .order("position")
       .order("created_at"),
     supabase.from("profiles").select("id, full_name, email, profile_roles(role)").eq("active", true).order("full_name"),
+    supabase.from("copy_blocks").select("id, name").order("name"),
   ]);
+  const blockName = new Map((blocks ?? []).map((b) => [b.id, b.name]));
   // The office staff a production step can be given to by default.
   const people = (staff ?? [])
     .filter((p) => (p.profile_roles as { role: string }[]).some((r) => r.role !== "coordinator" && r.role !== "crew"))
@@ -102,6 +104,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                               {s.owner_hint && <span>{s.owner_hint}</span>}
                               {s.default_assignee_id && nameOf.has(s.default_assignee_id) && <span>Given to {nameOf.get(s.default_assignee_id)}</span>}
                               {evidenceKind(s.evidence_rule) && <Pill tone="ok">Ticks itself</Pill>}
+                              {s.copy_block_id && blockName.has(s.copy_block_id) && <Pill tone="info">Copy block: {blockName.get(s.copy_block_id)}</Pill>}
                               {s.only_delivery && <span>{s.only_delivery === "league_delivery" ? "League delivery jobs only" : "Mailer jobs only"}</span>}
                               {s.tags.includes(CAPTURA_TAG) && <Pill tone="info">Captura</Pill>}
                               {!s.active && <Pill>Off</Pill>}
@@ -113,6 +116,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                               stages={stages}
                               listId={`stages-${s.id}`}
                               people={p.kind === "production" ? people : undefined}
+                              blocks={p.kind === "production" ? (blocks ?? []) : undefined}
                               values={{
                                 name: s.name,
                                 stage: s.stage,
@@ -124,6 +128,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
                                 default_assignee_id: s.default_assignee_id,
                                 only_delivery: s.only_delivery,
                                 evidence_kind: evidenceKind(s.evidence_rule),
+                                copy_block_id: s.copy_block_id,
                               }}
                             />
                             <RemoveStep stepId={s.id} name={s.name} />
@@ -139,7 +144,7 @@ export default async function StepsSettings({ searchParams }: PageProps<"/settin
               <details className="mt-4 border-t border-line pt-4">
                 <summary className="cursor-pointer text-sm text-accent hover:underline">Add a step</summary>
                 <div className="mt-3 rounded-lg border border-line p-3">
-                  <StepForm playbookId={p.id} stages={stages} listId={`stages-new-${p.id}`} people={p.kind === "production" ? people : undefined} />
+                  <StepForm playbookId={p.id} stages={stages} listId={`stages-new-${p.id}`} people={p.kind === "production" ? people : undefined} blocks={p.kind === "production" ? (blocks ?? []) : undefined} />
                 </div>
               </details>
             </Card>
