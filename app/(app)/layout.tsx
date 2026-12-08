@@ -3,6 +3,7 @@ import { ROLE_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { PhoneBar, SideMenu } from "./menu";
+import { Shortcuts } from "./shortcuts";
 import { CrewShell } from "./crew-shell";
 import type { MenuGroup, MenuItem } from "@/lib/menu";
 import { AskWidget } from "./ask-widget";
@@ -159,6 +160,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-4 pb-28 pt-6 print:pb-6 md:px-10 md:py-10">{children}</main>
+      <Shortcuts hrefs={all.map((i) => i.href)} />
       <PhoneBar groups={groups} quick={quick} name={viewer.name} roles={roleLine} />
       {hasAnyRole(viewer, ASK_ROLES) && <div className="print:hidden"><AskWidget /></div>}
     </div>
