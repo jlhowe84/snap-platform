@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { COMP_IMAGE_BUCKET, KEEP_DAYS_DEFAULT, KEEP_DAYS_SETTING, jobsToPurge } from "./comp-board";
+import { COMP_IMAGE_BUCKET, KEEP_DAYS_DEFAULT, KEEP_DAYS_SETTING, jobsToPurge, teamForFile } from "./comp-board";
 
 // Web-size copies of finished team composites, for the Teams board (Josh,
 // 2026-12-07). They are pictures of children, so: one private bucket, paths
@@ -16,7 +16,7 @@ export async function storeCompImage(
   admin: Admin,
   device: { company_id: string },
   input: { jobId: string; name: string; savedAt: string; bytes: Uint8Array },
-): Promise<{ id: string } | { error: string }> {
+): Promise<{ id: string; first: boolean } | { error: string }> {
   const { data: had } = await admin.from("job_comp_images").select("id, path").eq("job_id", input.jobId).eq("name", input.name).maybeSingle();
   const id = had?.id ?? crypto.randomUUID();
   const path = had?.path ?? `${device.company_id}/${input.jobId}/${id}.jpg`;
@@ -25,7 +25,27 @@ export async function storeCompImage(
   const row = { id, company_id: device.company_id, job_id: input.jobId, name: input.name, path, bytes: input.bytes.length, saved_at: input.savedAt, uploaded_at: new Date().toISOString() };
   const { error } = await admin.from("job_comp_images").upsert(row, { onConflict: "job_id,name" });
   if (error) return { error: "could not record the picture" };
-  return { id };
+  return { id, first: !had };
+}
+
+/**
+ * A team's composite arriving marks the team done (Josh, 2026-12-08). Only the
+ * first picture of a file does it, and only for a team not yet ticked, so a
+ * person's Undo is not overruled when the same file is saved again. The tick
+ * carries no name, which is how the board knows the platform made it.
+ */
+export async function markTeamDoneForFile(admin: Admin, jobId: string, fileName: string): Promise<boolean> {
+  const { data: teams } = await admin.from("job_comp_teams").select("id, name").eq("job_id", jobId).limit(2000);
+  const name = teamForFile((teams ?? []).map((t) => t.name), fileName);
+  const team = (teams ?? []).find((t) => t.name === name);
+  if (!team) return false;
+  const { data } = await admin
+    .from("job_comp_teams")
+    .update({ done_at: new Date().toISOString(), done_by: null })
+    .eq("id", team.id)
+    .is("done_at", null)
+    .select("id");
+  return !!data?.length;
 }
 
 async function removeRows(admin: Admin, rows: { id: string; path: string }[]) {
