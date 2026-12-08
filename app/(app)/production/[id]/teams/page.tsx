@@ -55,7 +55,7 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
   const [{ data: teamRows }, { data: findings }, { data: staff }, { data: pictures }, { data: proofRows }, { data: proofSettings }, { data: jobPeople }] = await Promise.all([
     supabase
       .from("job_comp_teams")
-      .select("id, name, in_captura, players, coaches, expected, no_pose, duplicates, cutouts, files, graphic_name, sponsors, notes, done_at, done_by")
+      .select("id, name, in_captura, players, coaches, expected, no_pose, duplicates, cutouts, files, graphic_name, sponsors, notes, done_at, done_by, team_id")
       .eq("job_id", id)
       .limit(2000),
     // The team folder QA list is the office's; support see the board without it.
@@ -347,7 +347,7 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
                   </p>
                 </div>
 
-                <TeamFields action={saveTeamFields.bind(null, id, t.id)} graphicName={t.graphic_name ?? ""} sponsors={t.sponsors ?? ""} notes={t.notes ?? ""} canEdit={canWork} />
+                <TeamFields action={saveTeamFields.bind(null, id, t.id)} graphicName={t.graphic_name ?? ""} sponsors={t.sponsors ?? ""} notes={t.notes ?? ""} canEdit={canWork} shared={!!t.team_id} />
 
                 <div className="flex items-start gap-2 print:hidden lg:flex-col lg:items-stretch">
                   {t.in_captura && (

@@ -46,7 +46,9 @@ const STATUS: Record<string, string> = {
 // Team rows line up as one table row each on a wide screen. On a phone the
 // fields stack two to a row, each with its own small label.
 // This page asks the portal for its wide layout, so the columns fit from 1024px up.
-const TEAM_GRID = "grid grid-cols-2 items-end gap-2 lg:grid-cols-[3.5rem_minmax(10rem,1fr)_8rem_10rem_9rem_4rem_3.5rem_1.75rem] lg:gap-1.5 lg:items-center";
+const TEAM_GRID = "grid grid-cols-2 items-end gap-2 lg:grid-cols-[3.5rem_minmax(8rem,1fr)_6rem_8rem_minmax(8rem,0.9fr)_8rem_4rem_3.5rem_1.75rem] lg:gap-1.5 lg:items-center";
+
+const LOCKED = "This team photo is finished. Send us a message to change it.";
 
 function Field({ label, wide, always, children }: { label: string; wide?: boolean; always?: boolean; children: React.ReactNode }) {
   return (
@@ -70,7 +72,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
 
   const [{ data: days }, { data: teams }, { data: form }] = await Promise.all([
     supabase.from("photo_days").select("id, date, start_time, label, location_name").eq("job_id", jobId).order("date").order("start_time"),
-    supabase.from("teams").select("id, name, division, coach_name, sponsor, player_count, tc_number, source").eq("job_id", jobId).order("division").order("name"),
+    supabase.from("teams").select("id, name, division, coach_name, sponsor, graphic_name, names_locked_at, player_count, tc_number, source").eq("job_id", jobId).order("division").order("name"),
     supabase.from("planning_forms").select("answers").eq("job_id", jobId).maybeSingle(),
   ]);
   const wanted = typeof query.day === "string" ? query.day : null;
@@ -99,6 +101,8 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
   const free = nextFree(slots, stations, start);
   const soonest = free.indexOf(Math.min(...free));
   const done = schedule?.status === "submitted" || schedule?.status === "complete";
+  // Once a team's photo is finished, its name and sponsor are the office's to change.
+  const locked = (t: { names_locked_at: string | null }) => !office && !!t.names_locked_at;
   const dayId = day?.id ?? null;
   // A slot picked with the Swap button waits in the address bar for its partner.
   const picked = typeof query.swap === "string" && slots.some((s) => s.id === query.swap) ? query.swap : null;
@@ -132,7 +136,9 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
           </span>
         </summary>
         <p className="mb-3 mt-2 text-sm text-muted">
-          List every team or group that will be photographed. Teams from your roster appear here once we have processed it.
+          List every team or group that will be photographed. Teams from your roster appear here once we have processed it. Under
+          &quot;Name on team photo&quot;, type the team&apos;s name exactly as it should appear on the team photo. Leave it empty to use the team name.
+          {!office && teams?.some((t) => t.names_locked_at) ? " A greyed name or sponsor belongs to a team photo that is already finished. Send us a message to change it." : ""}
         </p>
         {teams?.length ? (
           <>
@@ -142,6 +148,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
                 <span>Team name</span>
                 <span>Division</span>
                 <span>Coach</span>
+                <span>Name on team photo</span>
                 <span>Sponsor</span>
                 <span>Players</span>
                 <span className="col-span-2" />
@@ -173,8 +180,11 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
                             <Field label="Coach">
                               <input name="coach_name" defaultValue={t.coach_name ?? ""} maxLength={120} aria-label="Coach" className={cx(input, "w-full")} />
                             </Field>
+                            <Field label="Name on team photo">
+                              <input name="graphic_name" defaultValue={t.graphic_name ?? ""} maxLength={200} placeholder={locked(t) ? "" : "Same as team name"} readOnly={locked(t)} title={locked(t) ? LOCKED : undefined} aria-label="Name on team photo" className={cx(input, "w-full", locked(t) && "text-muted")} />
+                            </Field>
                             <Field label="Sponsor">
-                              <input name="sponsor" defaultValue={t.sponsor ?? ""} maxLength={160} aria-label="Sponsor" className={cx(input, "w-full")} />
+                              <input name="sponsor" defaultValue={t.sponsor ?? ""} maxLength={500} readOnly={locked(t)} title={locked(t) ? LOCKED : undefined} aria-label="Sponsor" className={cx(input, "w-full", locked(t) && "text-muted")} />
                             </Field>
                             <Field label="Players">
                               <input name="player_count" type="number" min={0} max={500} defaultValue={t.player_count ?? ""} aria-label="Players" className={cx(input, "w-full")} />
@@ -222,8 +232,11 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
                             <Field label="Coach">
                               <input name="coach_name" defaultValue={t.coach_name ?? ""} maxLength={120} aria-label="Coach" className={cx(input, "w-full")} />
                             </Field>
+                            <Field label="Name on team photo">
+                              <input name="graphic_name" defaultValue={t.graphic_name ?? ""} maxLength={200} placeholder={locked(t) ? "" : "Same as team name"} readOnly={locked(t)} title={locked(t) ? LOCKED : undefined} aria-label="Name on team photo" className={cx(input, "w-full", locked(t) && "text-muted")} />
+                            </Field>
                             <Field label="Sponsor">
-                              <input name="sponsor" defaultValue={t.sponsor ?? ""} maxLength={160} aria-label="Sponsor" className={cx(input, "w-full")} />
+                              <input name="sponsor" defaultValue={t.sponsor ?? ""} maxLength={500} readOnly={locked(t)} title={locked(t) ? LOCKED : undefined} aria-label="Sponsor" className={cx(input, "w-full", locked(t) && "text-muted")} />
                             </Field>
                             <Field label="Players">
                               <input name="player_count" type="number" min={0} max={500} defaultValue={t.player_count ?? ""} aria-label="Players" className={cx(input, "w-full")} />
@@ -246,7 +259,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
                       <p className="text-sm">
                         {t.tc_number && <span className="mr-2 rounded border border-line px-1.5 py-0.5 text-xs font-semibold">TC {t.tc_number}</span>}
                         <span className="font-medium">{t.name}</span>
-                        <span className="text-muted">{[t.division, t.coach_name, t.sponsor].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+                        <span className="text-muted">{[t.division, t.coach_name, t.graphic_name && `on the photo: ${t.graphic_name}`, t.sponsor].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
                       </p>
                       {!placed.has(t.id) && <p className="mt-1 text-xs text-warn">No time slot yet</p>}
                     </>
@@ -271,8 +284,11 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
             <Field label="Coach" always>
               <input name="coach_name" maxLength={120} aria-label="Coach" className={cx(input, "w-full")} />
             </Field>
+            <Field label="Name on team photo" always>
+              <input name="graphic_name" maxLength={200} placeholder="Same as team name" aria-label="New team's name on the team photo" className={cx(input, "w-full")} />
+            </Field>
             <Field label="Sponsor" always>
-              <input name="sponsor" maxLength={160} aria-label="Sponsor" className={cx(input, "w-full")} />
+              <input name="sponsor" maxLength={500} aria-label="Sponsor" className={cx(input, "w-full")} />
             </Field>
             <Field label="Players" always>
               <input name="player_count" type="number" min={0} max={500} aria-label="Players" className={cx(input, "w-full")} />

@@ -14,6 +14,7 @@ export const NOTICES = [
   "That slot could not be changed.",
   "That team came from your roster, so only our office can remove it. Send us a message and we will.",
   "That team is already on the list.",
+  "That team's photo is already finished, so its name and sponsor can no longer be changed here. Send us a message and we will change it.",
   "The schedule could not be reopened.",
   "The schedule is not complete yet. Fix the items listed and submit again.",
   "The schedule is not open for changes.",
