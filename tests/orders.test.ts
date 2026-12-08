@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buyerKey, dateIn, fulfillmentOf, mapOrder, singleOrders, parseOrderTime } from "@/lib/orders/map";
-import { historyWindow, orderSettings, shiftDay } from "@/lib/orders/plan";
+import { advanceRefundPass, historyWindow, orderSettings, refundPass, REFUND_PASS_STATUSES, shiftDay } from "@/lib/orders/plan";
 import { change, comparisons, galleryLines, seasonsOf, sum, yearBefore, type GalleryTotal } from "@/lib/orders/view";
 
 const CO = "a0000000-0000-0000-0000-00000000000a";
@@ -98,6 +98,28 @@ describe("mapOrder", () => {
     expect(singleOrders({}).orders).toHaveLength(0);
   });
 
+  it("walks the one-time refund pass a page and a status at a time", () => {
+    let p = refundPass(undefined);
+    expect(p).toEqual({ status: 0, start: 1, done: false, orders: 0 });
+    p = advanceRefundPass(p, { read: 100, stored: 100, strays: 0 });
+    expect(p).toEqual({ status: 0, start: 101, done: false, orders: 100 });
+    p = advanceRefundPass(p, { read: 13, stored: 12, strays: 0 });
+    expect(p).toEqual({ status: 1, start: 1, done: false, orders: 112 });
+    for (let i = 1; i < REFUND_PASS_STATUSES.length; i++) p = advanceRefundPass(p, { read: 0, stored: 0, strays: 0 });
+    expect(p.done).toBe(true);
+    expect(advanceRefundPass(p, { read: 100, stored: 100, strays: 0 })).toBe(p);
+    // The saved place survives a round trip through the setting.
+    expect(refundPass({ status: 1, start: 201, done: false, orders: 300 })).toEqual({ status: 1, start: 201, done: false, orders: 300 });
+    expect(refundPass({ status: 9 }).done).toBe(true);
+    expect(orderSettings([{ key: "orders.refund_pass", value: { done: true } }]).refundPass.done).toBe(true);
+  });
+
+  it("stops the refund pass when Captura ignores the status filter", () => {
+    const p = advanceRefundPass(refundPass(null), { read: 100, stored: 0, strays: 97 });
+    expect(p.done).toBe(true);
+    expect(p.note).toMatch(/did not filter/);
+  });
+
   it("reads refunds and disputes as refunded", () => {
     const status = (s: string) => {
       const m = mapOrder({ ...order, paymentStatus: s }, CO, TZ);
@@ -141,8 +163,8 @@ describe("order helpers", () => {
 
 describe("sync plan", () => {
   it("reads settings with safe defaults", () => {
-    expect(orderSettings([])).toEqual({ enabled: false, historyFrom: null, recentDays: 3 });
-    expect(orderSettings([{ key: "orders.sync_enabled", value: true }, { key: "orders.history_from", value: "2025-02-01" }, { key: "orders.recent_days", value: 99 }])).toEqual({
+    expect(orderSettings([])).toMatchObject({ enabled: false, historyFrom: null, recentDays: 3 });
+    expect(orderSettings([{ key: "orders.sync_enabled", value: true }, { key: "orders.history_from", value: "2025-02-01" }, { key: "orders.recent_days", value: 99 }])).toMatchObject({
       enabled: true,
       historyFrom: "2025-02-01",
       recentDays: 3,

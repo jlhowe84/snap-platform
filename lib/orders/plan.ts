@@ -13,7 +13,44 @@ export const REFERENCE_REFRESH = 25;
 /** `reread` counts orders read again because a refund or chargeback named them. */
 export type SyncCounts = { orders: number; adjustments: number; reread: number; skipped: number; pages: number; galleries: number };
 
-export const ORDER_SETTING_KEYS = ["orders.sync_enabled", "orders.history_from", "orders.recent_days"];
+export const REFUND_PASS_KEY = "orders.refund_pass";
+export const ORDER_SETTING_KEYS = ["orders.sync_enabled", "orders.history_from", "orders.recent_days", REFUND_PASS_KEY];
+
+// The one-time refund pass. Before 2026-12-08 the sync could miss a refund
+// made long after an order was placed, so once, in the background, it lists
+// every order Captura holds in each of these payment statuses and stores it
+// again. The place is kept in the orders.refund_pass setting.
+export const REFUND_PASS_STATUSES = ["refunded", "disputeLost", "disputePending", "disputeWon"] as const;
+
+export type RefundPass = { status: number; start: number; done: boolean; orders: number; note?: string };
+
+/** Where the one-time refund pass stands, from its saved setting. */
+export function refundPass(value: unknown): RefundPass {
+  const v = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const int = (x: unknown, min: number) => (typeof x === "number" && Number.isInteger(x) && x >= min ? x : min);
+  const status = int(v.status, 0);
+  return {
+    status,
+    start: int(v.start, 1),
+    done: v.done === true || status >= REFUND_PASS_STATUSES.length,
+    orders: int(v.orders, 0),
+    ...(typeof v.note === "string" ? { note: v.note } : {}),
+  };
+}
+
+/**
+ * The pass after one page: `read` orders came back, `stored` of them were
+ * kept, and `strays` of them were not in the status asked for. A stray means
+ * Captura ignored the filter, so the pass stops rather than walk every order.
+ */
+export function advanceRefundPass(p: RefundPass, page: { read: number; stored: number; strays: number }): RefundPass {
+  if (p.done) return p;
+  const orders = p.orders + page.stored;
+  if (page.strays > 0) return { status: p.status, start: p.start, done: true, orders, note: "Captura did not filter by payment status; stopped." };
+  if (page.read >= PAGE) return { status: p.status, start: p.start + PAGE, done: false, orders };
+  const status = p.status + 1;
+  return { status, start: 1, done: status >= REFUND_PASS_STATUSES.length, orders };
+}
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,6 +62,7 @@ export function orderSettings(rows: { key: string; value: unknown }[]) {
     // Off unless an owner or admin turns it on; a person can still check by hand.
     enabled: get("orders.sync_enabled") === true,
     historyFrom: typeof from === "string" && ISO.test(from) ? from : null,
+    refundPass: refundPass(get(REFUND_PASS_KEY)),
     recentDays: typeof recent === "number" && recent >= 1 && recent <= 14 ? Math.floor(recent) : DEFAULT_RECENT_DAYS,
   };
 }
