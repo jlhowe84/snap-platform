@@ -2283,6 +2283,54 @@ export type Database = {
           },
         ]
       }
+      job_comp_images: {
+        Row: {
+          bytes: number
+          company_id: string
+          id: string
+          job_id: string
+          name: string
+          path: string
+          saved_at: string
+          uploaded_at: string
+        }
+        Insert: {
+          bytes: number
+          company_id: string
+          id?: string
+          job_id: string
+          name: string
+          path: string
+          saved_at: string
+          uploaded_at?: string
+        }
+        Update: {
+          bytes?: number
+          company_id?: string
+          id?: string
+          job_id?: string
+          name?: string
+          path?: string
+          saved_at?: string
+          uploaded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_comp_images_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_comp_images_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_comp_teams: {
         Row: {
           captura_group: string | null

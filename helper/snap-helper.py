@@ -37,7 +37,11 @@ Each run asks the platform which jobs to look at, then:
    nothing on the NAS. It sends again only when something changed, and
    otherwise every 10 minutes so the board can say the folder was checked.
 
-It never sends images, file contents or passwords. The QA list carries team
+It never sends passwords or file contents, and never an image, with one
+exception Josh approved (2026-12-07): a web-size copy (1,600 pixels) of each
+finished team composite in TEAMS/JPEG goes to the platform's private storage,
+so the Teams board can show it. Cut-outs, originals and QA contact sheets
+never leave the NAS. The QA list carries team
 names and the cut-out file names it is about (which hold people's names);
 the Teams board listing carries team folder names and composite file names
 (team names). Nothing else sends a file name.
@@ -71,12 +75,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 LABEL = "com.snapphoto.snap-helper"
 TEAMS_LABEL = "com.snapphoto.snap-helper-teams"
 OLD_LABEL = "com.snapphoto.job-folders"
@@ -202,6 +207,18 @@ def call(method, path, body=None):
         headers={"Authorization": "Bearer " + helper_key(), "Content-Type": "application/json", "User-Agent": "snap-helper/" + VERSION},
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.load(resp)
+
+
+def call_bytes(path, data, content_type):
+    """POST a file's bytes. The address carries what the file is; the body is the file."""
+    req = urllib.request.Request(
+        platform_url() + path,
+        data=data,
+        method="POST",
+        headers={"Authorization": "Bearer " + helper_key(), "Content-Type": content_type, "User-Agent": "snap-helper/" + VERSION},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)
 
 
@@ -677,6 +694,79 @@ def teams_listing(job_dir, now=None):
     return teams, files
 
 
+PICTURE_EDGE = 1600  # longest side of the copy sent to the Teams board, in pixels
+PICTURE_MAX = 4 * 1024 * 1024  # the platform refuses anything larger
+PICTURE_BUDGET = 35  # seconds of one listing that may go to pictures; the rest wait a minute
+
+
+def web_copy(path):
+    """A web-size JPEG of one finished composite, as bytes. The file on the NAS is only read."""
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    for quality in (82, 65, 45):
+        if Image is not None:
+            import io
+            with Image.open(path) as im:
+                im = im.convert("RGB")
+                im.thumbnail((PICTURE_EDGE, PICTURE_EDGE))
+                out = io.BytesIO()
+                im.save(out, "JPEG", quality=quality, optimize=True)
+                data = out.getvalue()
+        else:
+            # No Pillow: macOS's own sips writes the copy to a temporary file.
+            with tempfile.TemporaryDirectory() as tmp:
+                dst = os.path.join(tmp, "copy.jpg")
+                r = subprocess.run(["/usr/bin/sips", "-Z", str(PICTURE_EDGE), "-s", "format", "jpeg", "-s", "formatOptions", str(quality), path, "--out", dst],
+                                   capture_output=True, text=True, timeout=30)
+                if r.returncode != 0 or not os.path.isfile(dst):
+                    raise ValueError("sips could not read it")
+                with open(dst, "rb") as f:
+                    data = f.read()
+        if len(data) <= PICTURE_MAX:
+            return data
+    raise ValueError("still too large at the lowest quality")
+
+
+def send_pictures(job, job_dir, files, memo, deadline, dry_run=False):
+    """Sends a web-size copy of each composite the platform does not have yet. Returns (sent, waiting)."""
+    teams_dir = find_child(job_dir, "teams")
+    jpeg = find_child(teams_dir, "jpeg") if teams_dir else None
+    sent_before = memo.get("pictures") or {}
+    # A file gone from the folder is forgotten, so it is sent again if it comes back.
+    pictures = {f["name"]: sent_before[f["name"]] for f in files if f["name"] in sent_before}
+    memo["pictures"] = pictures
+    sent = waiting = 0
+    for f in files if jpeg else []:
+        path = os.path.join(jpeg, f["name"])
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        mark = "%s:%s" % (int(st.st_mtime), st.st_size)
+        if pictures.get(f["name"]) == mark:
+            continue
+        if dry_run:
+            print("would send a picture of " + f["name"])
+            continue
+        if time.time() > deadline:
+            waiting += 1
+            continue
+        try:
+            data = web_copy(path)
+            query = urllib.parse.urlencode({"job": job["id"], "name": f["name"], "saved_at": f["saved_at"]})
+            call_bytes("/api/helper/composite?" + query, data, "image/jpeg")
+            pictures[f["name"]] = mark
+            sent += 1
+        except Exception as e:  # one composite that will not open or send never holds up the rest
+            log("teams listing: no picture of %s in %s: %s" % (f["name"], job["folder"], e))
+            # Not tried again until the file is saved again; a network slip is tried again next minute.
+            if not isinstance(e, (urllib.error.URLError, OSError)) or isinstance(e, urllib.error.HTTPError) and e.code in (400, 413, 415):
+                pictures[f["name"]] = mark
+    return sent, waiting
+
+
 def teams(dry_run=False):
     """The Teams board listing for every job the platform asks for. Reads only."""
     if not platform_url() or not url_ok(platform_url()) or not helper_key():
@@ -690,6 +780,7 @@ def teams(dry_run=False):
         return 1
     state = read_json(TEAMS_STATE, {}) or {}
     failed = False
+    deadline = time.time() + PICTURE_BUDGET
     for j in jobs:
         job_dir = os.path.join(NAS_PHOTOS, j["folder"])
         if not os.path.isdir(job_dir):
@@ -699,17 +790,22 @@ def teams(dry_run=False):
             if found is None and not files:
                 continue
             body = {"id": j["id"], "folder": j["folder"], "teams": found, "files": files}
+            memo = state.get(j["id"]) or {}
             if dry_run:
                 print(json.dumps(body, indent=1))
+                send_pictures(j, job_dir, files, dict(memo), deadline, dry_run=True)
                 continue
             sig = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
-            memo = state.get(j["id"]) or {}
-            if memo.get("sent") == sig and time.time() - float(memo.get("at", 0)) < TEAMS_RESEND:
-                continue
-            call("POST", "/api/helper/teams", {"version": VERSION, "job": body})
-            if memo.get("sent") != sig:
-                log("teams listing: %s, %s team folders, %s composites" % (j["folder"], len(found or []), len(files)))
-            state[j["id"]] = {"sent": sig, "at": time.time()}
+            if memo.get("sent") != sig or time.time() - float(memo.get("at", 0)) >= TEAMS_RESEND:
+                call("POST", "/api/helper/teams", {"version": VERSION, "job": body})
+                if memo.get("sent") != sig:
+                    log("teams listing: %s, %s team folders, %s composites" % (j["folder"], len(found or []), len(files)))
+                memo.update({"sent": sig, "at": time.time()})
+            # The listing goes first, so the board knows the file before its picture arrives.
+            sent, waiting = send_pictures(j, job_dir, files, memo, deadline)
+            if sent or waiting:
+                log("teams listing: %s, sent %s pictures%s" % (j["folder"], sent, ", %s more at the next look" % waiting if waiting else ""))
+            state[j["id"]] = memo
             write_json(TEAMS_STATE, state)
         except (Unreadable, OSError, ValueError) as e:
             # One job that cannot be read or sent never holds up the next.

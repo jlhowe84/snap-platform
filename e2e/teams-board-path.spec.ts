@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -18,7 +18,7 @@ const JOB = "e2e00000-0000-4000-8000-0000000000b6";
 const KEY = `snaph_${"C".repeat(43)}`;
 const FOLDER = "26 Test Creek Softball Fall";
 
-test("helper lists the team folders and the office works the Teams board", async ({ page }) => {
+test("helper lists the team folders and the office works the Teams board", async ({ page, browser }) => {
   const db = admin();
   const { data: book, error: bookError } = await db
     .from("playbooks")
@@ -60,8 +60,13 @@ test("helper lists the team folders and the office works the Teams board", async
   for (const n of ["Smith-Al-player-1_T.png", "Roe-Ed-player-2_T.png", "TOP_Lee-Cy-coach-3_T.png", "Poe-Jo-player-4_T.png"]) writeFileSync(join(teams, "PNG", "U10 Blue", n), "x");
   writeFileSync(join(teams, "PNG", "U8 Green", "Day-Di-player-5_T.png"), "x");
   save("U8 Green.jpg");
+  // One real composite, so the helper has a picture to send.
+  execFileSync("python3", ["-c", "import sys\nfrom PIL import Image\nImage.new('RGB', (3000, 2000), 'darkgreen').save(sys.argv[1], 'JPEG')", join(teams, "JPEG", "U8 Green.jpg")]);
+  utimesSync(join(teams, "JPEG", "U8 Green.jpg"), old, old);
   save("U8 Gren.jpg");
-  const env = { ...process.env, HOME: root, SNAP_PLATFORM_URL: "http://localhost:3100", SNAP_HELPER_KEY: KEY, SNAP_NAS_PHOTOS: join(root, "PHOTOS"), SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT") };
+  // The helper runs with its own HOME, so point it at wherever this machine keeps Pillow.
+  const pillow = execFileSync("python3", ["-c", "import os, PIL; print(os.path.dirname(os.path.dirname(PIL.__file__)))"], { encoding: "utf8" }).trim();
+  const env = { ...process.env, HOME: root, SNAP_PLATFORM_URL: "http://localhost:3100", SNAP_HELPER_KEY: KEY, SNAP_NAS_PHOTOS: join(root, "PHOTOS"), SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT"), PYTHONPATH: pillow };
   execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
 
   // 1. The job view sums the board under its step.
@@ -77,14 +82,36 @@ test("helper lists the team folders and the office works the Teams board", async
   await expect(blue.getByText("No team pose: Bo Jones")).toBeVisible();
   await expect(blue.getByText("Composite not saved yet")).toBeVisible();
   await expect(green.getByText("Counts match")).toBeVisible();
-  await expect(green.getByText("U8 Green.jpg")).toBeVisible();
+  await expect(green.getByText("Saved U8 Green.jpg")).toBeVisible();
   await expect(page.getByText("1 file in TEAMS/JPEG matches no team")).toBeVisible();
   await expect(page.getByText("closest team: U8 Green")).toBeVisible();
+
+  // The composite's picture is on its team, opens large, and is served only to the desk.
+  const thumb = green.getByRole("button", { name: "Open the composite U8 Green.jpg" });
+  await expect(thumb).toBeVisible();
+  const src = await thumb.locator("img").getAttribute("src");
+  expect(src).toMatch(new RegExp(`^/production/${JOB}/teams/image/[0-9a-f-]{36}\\?v=\\d+$`));
+  await expect.poll(() => thumb.locator("img").evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1600);
+  await thumb.click();
+  await expect(page.getByRole("dialog", { name: "Composite U8 Green.jpg" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  const asOffice = await page.request.get(src!);
+  expect(asOffice.status()).toBe(200);
+  expect(asOffice.headers()["content-type"]).toBe("image/jpeg");
+  expect(asOffice.headers()["cache-control"]).toContain("private");
+  const crew = await browser.newContext({ storageState: "e2e/.auth/crew.json" });
+  expect((await crew.request.get(src!, { maxRedirects: 0 })).status()).not.toBe(200);
+  await crew.close();
+  const nobody = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  expect((await nobody.request.get(src!, { maxRedirects: 0 })).status()).not.toBe(200);
+  await nobody.close();
+  // The file that matches no team is not a picture, so it has none.
+  expect((await db.from("job_comp_images").select("name").eq("job_id", JOB)).data).toEqual([{ name: "U8 Green.jpg" }]);
 
   // 3. A sponsor is typed and kept; a team is ticked done in the person's name.
   await green.getByLabel("Sponsors").fill("Main Street Pizza");
   await green.getByLabel("Notes").click();
-  await expect(green.getByText("Saved")).toBeVisible();
+  await expect.poll(async () => (await db.from("job_comp_teams").select("sponsors").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.sponsors).toBe("Main Street Pizza");
   await green.getByRole("button", { name: "Mark done" }).click();
   await expect(green.getByText(/Done by Oscar Office/)).toBeVisible();
   const { data: row } = await db.from("job_comp_teams").select("sponsors, done_at, cutouts").eq("job_id", JOB).eq("name", "U8 Green").single();
@@ -96,4 +123,10 @@ test("helper lists the team folders and the office works the Teams board", async
   await expect(page.getByRole("heading", { name: "U8 Green" })).toHaveCount(0);
   await page.goto("/production");
   await expect(page.getByText("Teams 1 of 2, 1 to check")).toBeVisible();
+
+  // 5. A composite deleted on the NAS takes its picture with it.
+  unlinkSync(join(teams, "JPEG", "U8 Green.jpg"));
+  execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
+  expect((await db.from("job_comp_images").select("name").eq("job_id", JOB)).data).toEqual([]);
+  expect((await page.request.get(src!)).status()).toBe(404);
 });

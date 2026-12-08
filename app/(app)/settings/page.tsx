@@ -191,7 +191,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <Card title="iMac helper">
           <p className="mb-3 text-sm text-muted">
             A small script on the production iMac. When a job starts production it makes the job&apos;s PHOTO IMPORT folder and Capture One session, and every
-            few minutes it reports image counts per folder and whether the NAS copy is there. It never sends images, file names or passwords. Setup steps are in
+            few minutes it reports image counts per folder and whether the NAS copy is there. It never sends passwords, and the only images it sends are web-size copies of finished team composites, for the Teams board. Setup steps are in
             the helper&apos;s README in the platform repository.
           </p>
           {helpers?.length ? (

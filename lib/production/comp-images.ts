@@ -1,0 +1,68 @@
+import "server-only";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { COMP_IMAGE_BUCKET, KEEP_DAYS_DEFAULT, KEEP_DAYS_SETTING, jobsToPurge } from "./comp-board";
+
+// Web-size copies of finished team composites, for the Teams board (Josh,
+// 2026-12-07). They are pictures of children, so: one private bucket, paths
+// with no names in them, written only by the server from the iMac helper,
+// handed out only by the board's own picture route to a signed-in desk person
+// of the same company, and removed some days after the job closes out.
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+/** Stores one composite's copy, replacing an earlier save of the same file. */
+export async function storeCompImage(
+  admin: Admin,
+  device: { company_id: string },
+  input: { jobId: string; name: string; savedAt: string; bytes: Uint8Array },
+): Promise<{ id: string } | { error: string }> {
+  const { data: had } = await admin.from("job_comp_images").select("id, path").eq("job_id", input.jobId).eq("name", input.name).maybeSingle();
+  const id = had?.id ?? crypto.randomUUID();
+  const path = had?.path ?? `${device.company_id}/${input.jobId}/${id}.jpg`;
+  const { error: upError } = await admin.storage.from(COMP_IMAGE_BUCKET).upload(path, input.bytes, { contentType: "image/jpeg", upsert: true });
+  if (upError) return { error: "could not store the picture" };
+  const row = { id, company_id: device.company_id, job_id: input.jobId, name: input.name, path, bytes: input.bytes.length, saved_at: input.savedAt, uploaded_at: new Date().toISOString() };
+  const { error } = await admin.from("job_comp_images").upsert(row, { onConflict: "job_id,name" });
+  if (error) return { error: "could not record the picture" };
+  return { id };
+}
+
+async function removeRows(admin: Admin, rows: { id: string; path: string }[]) {
+  for (let i = 0; i < rows.length; i += 100) {
+    const part = rows.slice(i, i + 100);
+    // The file first: a row with no file shows a gap, a file with no row would stay for ever.
+    const { error } = await admin.storage.from(COMP_IMAGE_BUCKET).remove(part.map((r) => r.path));
+    if (!error) await admin.from("job_comp_images").delete().in("id", part.map((r) => r.id));
+  }
+  return rows.length;
+}
+
+/** Removes the pictures of files that are no longer in the job's TEAMS/JPEG folder. */
+export async function dropMissingCompImages(admin: Admin, jobId: string, namesInFolder: string[]) {
+  const { data } = await admin.from("job_comp_images").select("id, path, name").eq("job_id", jobId).limit(5000);
+  const keep = new Set(namesInFolder);
+  return removeRows(admin, (data ?? []).filter((r) => !keep.has(r.name)));
+}
+
+/** The daily clean-up, for every company. Returns how many pictures were removed. */
+export async function purgeOldCompImages(now = new Date()): Promise<number> {
+  const admin = createAdminClient();
+  const { data: rows } = await admin.from("job_comp_images").select("id, path, job_id, company_id, uploaded_at").order("uploaded_at").limit(20000);
+  if (!rows?.length) return 0;
+  const oldest = new Map<string, string>();
+  for (const r of rows) if (!oldest.has(r.job_id)) oldest.set(r.job_id, r.uploaded_at);
+  const jobIds = [...oldest.keys()];
+  const [{ data: jobs }, { data: settings }] = await Promise.all([
+    admin.from("jobs").select("id, company_id, closed_out_at").in("id", jobIds),
+    admin.from("settings").select("company_id, value").eq("key", KEEP_DAYS_SETTING),
+  ]);
+  const keepOf = new Map((settings ?? []).map((s) => [s.company_id, Number(s.value)]));
+  const due = new Set<string>();
+  for (const companyId of new Set((jobs ?? []).map((j) => j.company_id))) {
+    const keep = keepOf.get(companyId);
+    const days = Number.isFinite(keep) && (keep as number) >= 1 ? (keep as number) : KEEP_DAYS_DEFAULT;
+    for (const id of jobsToPurge((jobs ?? []).filter((j) => j.company_id === companyId), oldest, days, now)) due.add(id);
+  }
+  return removeRows(admin, rows.filter((r) => due.has(r.job_id)));
+}

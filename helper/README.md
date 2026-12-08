@@ -39,7 +39,7 @@ the helper lists the job's `TEAMS` folder on the NAS once a minute:
 - the names and save times of the finished composites in `TEAMS/JPEG` (a file
   is listed once it has not been written to for 15 seconds).
 
-It reads only and sends names and counts, never images. It sends again only
+It reads only. The listing is names and counts, and it is sent again only
 when something changed, and otherwise every 10 minutes. The platform shows
 the result on the job's Teams board (`/production/<job>/teams`), beside the
 counts it reads from Captura. A composite must be named after its team
@@ -49,6 +49,20 @@ shown on the board as matching no team.
 `install` sets up a second scheduled run for this (`com.snapphoto.snap-helper-teams`,
 every minute), so after replacing the script with 1.4.0 run `install` once more.
 `python3 snap-helper.py teams --dry-run` prints what would be sent.
+
+### Composite pictures (from version 1.5.0)
+
+After the listing, the helper sends the platform a web-size copy (longest side
+1,600 pixels, JPEG) of each finished composite in `TEAMS/JPEG`, so the board
+shows the picture on its team. This is the one kind of image that leaves the
+NAS (Josh, 2026-12-07); cut-outs, originals and QA contact sheets never do.
+The file on the NAS is only read. A composite is sent once, and again when it
+is saved again; at most about 35 seconds of each minute go to pictures, so a
+folder full of composites fills in over a few minutes. The copy is made with
+Pillow when it is installed, otherwise with macOS's `sips`. The platform keeps
+the pictures in private storage, shows them only to signed-in office and
+support people, and removes them 30 days after the job closes out (a Setting).
+No new scheduled run: replace the script and the next minute's listing uses it.
 
 ## Team folder QA (from version 1.3.0)
 

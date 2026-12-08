@@ -2,6 +2,7 @@ import "server-only";
 
 import { createCapturaClient, loadCapturaCredentials } from "@/lib/captura/client";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { dropMissingCompImages } from "./comp-images";
 import { fileTeams, filesOf, teamsFromGallery, type CompFile, type HelperTeamsReport } from "./comp-board";
 
 // Server-side writes for the Teams board. Counts come from two places that
@@ -105,5 +106,7 @@ export async function applyHelperTeams(admin: Admin, device: { id: string; compa
   await admin
     .from("job_comp_boards")
     .upsert({ job_id: job.id, company_id: device.company_id, device_id: device.id, folder: job.folder, folder_at: now, unmatched }, { onConflict: "job_id" });
+  // A composite deleted or renamed on the NAS takes its picture with it.
+  await dropMissingCompImages(admin, job.id, job.files.map((f) => f.name));
   return { teams: job.teams?.length ?? 0, files: job.files.length, unmatched: unmatched.length };
 }
