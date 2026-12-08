@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHORTCUTS, isTypingTarget, shortcutGlyph, shortcutHref, shortcutLabel } from "@/lib/shortcuts";
+import { SHORTCUTS, isTypingTarget, shortcutHref, shortcutLabel } from "@/lib/shortcuts";
 
 const press = (key: string, code: string, mods: Partial<Record<"ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "repeat", boolean>> = {}) => ({
   key,
@@ -38,7 +38,6 @@ describe("page shortcuts", () => {
   it("words the shortcut for each kind of computer", () => {
     expect(shortcutLabel("/jobs", true)).toBe("Control+J");
     expect(shortcutLabel("/settings", false)).toBe("Ctrl+Alt+,");
-    expect(shortcutGlyph("/support")).toBe("⌃M");
     expect(shortcutLabel("/leagues", true)).toBeNull();
   });
   it("knows when someone is typing", () => {

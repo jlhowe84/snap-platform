@@ -6,15 +6,15 @@ import { useEffect, useState } from "react";
 import { NavIcon } from "./nav-icon";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { activeHref, type MenuGroup, type MenuItem } from "@/lib/menu";
-import { shortcutGlyph, shortcutLabel } from "@/lib/shortcuts";
+import { shortcutLabel } from "@/lib/shortcuts";
 import { useIsMac } from "./shortcuts";
 
-function Badge({ n, active, tight }: { n?: number; active: boolean; tight?: boolean }) {
+function Badge({ n, active }: { n?: number; active: boolean }) {
   if (!n) return null;
   return (
     <span
       className={
-        (tight ? "" : "ml-auto ") + "rounded-full px-1.5 text-xs font-semibold " + (active ? "bg-accent-ink/20" : "bg-accent text-accent-ink")
+        "ml-auto rounded-full px-1.5 text-xs font-semibold " + (active ? "bg-accent-ink/20" : "bg-accent text-accent-ink")
       }
     >
       {n}
@@ -31,7 +31,7 @@ function Row({
   item: MenuItem;
   active: boolean;
   onNavigate?: () => void;
-  /** Set on the wide-screen menu only, where there is a keyboard: shows the page's shortcut. */
+  /** Set on the wide-screen menu only, where there is a keyboard: the page's shortcut shows on hover. */
   mac?: boolean | null;
 }) {
   const keys = mac == null ? null : shortcutLabel(item.href, mac);
@@ -49,12 +49,7 @@ function Row({
     >
       <NavIcon href={item.href} />
       {item.label}
-      {keys && mac && (
-        <kbd aria-hidden className={"ml-auto font-sans text-[0.7rem] font-normal tracking-wide " + (active ? "opacity-70" : "text-muted/60")}>
-          {shortcutGlyph(item.href)}
-        </kbd>
-      )}
-      <Badge n={item.badge} active={active} tight={!!(keys && mac)} />
+      <Badge n={item.badge} active={active} />
     </Link>
   );
 }
