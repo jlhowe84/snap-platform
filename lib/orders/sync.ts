@@ -3,14 +3,17 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createCapturaClient, loadCapturaCredentials } from "@/lib/captura/client";
 import { pageRows } from "@/lib/captura/shape";
-import { mapOrder, type GalleryRow, type OrderRow } from "./map";
-import { historyWindow, ORDER_SETTING_KEYS, orderSettings, PAGE, shiftDay, type SyncCounts } from "./plan";
+import { mapOrder, singleOrders, type GalleryRow, type OrderRow } from "./map";
+import { historyWindow, ORDER_SETTING_KEYS, orderSettings, PAGE, REFERENCE_REFRESH, shiftDay, type SyncCounts } from "./plan";
 
 // Reads Captura orders into the ledger. A server job, so it uses the service
 // role, and it only reads Captura. Each run does three things within a time
 // budget, and running it twice is harmless because an order is stored once
 // under its Captura id:
-//   1. the last few days, so new orders and today's refunds land;
+//   1. the last few days, so new orders and today's refunds land. Captura
+//      lists a refund or chargeback as an order of its own that names the
+//      original (confirmed by Captura, 2026-12-08), so each original named
+//      there is read again, however old it is;
 //   2. a stretch of the history, a week at a time, resuming where the last
 //      run stopped, until it reaches those last few days;
 //   3. a few recent galleries in full, because an older prepay order's
@@ -46,7 +49,7 @@ async function store(admin: Admin, companyId: string, rows: OrderRow[], gallerie
   }
 }
 
-function fold(raw: unknown[], companyId: string, timeZone: string, counts: SyncCounts) {
+function fold(raw: unknown[], companyId: string, timeZone: string, counts: SyncCounts, references?: Set<number>) {
   const rows: OrderRow[] = [];
   const galleries = new Map<number, GalleryRow>();
   for (const item of raw) {
@@ -54,8 +57,10 @@ function fold(raw: unknown[], companyId: string, timeZone: string, counts: SyncC
     if (m.kind === "order") {
       rows.push(m.row);
       if (m.gallery) galleries.set(m.gallery.gallery_id, m.gallery);
-    } else if (m.kind === "adjustment") counts.adjustments += 1;
-    else counts.skipped += 1;
+    } else if (m.kind === "adjustment") {
+      counts.adjustments += 1;
+      if (m.reference !== null) references?.add(m.reference);
+    } else counts.skipped += 1;
   }
   counts.orders += rows.length;
   return { rows, galleries };
@@ -83,10 +88,12 @@ export async function runOrderSync(onlyCompanyId?: string, budgetMs = BUDGET_MS)
 
     const timeZone = company.time_zone || "America/New_York";
     const deadline = Date.now() + budgetMs - PAGE_RESERVE_MS;
-    const counts: SyncCounts = { orders: 0, adjustments: 0, skipped: 0, pages: 0, galleries: 0 };
+    const counts: SyncCounts = { orders: 0, adjustments: 0, reread: 0, skipped: 0, pages: 0, galleries: 0 };
     const result: OrderSyncResult = { ...counts, company: company.id, historyFrom: null, historyDone: false, error: null };
     results.push(result);
     const touched = new Set<number>();
+    // Orders a refund or chargeback in the recent days was made against.
+    const references = new Set<number>();
 
     const { data: state } = await admin.from("captura_order_sync").select("next_from, next_start, history_done").eq("company_id", company.id).maybeSingle();
     let nextFrom: string | null = state?.next_from ?? null;
@@ -100,12 +107,12 @@ export async function runOrderSync(onlyCompanyId?: string, budgetMs = BUDGET_MS)
       const todayUtc = new Date().toISOString().slice(0, 10);
       const recentFrom = shiftDay(todayUtc, -settings.recentDays);
 
-      const readRange = async (from: string, to: string, start: number) => {
+      const readRange = async (from: string, to: string, start: number, refs?: Set<number>) => {
         // Captura's start date is exclusive and its end date inclusive.
         const page = await captura.listOrders({ start, end: start + PAGE - 1, orderStartDate: shiftDay(from, -1), orderEndDate: to });
         counts.pages += 1;
         const { rows } = pageRows(page);
-        const folded = fold(rows, company.id, timeZone, counts);
+        const folded = fold(rows, company.id, timeZone, counts, refs);
         await store(admin, company.id, folded.rows, folded.galleries);
         for (const id of folded.galleries.keys()) touched.add(id);
         return rows.length;
@@ -113,7 +120,27 @@ export async function runOrderSync(onlyCompanyId?: string, budgetMs = BUDGET_MS)
 
       // 1. The last few days.
       for (let start = 1; Date.now() < deadline; start += PAGE) {
-        if ((await readRange(recentFrom, todayUtc, start)) < PAGE) break;
+        if ((await readRange(recentFrom, todayUtc, start, references)) < PAGE) break;
+      }
+
+      // 1b. The originals those refunds and chargebacks name. The original
+      // carries the refunded amount and the new payment status, and may be
+      // far older than anything else this run reads.
+      for (const orderId of [...references].slice(0, REFERENCE_REFRESH)) {
+        if (Date.now() >= deadline) break;
+        const { orders, wrapper } = singleOrders(await captura.getOrder(orderId));
+        counts.pages += 1;
+        const rows: OrderRow[] = [];
+        const galleries = new Map<number, GalleryRow>();
+        for (const o of orders) {
+          const m = mapOrder(o, company.id, timeZone, wrapper);
+          if (m.kind !== "order") continue;
+          rows.push(m.row);
+          if (m.gallery) galleries.set(m.gallery.gallery_id, m.gallery);
+        }
+        await store(admin, company.id, rows, galleries);
+        for (const id of galleries.keys()) touched.add(id);
+        if (rows.length) counts.reread += 1;
       }
 
       // 2. The history, a week at a time, resuming where the last run stopped.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyerKey, dateIn, fulfillmentOf, mapOrder, parseOrderTime } from "@/lib/orders/map";
+import { buyerKey, dateIn, fulfillmentOf, mapOrder, singleOrders, parseOrderTime } from "@/lib/orders/map";
 import { historyWindow, orderSettings, shiftDay } from "@/lib/orders/plan";
 import { change, comparisons, galleryLines, seasonsOf, sum, yearBefore, type GalleryTotal } from "@/lib/orders/view";
 
@@ -75,6 +75,27 @@ describe("mapOrder", () => {
     expect(type("something-new")).toBe("unknown");
     expect(type("refund")).toBe("adjustment");
     expect(type("chargeback")).toBe("adjustment");
+  });
+
+  it("keeps the order a refund or chargeback was made against", () => {
+    const m = mapOrder({ ...order, id: 900, orderType: "refund", referenceOrderID: 60834899 }, CO, TZ);
+    expect(m).toEqual({ kind: "adjustment", id: "900", type: "refund", reference: 60834899 });
+    const none = mapOrder({ ...order, orderType: "account-adjustment", referenceOrderID: null }, CO, TZ);
+    expect(none.kind === "adjustment" ? none.reference : "x").toBeNull();
+  });
+
+  it("unwraps a single-order answer and reads the refund on it", () => {
+    const answer = { billTo: { email: "parent@example.com" }, orders: [{ ...order, billTo: undefined, paymentStatus: "refunded", amountRefunded: -48.7 }] };
+    const { orders, wrapper } = singleOrders(answer);
+    expect(orders).toHaveLength(1);
+    const m = mapOrder(orders[0], CO, TZ, wrapper);
+    expect(m.kind).toBe("order");
+    if (m.kind !== "order") return;
+    expect(m.row.status).toBe("refunded");
+    expect(m.row.refunded).toBe(48.7);
+    expect(m.row.buyer_key).toBe(buyerKey(CO, "parent@example.com"));
+    expect(singleOrders({ ...order }).orders).toHaveLength(1);
+    expect(singleOrders({}).orders).toHaveLength(0);
   });
 
   it("reads refunds and disputes as refunded", () => {

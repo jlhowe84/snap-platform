@@ -5,7 +5,13 @@ export const PAGE = 100;
 export const HISTORY_STEP_DAYS = 7;
 const DEFAULT_RECENT_DAYS = 3;
 
-export type SyncCounts = { orders: number; adjustments: number; skipped: number; pages: number; galleries: number };
+// The most older orders one run reads again because a refund or chargeback
+// names them. Each is one Captura call; a run that hits the cap picks the
+// rest up next time, while the refund is still inside the recent days.
+export const REFERENCE_REFRESH = 25;
+
+/** `reread` counts orders read again because a refund or chargeback named them. */
+export type SyncCounts = { orders: number; adjustments: number; reread: number; skipped: number; pages: number; galleries: number };
 
 export const ORDER_SETTING_KEYS = ["orders.sync_enabled", "orders.history_from", "orders.recent_days"];
 
