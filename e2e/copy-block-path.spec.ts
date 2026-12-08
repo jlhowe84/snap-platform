@@ -19,6 +19,15 @@ const HTML = `<head>
   <p>Looking to order? Use code <b><span class="highlight">[COUPONCODE]</span></b> to take <b>10% off</b>! This offer expires on [DATE].</p>
 </body>`;
 
+// The job goes back to how the fixtures left it, so the tests that count
+// jobs in production (the iMac helper's) still see only their own.
+let statusBefore: string | null = null;
+test.afterAll(async () => {
+  const db = admin();
+  await db.from("tasks").delete().eq("job_id", JOB).eq("title", STEP);
+  if (statusBefore) await db.from("jobs").update({ status: statusBefore as "planning", coupon: null, coupon_expires_on: null }).eq("id", JOB);
+});
+
 test("a welcome message is written in Settings, chosen for a step and copied from the job", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const db = admin();
@@ -35,6 +44,8 @@ test("a welcome message is written in Settings, chosen for a step and copied fro
     .single();
   expect(stepError).toBeNull();
   expect((await db.from("tasks").insert({ company_id: COMPANY_ID, job_id: JOB, title: STEP, status: "todo", playbook_step_id: step!.id })).error).toBeNull();
+  const { data: before } = await db.from("jobs").select("status").eq("id", JOB).single();
+  statusBefore = before!.status;
   expect((await db.from("jobs").update({ status: "in_production", coupon: null, coupon_expires_on: null }).eq("id", JOB)).error).toBeNull();
 
   // The owner writes the block.
