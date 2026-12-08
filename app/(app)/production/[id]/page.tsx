@@ -12,6 +12,7 @@ import { buildJobView, type ViewRow, type ViewStep, type ViewTask } from "@/lib/
 import { FoldersCard } from "../../jobs/[id]/folders-card";
 import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../actions";
 import { TeamQa, type TeamQaCheck, type TeamQaFinding } from "./team-qa";
+import { PROOF_QUIET_DAYS, proofIsQuiet, proofState } from "@/lib/production/proofs";
 import { CompPanel, type CompPanelData } from "./comp-panel";
 
 export const metadata: Metadata = { title: "Job production" };
@@ -39,7 +40,9 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     .maybeSingle();
   if (!job) notFound();
 
-  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams }] = await Promise.all([
+  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams },
+    { data: compProofs },
+  ] = await Promise.all([
     supabase
       .from("tasks")
       .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind))")
@@ -70,8 +73,20 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
       .limit(2000),
     supabase.from("job_comp_boards").select("folder_at, unmatched").eq("job_id", id).maybeSingle(),
     supabase.from("job_comp_teams").select("name, expected, cutouts, files, done_at").eq("job_id", id).limit(2000),
+    supabase.from("comp_proofs").select("sent_at, emailed_test, expires_at, revoked_at, decision").eq("job_id", id).limit(200),
   ]);
-  const comp: CompPanelData = { teams: compTeams ?? [], folderAt: compBoard?.folder_at ?? null, unmatched: compBoard?.unmatched ?? [] };
+  const proofStates = (compProofs ?? []).map((p) => ({ state: proofState(p), quiet: proofIsQuiet(p, PROOF_QUIET_DAYS) }));
+  const comp: CompPanelData = {
+    teams: compTeams ?? [],
+    folderAt: compBoard?.folder_at ?? null,
+    unmatched: compBoard?.unmatched ?? [],
+    proofs: {
+      waiting: proofStates.filter((p) => p.state === "open").length,
+      quiet: proofStates.filter((p) => p.quiet).length,
+      changes: proofStates.filter((p) => p.state === "changes").length,
+      approved: proofStates.filter((p) => p.state === "approved").length,
+    },
+  };
 
   const tasks: ViewTask[] = (taskRows ?? []).map((t) => ({
     id: t.id,

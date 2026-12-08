@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, unlinkSync, utimesSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { sentMail } from "./fake-gmail";
 import { admin, COMPANY_ID } from "./helpers";
 import { hashHelperKey } from "../lib/helper/evidence";
 
@@ -124,7 +125,74 @@ test("helper lists the team folders and the office works the Teams board", async
   await page.goto("/production");
   await expect(page.getByText("Teams 1 of 2, 1 to check")).toBeVisible();
 
-  // 5. A composite deleted on the NAS takes its picture with it.
+  // 5. A proof: the office sends U8 Green to a coach; the coach opens the link
+  //    with no account, sees a watermarked copy and the names, leaves a note
+  //    and asks for changes; the board shows the answer.
+  await page.goto(`/production/${JOB}/teams`);
+  const before = (await sentMail()).length;
+  await page.getByText("Send a proof").click();
+  await page.locator("#proofs").getByRole("checkbox", { name: "U8 Green" }).check();
+  await page.getByLabel("Send to (email)").fill("coach@league.test");
+  await page.getByLabel("Their name").fill("Casey Coach");
+  await page.getByLabel("Note to go with it").fill("Please check the back row.");
+  await page.getByRole("button", { name: "Send proof" }).click();
+  await expect(page.getByText(/Test mode: the proof of 1 team went only to the test address/)).toBeVisible({ timeout: 20_000 });
+  const mail = (await sentMail()).slice(before);
+  expect(mail).toHaveLength(1);
+  // Mail is in test mode here: the guard sends it to the test address, never the coach.
+  expect(mail[0].to).toContain("josh-test@e2e.test");
+  expect(mail[0].to).not.toContain("coach@league.test");
+  expect(mail[0].body).toContain("Hi Casey,");
+  expect(mail[0].body).toContain("Please check the back row.");
+  const link = mail[0].body.match(/http:\/\/localhost:3100(\/proof\/[A-Za-z0-9_-]{43})/)?.[1];
+  expect(link).toBeTruthy();
+  const { data: proof } = await db.from("comp_proofs").select("id, token_hash, emailed_test, comp_proof_items(id, path)").eq("job_id", JOB).single();
+  expect(proof?.emailed_test).toBe(true);
+  expect(proof?.token_hash).not.toContain(link!.slice(7));
+
+  const coach = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const view = await coach.newPage();
+  await view.goto(link!);
+  await expect(view.getByRole("heading", { name: "U8 Green" })).toBeVisible();
+  await expect(view.getByText("Please check the back row.")).toBeVisible();
+  const proofImg = view.getByAltText("Proof of the team photo for U8 Green");
+  await expect.poll(() => proofImg.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1400);
+  // The link opens its own proof only: not the board, not the board's picture, not another proof's picture.
+  expect((await coach.request.get(src!, { maxRedirects: 0 })).status()).not.toBe(200);
+  expect((await coach.request.get(`/production/${JOB}/teams`, { maxRedirects: 0 })).status()).not.toBe(200);
+  expect((await coach.request.get(`/proof/${"A".repeat(43)}/image/${proof!.comp_proof_items[0].id}`)).status()).toBe(404);
+  await view.getByLabel("Anything to fix on this one?").fill("Day is spelled Dai.");
+  await view.getByLabel("Anything else we should know?").fill("Otherwise great.");
+  await view.getByRole("button", { name: "Request changes" }).click();
+  await expect(view.getByText(/Changes requested. Thank you/)).toBeVisible();
+  await expect(view.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  await page.reload();
+  const proofs = page.locator("#proofs");
+  await expect(proofs.getByText("Casey Coach (coach@league.test)")).toBeVisible();
+  await expect(proofs.getByText("Changes requested")).toBeVisible();
+  await expect(proofs.getByText("U8 Green: Day is spelled Dai.")).toBeVisible();
+  await expect(proofs.getByText("Note: Otherwise great.")).toBeVisible();
+  await expect(green.getByText(/Proof: changes requested · Casey Coach/)).toBeVisible();
+
+  // A second proof, closed by the office before it is answered: its link shows nothing more.
+  await page.getByText("Send a proof").click();
+  await page.locator("#proofs").getByRole("checkbox", { name: "U8 Green" }).check();
+  await page.getByLabel("Send to (email)").fill("league@league.test");
+  const before2 = (await sentMail()).length;
+  await page.getByRole("button", { name: "Send proof" }).click();
+  await expect.poll(async () => (await sentMail()).length, { timeout: 20_000 }).toBe(before2 + 1);
+  const link2 = (await sentMail())[before2].body.match(/http:\/\/localhost:3100(\/proof\/[A-Za-z0-9_-]{43})/)?.[1];
+  await page.reload();
+  await proofs.getByRole("button", { name: "Close link" }).click();
+  await expect(proofs.getByText("Link closed")).toBeVisible();
+  await view.goto(link2!);
+  await expect(view.getByRole("heading", { name: "This proof is no longer open" })).toBeVisible();
+  const { data: closed } = await db.from("comp_proofs").select("comp_proof_items(id)").eq("job_id", JOB).not("revoked_at", "is", null).single();
+  expect((await coach.request.get(`${link2}/image/${closed!.comp_proof_items[0].id}`)).status()).toBe(404);
+  await coach.close();
+
+  // 6. A composite deleted on the NAS takes its picture with it.
   unlinkSync(join(teams, "JPEG", "U8 Green.jpg"));
   execFileSync("python3", ["helper/snap-helper.py", "teams"], { env, encoding: "utf8" });
   expect((await db.from("job_comp_images").select("name").eq("job_id", JOB)).data).toEqual([]);

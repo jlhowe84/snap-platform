@@ -45,16 +45,24 @@ export async function dropMissingCompImages(admin: Admin, jobId: string, namesIn
   return removeRows(admin, (data ?? []).filter((r) => !keep.has(r.name)));
 }
 
-/** The daily clean-up, for every company. Returns how many pictures were removed. */
+/** The daily clean-up, for every company: board pictures and proof copies alike. Returns how many were removed. */
 export async function purgeOldCompImages(now = new Date()): Promise<number> {
   const admin = createAdminClient();
-  const { data: rows } = await admin.from("job_comp_images").select("id, path, job_id, company_id, uploaded_at").order("uploaded_at").limit(20000);
-  if (!rows?.length) return 0;
+  const [{ data: pictures }, { data: proofItems }] = await Promise.all([
+    admin.from("job_comp_images").select("id, path, job_id, uploaded_at").order("uploaded_at").limit(20000),
+    admin.from("comp_proof_items").select("id, path, job_id, comp_proofs(sent_at)").not("path", "is", null).limit(20000),
+  ]);
+  const rows = pictures ?? [];
+  const copies = (proofItems ?? []).map((i) => ({ id: i.id, path: i.path as string, job_id: i.job_id, at: (i.comp_proofs as { sent_at: string } | null)?.sent_at ?? now.toISOString() }));
+  if (!rows.length && !copies.length) return 0;
+  // The oldest picture or proof copy of each job, for jobs that never close out.
   const oldest = new Map<string, string>();
-  for (const r of rows) if (!oldest.has(r.job_id)) oldest.set(r.job_id, r.uploaded_at);
-  const jobIds = [...oldest.keys()];
+  for (const r of [...rows.map((p) => ({ job_id: p.job_id, at: p.uploaded_at })), ...copies]) {
+    const had = oldest.get(r.job_id);
+    if (!had || r.at < had) oldest.set(r.job_id, r.at);
+  }
   const [{ data: jobs }, { data: settings }] = await Promise.all([
-    admin.from("jobs").select("id, company_id, closed_out_at").in("id", jobIds),
+    admin.from("jobs").select("id, company_id, closed_out_at").in("id", [...oldest.keys()]),
     admin.from("settings").select("company_id, value").eq("key", KEEP_DAYS_SETTING),
   ]);
   const keepOf = new Map((settings ?? []).map((s) => [s.company_id, Number(s.value)]));
@@ -64,5 +72,16 @@ export async function purgeOldCompImages(now = new Date()): Promise<number> {
     const days = Number.isFinite(keep) && (keep as number) >= 1 ? (keep as number) : KEEP_DAYS_DEFAULT;
     for (const id of jobsToPurge((jobs ?? []).filter((j) => j.company_id === companyId), oldest, days, now)) due.add(id);
   }
-  return removeRows(admin, rows.filter((r) => due.has(r.job_id)));
+  let removed = await removeRows(admin, rows.filter((r) => due.has(r.job_id)));
+  // A proof keeps its record (who answered what); only its pictures go.
+  const gone = copies.filter((c) => due.has(c.job_id));
+  for (let i = 0; i < gone.length; i += 100) {
+    const part = gone.slice(i, i + 100);
+    const { error } = await admin.storage.from(COMP_IMAGE_BUCKET).remove(part.map((c) => c.path));
+    if (!error) {
+      await admin.from("comp_proof_items").update({ path: null }).in("id", part.map((c) => c.id));
+      removed += part.length;
+    }
+  }
+  return removed;
 }
