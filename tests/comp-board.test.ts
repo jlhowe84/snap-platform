@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { helperJobs } from "@/lib/helper/evidence";
-import { closestTeam, compLine, countState, fileTeams, HelperTeamsReport, summarize, teamsFromGallery } from "@/lib/production/comp-board";
+import { isCompositeName, isJpeg, jobsToPurge, closestTeam, compLine, countState, fileTeams, HelperTeamsReport, summarize, teamsFromGallery } from "@/lib/production/comp-board";
 
 const run = promisify(execFile);
 const JOB = "11111111-1111-4111-8111-111111111111";
@@ -119,6 +119,7 @@ describe("the helper's teams listing", () => {
   const nas = join(root, "PHOTOS");
   const teamsDir = join(nas, "26 Test League", "TEAMS");
   const reports: HelperTeamsReport[] = [];
+  const pictures: { url: URL; type: string | undefined; bytes: Buffer }[] = [];
   let server: Server;
   let env: NodeJS.ProcessEnv;
   const helper = (...args: string[]) => run("python3", ["helper/snap-helper.py", ...args], { env, encoding: "utf8" });
@@ -137,10 +138,15 @@ describe("the helper's teams listing", () => {
     writeFileSync(join(teamsDir, "JPEG", "layers.psd"), "x");
     utimesSync(join(teamsDir, "JPEG", "layers.psd"), old, old);
     server = createServer((req, res) => {
-      let body = "";
-      req.on("data", (c) => (body += c));
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
       req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
         res.setHeader("Content-Type", "application/json");
+        if (req.url?.startsWith("/api/helper/composite?")) {
+          pictures.push({ url: new URL(req.url, "http://x"), type: req.headers["content-type"], bytes: Buffer.concat(chunks) });
+          return res.end("{}");
+        }
         if (req.url === "/api/helper/jobs") {
           return res.end(JSON.stringify({ jobs: [
             { id: JOB, folder: "26 Test League", create: false, import: false, upload: false, qa: false, teams: true },
@@ -180,7 +186,9 @@ describe("the helper's teams listing", () => {
   it("sends nothing on a dry run", async () => {
     const { stdout } = await helper("teams", "--dry-run");
     expect(stdout).toContain("U10 Blue.jpg");
+    expect(stdout).toContain("would send a picture of U10 Blue.jpg");
     expect(reports).toHaveLength(0);
+    expect(pictures).toHaveLength(0);
   });
 
   it("sends cut-outs per folder and only the composites that have stopped changing", async () => {
@@ -189,7 +197,9 @@ describe("the helper's teams listing", () => {
     const job = reports[0].job;
     expect(job.teams).toEqual([{ name: "U10 Blue", cutouts: 2 }, { name: "U8 Green", cutouts: 0 }]);
     expect(job.files.map((f) => f.name)).toEqual(["U10 Blue.jpg"]);
-    expect(reports[0].version).toBe("1.4.0");
+    expect(reports[0].version).toBe("1.5.0");
+    // A file that is not a picture is listed by name but no picture of it is sent.
+    expect(pictures).toHaveLength(0);
   });
 
   it("stays quiet while nothing changes and speaks up when a composite is saved", async () => {
@@ -200,5 +210,64 @@ describe("the helper's teams listing", () => {
     await helper("teams");
     expect(reports).toHaveLength(2);
     expect(reports[1].job.files.map((f) => f.name)).toContain("U8 Green.jpg");
+  });
+
+  it("sends a web-size copy of a real composite once, and again only when it is saved again", async () => {
+    const file = join(teamsDir, "JPEG", "U12 Gold.jpg");
+    const make = (colour: string) =>
+      run("python3", ["-c", "import sys\nfrom PIL import Image\nImage.new('RGB', (3000, 2000), sys.argv[2]).save(sys.argv[1], 'JPEG')", file, colour]);
+    await make("navy");
+    utimesSync(file, old, old);
+    await helper("teams");
+    expect(pictures).toHaveLength(1);
+    const sent = pictures[0];
+    expect(sent.type).toBe("image/jpeg");
+    expect(sent.url.searchParams.get("job")).toBe(JOB);
+    expect(sent.url.searchParams.get("name")).toBe("U12 Gold.jpg");
+    expect(sent.url.searchParams.get("saved_at")).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    expect(isJpeg(sent.bytes)).toBe(true);
+    // 1,600 pixels on the long side: the size is in the JPEG's frame header.
+    const sof = sent.bytes.indexOf(Buffer.from([0xff, 0xc0]));
+    const sof2 = sent.bytes.indexOf(Buffer.from([0xff, 0xc2]));
+    const at = sof >= 0 ? sof : sof2;
+    expect([sent.bytes.readUInt16BE(at + 7), sent.bytes.readUInt16BE(at + 5)]).toEqual([1600, 1067]);
+
+    await helper("teams");
+    expect(pictures).toHaveLength(1);
+    await make("darkgreen");
+    const later = new Date(Date.now() - 60_000);
+    utimesSync(file, later, later);
+    await helper("teams");
+    expect(pictures).toHaveLength(2);
+  });
+});
+
+describe("composite pictures on the platform", () => {
+  it("takes only a plain .jpg name", () => {
+    expect(isCompositeName("U10 Blue.jpg")).toBe(true);
+    expect(isCompositeName("U10 Blue_2.JPEG")).toBe(true);
+    expect(isCompositeName("../U10.jpg")).toBe(false);
+    expect(isCompositeName("a/b.jpg")).toBe(false);
+    expect(isCompositeName(".hidden.jpg")).toBe(false);
+    expect(isCompositeName("U10.png")).toBe(false);
+  });
+
+  it("knows a JPEG by its first bytes, not its name", () => {
+    expect(isJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0]))).toBe(true);
+    expect(isJpeg(new TextEncoder().encode("<html>"))).toBe(false);
+    expect(isJpeg(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
+  });
+
+  it("removes pictures a set number of days after close-out, and very old ones of a job never closed", () => {
+    const now = new Date("2027-03-01T12:00:00Z");
+    const jobs = [
+      { id: "closed-long-ago", closed_out_at: "2027-01-15T12:00:00Z" },
+      { id: "closed-last-week", closed_out_at: "2027-02-22T12:00:00Z" },
+      { id: "open", closed_out_at: null },
+      { id: "forgotten", closed_out_at: null },
+    ];
+    const first = new Map([["open", "2027-02-01T12:00:00Z"], ["forgotten", "2026-08-01T12:00:00Z"], ["closed-long-ago", "2026-12-08T12:00:00Z"], ["closed-last-week", "2026-12-08T12:00:00Z"]]);
+    expect(jobsToPurge(jobs, first, 30, now)).toEqual(["closed-long-ago", "forgotten"]);
+    expect(jobsToPurge(jobs, first, 5, now)).toEqual(["closed-long-ago", "closed-last-week", "forgotten"]);
   });
 });

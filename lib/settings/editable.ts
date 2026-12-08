@@ -36,6 +36,7 @@ export const EDITABLE_SETTINGS: { group: string; items: EditableSetting[] }[] = 
     group: "Production",
     items: [
       { key: "production.stuck_days", label: "Stuck after", hint: "Days a job can sit in one production stage before the board marks it stuck.", min: 1, max: 60, unit: "days" },
+      { key: "production.composite_keep_days", label: "Keep composite pictures", hint: "Days after a job closes out that the team composite pictures on its Teams board are removed. The files on the NAS are never touched.", min: 1, max: 365, unit: "days" },
     ],
   },
   {

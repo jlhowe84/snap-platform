@@ -197,3 +197,40 @@ export function filesOf(v: unknown): CompFile[] {
 export function namesOf(v: unknown): string[] {
   return arr(v).map(text).filter(Boolean);
 }
+
+// ---------- composite pictures ----------
+
+export const COMP_IMAGE_BUCKET = "team-composites";
+/** A 1,600 pixel JPEG is a few hundred KB; the request limit on the host is 4.5 MB. */
+export const COMP_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+export const KEEP_DAYS_SETTING = "production.composite_keep_days";
+export const KEEP_DAYS_DEFAULT = 30;
+/** Pictures of a job that never closes out are removed this long after they were sent. */
+export const KEEP_UNCLOSED_DAYS = 180;
+
+/** Which jobs' pictures are due to go: closed out long enough ago, or sent very long ago. */
+export function jobsToPurge(
+  jobs: { id: string; closed_out_at: string | null }[],
+  oldestUpload: Map<string, string>,
+  keepDays: number,
+  now: Date,
+): string[] {
+  const day = 86_400_000;
+  return jobs
+    .filter((j) => {
+      if (j.closed_out_at) return now.getTime() - Date.parse(j.closed_out_at) > keepDays * day;
+      const first = oldestUpload.get(j.id);
+      return !!first && now.getTime() - Date.parse(first) > KEEP_UNCLOSED_DAYS * day;
+    })
+    .map((j) => j.id);
+}
+
+/** A composite's file name in TEAMS/JPEG: a plain .jpg name, never a path. */
+export function isCompositeName(name: string) {
+  return name.length <= 255 && /^[^/\\.][^/\\]*\.jpe?g$/i.test(name);
+}
+
+/** JPEG files begin FF D8 FF. Anything else is refused whatever it is called. */
+export function isJpeg(bytes: Uint8Array) {
+  return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}

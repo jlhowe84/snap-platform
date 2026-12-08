@@ -2051,6 +2051,25 @@ select t.count_is($$select count(*) from public.job_comp_boards$$, 0, 'another c
 select t.login('anon');
 select t.fails($$select count(*) from public.job_comp_teams$$, 'anonymous visitors cannot read the Teams board');
 select t.fails($$select count(*) from public.job_comp_boards$$, 'anonymous visitors cannot read the folder check');
+-- Composite pictures: only the server writes a row; the desk roles read them.
+reset role;
+insert into public.job_comp_images (company_id, job_id, name, path, bytes, saved_at) values
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'U8 Red.jpg', 'a0000000-0000-0000-0000-00000000000a/40000000-0000-0000-0000-0000000000a1/p1.jpg', 240000, '2026-12-08T15:00:00Z');
+select t.login('office');
+select t.count_is($$select count(*) from public.job_comp_images$$, 1, 'the office reads the composite pictures');
+select t.fails($$insert into public.job_comp_images (company_id, job_id, name, path, bytes, saved_at) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Made up.jpg', 'x/y/z.jpg', 1, now())$$, 'nobody signed in adds a composite picture');
+select t.fails($$update public.job_comp_images set path = 'elsewhere.jpg'$$, 'nobody signed in points a picture at another file');
+select t.fails($$delete from public.job_comp_images$$, 'nobody signed in deletes a composite picture');
+select t.login('support');
+select t.count_is($$select count(*) from public.job_comp_images$$, 1, 'support read the composite pictures');
+select t.login('crew');
+select t.count_is($$select count(*) from public.job_comp_images$$, 0, 'crew do not read composite pictures');
+select t.login('coord');
+select t.count_is($$select count(*) from public.job_comp_images$$, 0, 'coordinators do not read composite pictures');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.job_comp_images$$, 0, 'another company sees no composite pictures');
+select t.login('anon');
+select t.fails($$select count(*) from public.job_comp_images$$, 'anonymous visitors cannot read composite pictures');
 -- ---------------------------------------------------------------------------
 -- Notion sync: the server job adds rows; office reads and decides changes.
 -- ---------------------------------------------------------------------------

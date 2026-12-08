@@ -9,7 +9,7 @@ import { STAGE_LABEL } from "@/lib/labels";
 import { closestTeam, countState, filesOf, namesOf, summarize, teamsFromGallery, type RosterPerson } from "@/lib/production/comp-board";
 import { countsAreStale, refreshCompCounts } from "@/lib/production/comp-refresh";
 import { refreshTeamCounts, saveTeamFields, setTeamDone } from "../../actions";
-import { AutoRefresh, CopyName, PrintButton, TeamFields } from "./parts";
+import { AutoRefresh, CompositePicture, CopyName, PrintButton, TeamFields } from "./parts";
 
 export const metadata: Metadata = { title: "Teams" };
 
@@ -50,7 +50,7 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
     ({ data: board } = await supabase.from("job_comp_boards").select("folder, captura_at, captura_problem, folder_at, unmatched").eq("job_id", id).maybeSingle());
   }
 
-  const [{ data: teamRows }, { data: findings }, { data: staff }] = await Promise.all([
+  const [{ data: teamRows }, { data: findings }, { data: staff }, { data: pictures }] = await Promise.all([
     supabase
       .from("job_comp_teams")
       .select("id, name, in_captura, players, coaches, expected, no_pose, duplicates, cutouts, files, graphic_name, sponsors, notes, done_at, done_by")
@@ -61,7 +61,10 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
       ? supabase.from("job_qa_findings").select("id, severity, team, detail").eq("job_id", id).is("resolved_at", null).in("severity", ["fix", "check"]).limit(2000)
       : Promise.resolve({ data: [] as { id: string; severity: string; team: string; detail: string }[] }),
     supabase.from("profiles").select("id, full_name, email"),
+    supabase.from("job_comp_images").select("id, name, saved_at").eq("job_id", id).limit(5000),
   ]);
+  // A picture belongs to the file of the same name; the save time in its address makes a re-save a new picture.
+  const pictureOf = new Map((pictures ?? []).map((p) => [p.name, `/production/${id}/teams/image/${p.id}?v=${Date.parse(p.saved_at)}`]));
   const teams = [...(teamRows ?? [])].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }));
   const nameOf = new Map((staff ?? []).map((p) => [p.id, p.full_name ?? p.email]));
   const sum = summarize(teams);
@@ -152,6 +155,11 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
                 <li key={f.name} className="break-all">
                   {f.name}
                   {near ? <span className="text-text"> · closest team: {near}</span> : null}
+                  {pictureOf.has(f.name) && (
+                    <span className="mt-1 block">
+                      <CompositePicture src={pictureOf.get(f.name)!} name={f.name} caption={`saved ${when(f.saved_at)}`} />
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -223,6 +231,14 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
                       ))
                     )}
                   </p>
+                  {files.some((f) => pictureOf.has(f.name)) && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {files.map((f) => {
+                        const src = pictureOf.get(f.name);
+                        return src ? <CompositePicture key={f.name} src={src} name={f.name} caption={`saved ${when(f.saved_at)}`} /> : null;
+                      })}
+                    </div>
+                  )}
                   {files.length > 1 && <p className="mt-0.5 text-xs text-muted">Split across {files.length} composites: count across all of them.</p>}
                   {noPose.length > 0 && <p className="mt-1.5 text-xs text-warn">No team pose: {noPose.join(", ")}</p>}
                   {dups.length > 0 && <p className="mt-1 text-xs text-warn">Same name twice: {dups.join(", ")}</p>}

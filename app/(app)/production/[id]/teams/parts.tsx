@@ -102,3 +102,45 @@ export function TeamFields({
     </form>
   );
 }
+
+/**
+ * A finished composite on the board: a small picture that opens large. The
+ * picture comes from the board's own signed-in route, never a public address.
+ */
+export function CompositePicture({ src, name, caption }: { src: string; name: string; caption: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => dialog.current?.showModal()}
+        aria-label={`Open the composite ${name}`}
+        className="block overflow-hidden rounded-md border border-line bg-bg hover:border-accent focus-visible:outline-2 focus-visible:outline-accent print:hidden"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Team composite ${name}`} loading="lazy" draggable={false} onError={() => setFailed(true)} className="h-24 w-auto max-w-full object-contain" />
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label={`Composite ${name}`}
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current?.close();
+        }}
+        className="m-auto max-h-[95vh] max-w-[95vw] rounded-xl border border-line bg-surface p-3 text-text backdrop:bg-black/70"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Team composite ${name}`} draggable={false} className="max-h-[80vh] max-w-full object-contain" />
+        <div className="mt-2 flex items-center justify-between gap-3 text-sm">
+          <p className="min-w-0 break-all">
+            {name} <span className="text-muted">· {caption}</span>
+          </p>
+          <button type="button" onClick={() => dialog.current?.close()} className={small}>
+            Close
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
