@@ -48,12 +48,6 @@ export function shortcutLabel(href: string, mac: boolean): string | null {
   return mac ? `Control+${key}` : `Ctrl+Alt+${key}`;
 }
 
-/** The short form shown beside a menu entry on a Mac. */
-export function shortcutGlyph(href: string): string | null {
-  const hit = SHORTCUTS.find((s) => s.href === href);
-  return hit ? `⌃${hit.key.toUpperCase()}` : null;
-}
-
 /** True when the key press happened while typing somewhere. */
 export function isTypingTarget(el: { tagName?: string; isContentEditable?: boolean } | null): boolean {
   if (!el) return false;

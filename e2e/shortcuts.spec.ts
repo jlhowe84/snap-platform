@@ -14,7 +14,9 @@ test.describe("owner", () => {
     await page.goto("/tasks");
     const menu = page.getByRole("navigation", { name: "Main menu" });
     await expect(menu.getByRole("link", { name: /^Jobs/ })).toHaveAttribute("aria-keyshortcuts", "Control+J");
-    await expect(menu.getByRole("link", { name: /^Jobs/ })).toContainText("⌃J");
+    // The key shows on hover only, not in the menu itself.
+    await expect(menu.getByRole("link", { name: /^Jobs/ })).toHaveAttribute("title", "Jobs (Control+J)");
+    await expect(menu.getByRole("link", { name: /^Jobs/ })).toHaveText("Jobs");
     for (const [key, path] of [["j", "/jobs"], ["d", "/photo-days"], ["p", "/production"], ["m", "/support"], ["q", "/queue"], ["s", "/staffing"], [",", "/settings"]]) {
       await page.locator("body").press(`Control+${key}`);
       await expect(page, key).toHaveURL(new RegExp(`${path}(\\?.*)?$`));
