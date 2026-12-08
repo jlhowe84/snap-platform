@@ -60,12 +60,15 @@ export function TeamFields({
   sponsors,
   notes,
   canEdit,
+  shared,
 }: {
   action: (form: FormData) => Promise<void>;
   graphicName: string;
   sponsors: string;
   notes: string;
   canEdit: boolean;
+  /** Linked to a team on the league's schedule: the name and sponsor are the coordinator's too. */
+  shared: boolean;
 }) {
   const dirty = useRef(false);
   const [saved, setSaved] = useState(false);
@@ -96,6 +99,7 @@ export function TeamFields({
         Notes
         <input name="notes" defaultValue={notes} maxLength={2000} disabled={!canEdit} className={field} />
       </label>
+      {!shared && <p className="text-xs text-muted print:hidden">No matching team on the league&apos;s schedule, so the name and sponsors are kept here only.</p>}
       <p aria-live="polite" className="h-4 text-xs text-ok print:hidden">
         {saved ? "Saved" : ""}
       </p>

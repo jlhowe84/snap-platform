@@ -2345,6 +2345,44 @@ select t.works($$insert into public.tasks (company_id, title, assignee_id) selec
 reset role;
 select t.count_is($$select count(*) from public.notices n join t.who w on w.id = n.profile_id where w.name = 'crew'$$, 0, 'crew get no notices');
 select t.count_is($$select count(*) from public.notices n where not exists (select 1 from public.profile_roles r where r.profile_id = n.profile_id and r.role in ('owner', 'admin', 'office', 'support'))$$, 0, 'every notice belongs to someone in the office');
+-- The name on the team photo and the sponsor: one value on the schedule's
+-- team and the board's team, linked by name; locked for the coordinator once
+-- the composite is done.
+reset role;
+insert into public.teams (id, company_id, job_id, name, division, sponsor, source) values
+  ('70000000-0000-0000-0000-0000000000c1', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Comets', 'U9', 'Corner Deli', 'roster'),
+  ('70000000-0000-0000-0000-0000000000c2', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'AA', 'U11', null, 'roster'),
+  ('70000000-0000-0000-0000-0000000000c3', 'a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'AA', 'U12', null, 'roster');
+insert into public.job_comp_teams (company_id, job_id, name, in_captura, graphic_name) values
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'U9 - Comets', true, 'The Comets'),
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'AA', true, null),
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'U12-AA', true, null);
+select t.count_is($$select count(*) from public.job_comp_teams where name = 'U9 - Comets' and team_id = '70000000-0000-0000-0000-0000000000c1' and sponsors = 'Corner Deli'$$, 1, 'a board team finds its schedule team and takes its sponsor');
+select t.count_is($$select count(*) from public.teams where id = '70000000-0000-0000-0000-0000000000c1' and graphic_name = 'The Comets'$$, 1, 'a name typed on the board reaches the schedule team');
+select t.count_is($$select count(*) from public.job_comp_teams where name = 'AA' and team_id is not null$$, 0, 'a bare name shared by two divisions is not guessed at');
+select t.count_is($$select count(*) from public.job_comp_teams where name = 'U12-AA' and team_id = '70000000-0000-0000-0000-0000000000c3'$$, 1, 'division and name match whatever the punctuation');
+select t.login('coord');
+select t.works($$update public.teams set graphic_name = 'Comets 9U', sponsor = 'Corner Deli and Bakery' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'coordinator sets the name on the team photo and the sponsor');
+select t.fails($$update public.teams set names_locked_at = null, tc_number = '9' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'coordinator cannot touch the lock or the team card number');
+select t.fails($$insert into public.teams (company_id, job_id, name, source, names_locked_at) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Locked from birth', 'coordinator', now())$$, 'coordinator cannot add a team that is already locked');
+reset role;
+select t.count_is($$select count(*) from public.job_comp_teams where name = 'U9 - Comets' and graphic_name = 'Comets 9U' and sponsors = 'Corner Deli and Bakery'$$, 1, 'what the coordinator typed shows on the board');
+select t.login('support');
+select t.works($$update public.job_comp_teams set sponsors = 'Corner Deli', done_at = now(), done_by = (select id from t.who where name = 'support') where name = 'U9 - Comets'$$, 'support correct the sponsor and tick the team done');
+reset role;
+select t.count_is($$select count(*) from public.teams where id = '70000000-0000-0000-0000-0000000000c1' and sponsor = 'Corner Deli' and names_locked_at is not null$$, 1, 'the board''s change and the lock reach the schedule team');
+select t.login('coord');
+select t.fails($$update public.teams set graphic_name = 'Too late' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'coordinator cannot rename the team photo once the composite is done');
+select t.fails($$update public.teams set sponsor = 'Too late' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'coordinator cannot change the sponsor once the composite is done');
+select t.works($$update public.teams set coach_name = 'Sam Lee' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'coordinator can still change the coach');
+select t.login('office');
+select t.works($$update public.teams set graphic_name = 'Comets' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'the office can change a locked name');
+select t.works($$update public.job_comp_teams set done_at = null, done_by = null where name = 'U9 - Comets'$$, 'the office takes the tick back');
+select t.login('coord');
+select t.works($$update public.teams set graphic_name = 'Comets!' where id = '70000000-0000-0000-0000-0000000000c1'$$, 'with the tick gone the coordinator can change the name again');
+select t.works($$update public.teams set division = 'U13' where id = '70000000-0000-0000-0000-0000000000c3'$$, 'coordinator moves a team to another division');
+reset role;
+select t.count_is($$select count(*) from public.job_comp_teams where name = 'U9 - Comets' and graphic_name = 'Comets!'$$, 1, 'the board shows the coordinator''s later change');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

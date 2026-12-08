@@ -47,6 +47,15 @@ test("helper lists the team folders and the office works the Teams board", async
     ).error,
   ).toBeNull();
   await db.from("job_comp_boards").insert({ job_id: JOB, company_id: COMPANY_ID, captura_at: new Date().toISOString() });
+  // The league's schedule files the same teams as a short name in a division, and holds a sponsor already.
+  expect(
+    (
+      await db.from("teams").insert([
+        { company_id: COMPANY_ID, job_id: JOB, name: "Blue", division: "U10", source: "roster" },
+        { company_id: COMPANY_ID, job_id: JOB, name: "Green", division: "U8", sponsor: "Corner Deli", source: "roster" },
+      ])
+    ).error,
+  ).toBeNull();
 
   const root = mkdtempSync(join(tmpdir(), "snap-teams-"));
   const teams = join(root, "PHOTOS", FOLDER, "TEAMS");
@@ -110,6 +119,8 @@ test("helper lists the team folders and the office works the Teams board", async
   expect((await db.from("job_comp_images").select("name").eq("job_id", JOB)).data).toEqual([{ name: "U8 Green.jpg" }]);
 
   // 3. A sponsor is typed and kept; a team is ticked done in the person's name.
+  //    The sponsor the schedule held is already on the board, and the board's change goes back to the schedule.
+  await expect(green.getByLabel("Sponsors")).toHaveValue("Corner Deli");
   await green.getByLabel("Sponsors").fill("Main Street Pizza");
   await green.getByLabel("Notes").click();
   await expect.poll(async () => (await db.from("job_comp_teams").select("sponsors").eq("job_id", JOB).eq("name", "U8 Green").single()).data?.sponsors).toBe("Main Street Pizza");
@@ -126,6 +137,17 @@ test("helper lists the team folders and the office works the Teams board", async
   const { data: row } = await db.from("job_comp_teams").select("sponsors, done_at, cutouts").eq("job_id", JOB).eq("name", "U8 Green").single();
   expect(row).toMatchObject({ sponsors: "Main Street Pizza", cutouts: 1 });
   expect(row?.done_at).not.toBeNull();
+
+  expect((await db.from("teams").select("sponsor, names_locked_at").eq("job_id", JOB).eq("name", "Green").single()).data).toMatchObject({ sponsor: "Main Street Pizza" });
+
+  //    The name on the team photo is typed on the picture day schedule in the portal and shows on the board.
+  await page.goto(`/portal/${JOB}/schedule`);
+  const blueRow = page.getByRole("listitem").filter({ has: page.locator('input[name="name"][value="Blue"]') });
+  await blueRow.getByRole("textbox", { name: "Name on team photo" }).fill("Blue Thunder");
+  await blueRow.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db.from("job_comp_teams").select("graphic_name").eq("job_id", JOB).eq("name", "U10 Blue").single()).data?.graphic_name).toBe("Blue Thunder");
+  await page.goto(`/production/${JOB}/teams`);
+  await expect(blue.getByLabel("Graphic name")).toHaveValue("Blue Thunder");
 
   // 4. The filter and the Production board's card.
   await page.getByRole("link", { name: /To check 1/ }).click();

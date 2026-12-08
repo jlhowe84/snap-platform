@@ -18,7 +18,8 @@ const Team = z.object({
   name: z.string().trim().min(1).max(120),
   division: opt(80),
   coach_name: opt(120),
-  sponsor: opt(160),
+  sponsor: opt(500),
+  graphic_name: opt(200),
   player_count: z.preprocess(blank, z.coerce.number().int().min(0).max(500).optional()),
   tc_number: opt(20),
 });
@@ -81,11 +82,13 @@ export async function updateTeam(jobId: string, dayId: string | null, teamId: st
       division: team.division ?? null,
       coach_name: team.coach_name ?? null,
       sponsor: team.sponsor ?? null,
+      graphic_name: team.graphic_name ?? null,
       player_count: team.player_count ?? null,
       ...(ctx.office ? { tc_number: tc_number ?? null } : {}),
     })
     .eq("id", teamId)
     .eq("job_id", jobId);
+  if (error?.message.includes("team photo names are locked")) back(jobId, dayId, "That team's photo is already finished, so its name and sponsor can no longer be changed here. Send us a message and we will change it.");
   if (error) back(jobId, dayId, error.code === "23505" ? "Another team already has that name." : "The team could not be saved.");
   back(jobId, dayId);
 }

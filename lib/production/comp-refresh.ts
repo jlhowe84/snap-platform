@@ -14,8 +14,10 @@ type Admin = ReturnType<typeof createAdminClient>;
 const key = (name: string) => name.trim().toLowerCase();
 
 /** A row nobody has touched and nothing points to any more. */
-function isEmpty(r: { in_captura: boolean; cutouts: number | null; files: unknown; graphic_name: string | null; sponsors: string | null; notes: string | null; done_at: string | null }) {
-  return !r.in_captura && r.cutouts == null && !filesOf(r.files).length && !r.graphic_name && !r.sponsors && !r.notes && !r.done_at;
+function isEmpty(r: { in_captura: boolean; cutouts: number | null; files: unknown; graphic_name: string | null; sponsors: string | null; notes: string | null; done_at: string | null; team_id: string | null }) {
+  // A linked team's name and sponsor live on the schedule's team, so they do not hold this row.
+  const typed = r.team_id ? false : !!r.graphic_name || !!r.sponsors;
+  return !r.in_captura && r.cutouts == null && !filesOf(r.files).length && !typed && !r.notes && !r.done_at;
 }
 
 /** Captura counts never read, or read more than half an hour ago. */
@@ -23,7 +25,7 @@ export function countsAreStale(capturaAt: string | null) {
   return !capturaAt || Date.now() - Date.parse(capturaAt) > 30 * 60_000;
 }
 
-const ROW = "id, name, in_captura, cutouts, files, graphic_name, sponsors, notes, done_at, done_by";
+const ROW = "id, name, in_captura, cutouts, files, graphic_name, sponsors, notes, done_at, done_by, team_id";
 
 /**
  * Reads the job's gallery from Captura and writes each team's counts. Returns
@@ -50,12 +52,8 @@ export async function refreshCompCounts(companyId: string, jobId: string): Promi
     return fail("Captura did not answer. The counts shown are from the last read.");
   }
 
-  const [{ data: before }, { data: planned }] = await Promise.all([
-    admin.from("job_comp_teams").select(ROW).eq("job_id", jobId).limit(2000),
-    admin.from("teams").select("name, sponsor").eq("job_id", jobId).not("sponsor", "is", null).limit(2000),
-  ]);
+  const { data: before } = await admin.from("job_comp_teams").select(ROW).eq("job_id", jobId).limit(2000);
   const had = new Map((before ?? []).map((r) => [key(r.name), r]));
-  const sponsorOf = new Map((planned ?? []).map((t) => [key(t.name), t.sponsor?.trim() || null]));
   const seen = new Set<string>();
   for (const t of teams) {
     const k = key(t.name);
@@ -63,8 +61,8 @@ export async function refreshCompCounts(companyId: string, jobId: string): Promi
     const row = had.get(k);
     const counts = { in_captura: true, captura_group: t.group || null, players: t.players, coaches: t.coaches, expected: t.expected, no_pose: t.noPose, duplicates: t.duplicates };
     if (row) await admin.from("job_comp_teams").update(counts).eq("id", row.id);
-    // A sponsor captured in planning fills the field once; people's typing is never overwritten.
-    else await admin.from("job_comp_teams").insert({ ...counts, company_id: companyId, job_id: jobId, name: t.name, sponsors: sponsorOf.get(k) ?? null });
+    // The database links a new team to its team on the schedule, and with it the name on the team photo and the sponsor.
+    else await admin.from("job_comp_teams").insert({ ...counts, company_id: companyId, job_id: jobId, name: t.name });
   }
   for (const r of before ?? []) {
     if (seen.has(key(r.name))) continue;

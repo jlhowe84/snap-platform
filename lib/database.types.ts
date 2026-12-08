@@ -2525,6 +2525,7 @@ export type Database = {
           notes: string | null
           players: number | null
           sponsors: string | null
+          team_id: string | null
         }
         Insert: {
           captura_group?: string | null
@@ -2546,6 +2547,7 @@ export type Database = {
           notes?: string | null
           players?: number | null
           sponsors?: string | null
+          team_id?: string | null
         }
         Update: {
           captura_group?: string | null
@@ -2567,6 +2569,7 @@ export type Database = {
           notes?: string | null
           players?: number | null
           sponsors?: string | null
+          team_id?: string | null
         }
         Relationships: [
           {
@@ -6250,9 +6253,11 @@ export type Database = {
           company_id: string
           created_at: string
           division: string | null
+          graphic_name: string | null
           id: string
           job_id: string
           name: string
+          names_locked_at: string | null
           player_count: number | null
           roster_group: string | null
           source: string
@@ -6266,9 +6271,11 @@ export type Database = {
           company_id: string
           created_at?: string
           division?: string | null
+          graphic_name?: string | null
           id?: string
           job_id: string
           name: string
+          names_locked_at?: string | null
           player_count?: number | null
           roster_group?: string | null
           source?: string
@@ -6282,9 +6289,11 @@ export type Database = {
           company_id?: string
           created_at?: string
           division?: string | null
+          graphic_name?: string | null
           id?: string
           job_id?: string
           name?: string
+          names_locked_at?: string | null
           player_count?: number | null
           roster_group?: string | null
           source?: string
