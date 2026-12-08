@@ -57,6 +57,23 @@ test("offer to signed agreement to complete schedule", async ({ browser }) => {
   }
   await expect(portal.getByText("U10 Lions has no time slot.")).toBeVisible();
 
+  // Coordinator: says how a team's name should read on its team photo.
+  const lions = portal.getByRole("listitem").filter({ has: portal.locator('input[name="name"][value="U10 Lions"]') });
+  const tigers = portal.getByRole("listitem").filter({ has: portal.locator('input[name="name"][value="U12 Tigers"]') });
+  await lions.getByRole("textbox", { name: "Name on team photo" }).fill("Lions 10U");
+  await lions.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db.from("teams").select("graphic_name").eq("job_id", job!.id).eq("name", "U10 Lions").single()).data?.graphic_name).toBe("Lions 10U");
+  // Once a team's photo is finished, its name and sponsor show as locked, not as fields; the rest of the row still saves.
+  await db.from("teams").update({ sponsor: "Corner Deli", names_locked_at: new Date().toISOString() }).eq("job_id", job!.id).eq("name", "U12 Tigers");
+  await portal.reload();
+  await expect(tigers.getByRole("textbox", { name: "Name on team photo" })).toHaveCount(0);
+  await expect(tigers.getByLabel(/Sponsor: Corner Deli\. Locked/).filter({ visible: true })).toHaveCount(1);
+  await expect(lions.getByRole("textbox", { name: "Name on team photo" })).toHaveValue("Lions 10U");
+  if (process.env.E2E_SHOTS) await portal.screenshot({ path: `${process.env.E2E_SHOTS}/locked-fields.png`, fullPage: true });
+  await tigers.getByRole("textbox", { name: "Coach" }).fill("Sam Lee");
+  await tigers.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db.from("teams").select("coach_name, sponsor").eq("job_id", job!.id).eq("name", "U12 Tigers").single()).data).toEqual({ coach_name: "Sam Lee", sponsor: "Corner Deli" });
+
   // Coordinator: place every team, then submit. The schedule is complete.
   await portal.getByRole("button", { name: /Place the 2 remaining teams/ }).click();
   await expect(portal.getByText("has no time slot")).toHaveCount(0);
