@@ -22,6 +22,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # The helper tests make a real composite and its web-size copy, as the iMac does with Pillow.
+      - run: python3 -m pip install --user pillow
       - name: Unit tests
         run: npm test
       - name: Start and load the local database
