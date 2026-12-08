@@ -6,13 +6,15 @@ import { useEffect, useState } from "react";
 import { NavIcon } from "./nav-icon";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { activeHref, type MenuGroup, type MenuItem } from "@/lib/menu";
+import { shortcutGlyph, shortcutLabel } from "@/lib/shortcuts";
+import { useIsMac } from "./shortcuts";
 
-function Badge({ n, active }: { n?: number; active: boolean }) {
+function Badge({ n, active, tight }: { n?: number; active: boolean; tight?: boolean }) {
   if (!n) return null;
   return (
     <span
       className={
-        "ml-auto rounded-full px-1.5 text-xs font-semibold " + (active ? "bg-accent-ink/20" : "bg-accent text-accent-ink")
+        (tight ? "" : "ml-auto ") + "rounded-full px-1.5 text-xs font-semibold " + (active ? "bg-accent-ink/20" : "bg-accent text-accent-ink")
       }
     >
       {n}
@@ -20,11 +22,25 @@ function Badge({ n, active }: { n?: number; active: boolean }) {
   );
 }
 
-function Row({ item, active, onNavigate }: { item: MenuItem; active: boolean; onNavigate?: () => void }) {
+function Row({
+  item,
+  active,
+  onNavigate,
+  mac,
+}: {
+  item: MenuItem;
+  active: boolean;
+  onNavigate?: () => void;
+  /** Set on the wide-screen menu only, where there is a keyboard: shows the page's shortcut. */
+  mac?: boolean | null;
+}) {
+  const keys = mac == null ? null : shortcutLabel(item.href, mac);
   return (
     <Link
       href={item.href}
       onClick={onNavigate}
+      title={keys ? `${item.label} (${keys})` : undefined}
+      aria-keyshortcuts={keys ?? undefined}
       aria-current={active ? "page" : undefined}
       className={
         "flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors " +
@@ -33,12 +49,27 @@ function Row({ item, active, onNavigate }: { item: MenuItem; active: boolean; on
     >
       <NavIcon href={item.href} />
       {item.label}
-      <Badge n={item.badge} active={active} />
+      {keys && mac && (
+        <kbd aria-hidden className={"ml-auto font-sans text-[0.7rem] font-normal tracking-wide " + (active ? "opacity-70" : "text-muted/60")}>
+          {shortcutGlyph(item.href)}
+        </kbd>
+      )}
+      <Badge n={item.badge} active={active} tight={!!(keys && mac)} />
     </Link>
   );
 }
 
-function Groups({ groups, active, onNavigate }: { groups: MenuGroup[]; active: string | null; onNavigate?: () => void }) {
+function Groups({
+  groups,
+  active,
+  onNavigate,
+  mac,
+}: {
+  groups: MenuGroup[];
+  active: string | null;
+  onNavigate?: () => void;
+  mac?: boolean | null;
+}) {
   return (
     <>
       {groups.map((g) => (
@@ -46,7 +77,7 @@ function Groups({ groups, active, onNavigate }: { groups: MenuGroup[]; active: s
           <p className="mb-1 px-3 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-muted/70">{g.label}</p>
           <div className="flex flex-col gap-0.5">
             {g.items.map((i) => (
-              <Row key={i.href} item={i} active={active === i.href} onNavigate={onNavigate} />
+              <Row key={i.href} item={i} active={active === i.href} onNavigate={onNavigate} mac={mac} />
             ))}
           </div>
         </div>
@@ -59,9 +90,10 @@ function Groups({ groups, active, onNavigate }: { groups: MenuGroup[]; active: s
 export function SideMenu({ groups }: { groups: MenuGroup[] }) {
   const path = usePathname();
   const active = activeHref(path, groups.flatMap((g) => g.items.map((i) => i.href)));
+  const mac = useIsMac();
   return (
     <nav aria-label="Main menu" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-      <Groups groups={groups} active={active} />
+      <Groups groups={groups} active={active} mac={mac} />
     </nav>
   );
 }

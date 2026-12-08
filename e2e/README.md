@@ -23,6 +23,7 @@ Needs Docker and `psql`. `scripts/e2e-db.sh` starts Supabase from
 | `copy-block-path` | The owner writes the gallery welcome message as a copy block and chooses it for a production step; the job's step shows it filled in and copies only once the coupon code and expiry date are set |
 | `help-path` | A parent books a makeup on a phone, gets the confirmation, cancels |
 | `test-set` | A finished support conversation is added to the agent test set; a run refuses cleanly with no Claude key |
+| `shortcuts` | Control and a letter opens each main page on a Mac (Ctrl, Alt and the letter elsewhere); nothing happens while typing or for a page outside the person's menu |
 | `smoke` | Signed-out visitors go to sign in; the main staff pages load |
 
 **Mail.** `fake-gmail.ts` stands in for Google on 127.0.0.1:3199. Setup stores
