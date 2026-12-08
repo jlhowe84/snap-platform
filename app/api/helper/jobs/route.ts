@@ -22,12 +22,13 @@ export async function GET(request: NextRequest) {
       .in("status", ["in_production", "at_lab", "delivered"])
       .limit(1000),
     admin.from("job_folder_evidence").select("job_id, import_done_at, upload_done_at").eq("company_id", device.company_id),
-    // Jobs whose team QA step is still open: the helper checks their cut-out folders.
+    // Jobs whose team QA step is still open: the helper checks their cut-out
+    // folders. Jobs whose Team composites step is open: it lists their folders.
     admin
       .from("tasks")
       .select("job_id, playbook_steps!inner(panel)")
       .eq("company_id", device.company_id)
-      .eq("playbook_steps.panel", "team_qa")
+      .in("playbook_steps.panel", ["team_qa", "comp_board"])
       .in("status", ["todo", "in_progress", "waiting"])
       .limit(1000),
   ]);
@@ -38,7 +39,8 @@ export async function GET(request: NextRequest) {
     {
       connectedAt: device.created_at,
       today: todayIn(company?.time_zone ?? "America/New_York"),
-      qa: new Set((qaTasks ?? []).map((t) => t.job_id).filter((id): id is string => !!id)),
+      qa: new Set((qaTasks ?? []).filter((t) => t.playbook_steps.panel === "team_qa").map((t) => t.job_id).filter((id): id is string => !!id)),
+      teams: new Set((qaTasks ?? []).filter((t) => t.playbook_steps.panel === "comp_board").map((t) => t.job_id).filter((id): id is string => !!id)),
     },
   );
   await admin.from("helper_devices").update({ last_seen_at: new Date().toISOString() }).eq("id", device.id);

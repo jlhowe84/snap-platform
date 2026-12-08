@@ -12,6 +12,7 @@ import { buildJobView, type ViewRow, type ViewStep, type ViewTask } from "@/lib/
 import { FoldersCard } from "../../jobs/[id]/folders-card";
 import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../actions";
 import { TeamQa, type TeamQaCheck, type TeamQaFinding } from "./team-qa";
+import { CompPanel, type CompPanelData } from "./comp-panel";
 
 export const metadata: Metadata = { title: "Job production" };
 
@@ -38,7 +39,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     .maybeSingle();
   if (!job) notFound();
 
-  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }] = await Promise.all([
+  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams }] = await Promise.all([
     supabase
       .from("tasks")
       .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind))")
@@ -67,7 +68,10 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
       .order("team")
       .order("detail")
       .limit(2000),
+    supabase.from("job_comp_boards").select("folder_at, unmatched").eq("job_id", id).maybeSingle(),
+    supabase.from("job_comp_teams").select("name, expected, cutouts, files, done_at").eq("job_id", id).limit(2000),
   ]);
+  const comp: CompPanelData = { teams: compTeams ?? [], folderAt: compBoard?.folder_at ?? null, unmatched: compBoard?.unmatched ?? [] };
 
   const tasks: ViewTask[] = (taskRows ?? []).map((t) => ({
     id: t.id,
@@ -189,6 +193,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
                         when={when}
                         canWork={working || job.status === "at_lab"}
                         qa={r.task.panel === "team_qa" ? { check: qaCheck ?? null, findings: qaRows ?? [] } : null}
+                        comp={r.task.panel === "comp_board" ? comp : null}
                       />
                     ))}
                     {g.skipped.map((s) => (
@@ -256,6 +261,7 @@ function StepRow({
   when,
   canWork,
   qa,
+  comp,
 }: {
   jobId: string;
   row: ViewRow;
@@ -265,6 +271,8 @@ function StepRow({
   canWork: boolean;
   /** The team folder check, on the step it belongs to. */
   qa: { check: TeamQaCheck | null; findings: TeamQaFinding[] } | null;
+  /** The Teams board's summary, on the step it belongs to. */
+  comp: CompPanelData | null;
 }) {
   const owner = t.assignee_id ? (nameOf.get(t.assignee_id) ?? "Someone") : "No one yet";
   const rule = evidenceKind(t.rule);
@@ -295,6 +303,7 @@ function StepRow({
           {ticked && <p className="mt-0.5 text-xs text-ok">{ticked}</p>}
           {state !== "done" && rule && <p className="mt-0.5 text-xs text-muted">Ticks itself when {EVIDENCE_WHEN[rule]}.</p>}
           {t.notes && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-xs">{t.notes}</p>}
+          {comp && <CompPanel jobId={jobId} data={comp} when={when} />}
           {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} />}
           {canWork && (
             <details className="mt-2">

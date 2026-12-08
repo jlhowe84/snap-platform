@@ -30,6 +30,26 @@ page shows the NAS session's originals and `FINAL JPEGS` separately (Josh,
 2026-11-30); older versions sent one total for the whole folder. The job page shows both, and the
 production board shows them on each card.
 
+## Teams board listing (from version 1.4.0)
+
+For each job whose team QA or Team Composites step is open on the platform,
+the helper lists the job's `TEAMS` folder on the NAS once a minute:
+
+- how many cut-out PNGs each folder in `TEAMS/PNG` holds, and
+- the names and save times of the finished composites in `TEAMS/JPEG` (a file
+  is listed once it has not been written to for 15 seconds).
+
+It reads only and sends names and counts, never images. It sends again only
+when something changed, and otherwise every 10 minutes. The platform shows
+the result on the job's Teams board (`/production/<job>/teams`), beside the
+counts it reads from Captura. A composite must be named after its team
+(`<team>.jpg`, a split team's second file `<team>_2.jpg`); any other name is
+shown on the board as matching no team.
+
+`install` sets up a second scheduled run for this (`com.snapphoto.snap-helper-teams`,
+every minute), so after replacing the script with 1.4.0 run `install` once more.
+`python3 snap-helper.py teams --dry-run` prints what would be sent.
+
 ## Team folder QA (from version 1.3.0)
 
 After the counts are sent, the helper checks the team cut-out folders of each

@@ -2015,6 +2015,42 @@ select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'another c
 select t.login('anon');
 select t.fails($$select count(*) from public.job_team_qa$$, 'anonymous visitors cannot read the team QA check');
 select t.fails($$select count(*) from public.job_qa_findings$$, 'anonymous visitors cannot read QA findings');
+-- Teams board: the server writes counts and file names; the desk roles read
+-- them and may change only the typed fields and the done tick.
+reset role;
+insert into public.job_comp_boards (job_id, company_id, folder, unmatched) values
+  ('40000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', '27 Job A1', '[{"name": "Stray.jpg", "saved_at": "2026-12-08T15:00:00Z"}]');
+insert into public.job_comp_teams (company_id, job_id, name, in_captura, players, coaches, expected, cutouts) values
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'U10 Blue', true, 12, 2, 14, 15),
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'U8 Red', true, 9, 1, 10, 10);
+select t.works($$update public.playbook_steps set panel = 'comp_board' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry'$$, 'a step can carry the Teams board');
+update public.playbook_steps set panel = null where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry';
+select t.login('office');
+select t.count_is($$select count(*) from public.job_comp_teams$$, 2, 'the office reads the Teams board');
+select t.count_is($$select count(*) from public.job_comp_boards$$, 1, 'the office reads the board''s folder check');
+select t.works($$update public.job_comp_teams set done_at = now(), done_by = (select id from t.who where name = 'office'), sponsors = 'Main Street Pizza' where name = 'U8 Red'$$, 'the office ticks a team done and types a sponsor');
+select t.fails($$update public.job_comp_teams set done_by = (select id from t.who where name = 'owner') where name = 'U8 Red'$$, 'a team cannot be ticked done in another person''s name');
+select t.fails($$update public.job_comp_teams set cutouts = 14 where name = 'U10 Blue'$$, 'the office cannot rewrite a count');
+select t.fails($$update public.job_comp_teams set name = 'Renamed' where name = 'U10 Blue'$$, 'the office cannot rename a team');
+select t.fails($$insert into public.job_comp_teams (company_id, job_id, name) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', 'Made up')$$, 'nobody signed in adds a team');
+select t.fails($$delete from public.job_comp_teams$$, 'nobody signed in deletes a team');
+select t.fails($$update public.job_comp_boards set unmatched = '[]'$$, 'nobody signed in writes the folder check');
+select t.login('support');
+select t.count_is($$select count(*) from public.job_comp_teams where done_at is not null$$, 1, 'support read the Teams board');
+select t.works($$update public.job_comp_teams set notes = 'Coach asked for the sponsor logo' where name = 'U10 Blue'$$, 'support type a note on a team');
+select t.login('crew');
+select t.count_is($$select count(*) from public.job_comp_teams$$, 0, 'crew do not read the Teams board');
+select t.count_is($$select count(*) from public.job_comp_boards$$, 0, 'crew do not read the folder check');
+select t.count_is($$with u as (update public.job_comp_teams set done_at = now() returning 1) select count(*) from u$$, 0, 'crew cannot tick a team done');
+select t.login('coord');
+select t.count_is($$select count(*) from public.job_comp_teams$$, 0, 'coordinators do not read the Teams board');
+select t.count_is($$select count(*) from public.job_comp_boards$$, 0, 'coordinators do not read the folder check');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.job_comp_teams$$, 0, 'another company sees no Teams board');
+select t.count_is($$select count(*) from public.job_comp_boards$$, 0, 'another company sees no folder check');
+select t.login('anon');
+select t.fails($$select count(*) from public.job_comp_teams$$, 'anonymous visitors cannot read the Teams board');
+select t.fails($$select count(*) from public.job_comp_boards$$, 'anonymous visitors cannot read the folder check');
 -- ---------------------------------------------------------------------------
 -- Notion sync: the server job adds rows; office reads and decides changes.
 -- ---------------------------------------------------------------------------
