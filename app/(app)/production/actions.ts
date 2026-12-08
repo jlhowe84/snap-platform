@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { OFFICE_ROLES, requireStaff } from "@/lib/auth";
+import { DESK_ROLES, OFFICE_ROLES, requireStaff } from "@/lib/auth";
+import { refreshCompCounts } from "@/lib/production/comp-refresh";
 import { createClient } from "@/lib/supabase/server";
 
 // Production board actions, written as the signed-in person. The database
@@ -91,4 +92,58 @@ export async function setFindingResolved(jobId: string, findingId: string, resol
     .eq("job_id", jobId);
   revalidatePath("/production");
   revalidatePath(`/production/${jobId}`);
+}
+
+/** Tick one team's composite done on the Teams board, or put it back. */
+export async function setTeamDone(jobId: string, teamId: string, done: boolean) {
+  const viewer = await requireStaff(DESK_ROLES);
+  if (!z.uuid().safeParse(jobId).success || !z.uuid().safeParse(teamId).success) return;
+  const supabase = await createClient();
+  await supabase
+    .from("job_comp_teams")
+    .update(done ? { done_at: new Date().toISOString(), done_by: viewer.id } : { done_at: null, done_by: null })
+    .eq("id", teamId)
+    .eq("job_id", jobId);
+  revalidatePath("/production");
+  revalidatePath(`/production/${jobId}`);
+  revalidatePath(`/production/${jobId}/teams`);
+}
+
+const TeamFields = z.object({
+  graphic_name: z.string().trim().max(200),
+  sponsors: z.string().trim().max(500),
+  notes: z.string().trim().max(2000),
+});
+
+/** Save what people type on a team's row: the name on the composite, sponsors, notes. */
+export async function saveTeamFields(jobId: string, teamId: string, form: FormData) {
+  await requireStaff(DESK_ROLES);
+  if (!z.uuid().safeParse(jobId).success || !z.uuid().safeParse(teamId).success) return;
+  const parsed = TeamFields.safeParse({
+    graphic_name: form.get("graphic_name") ?? "",
+    sponsors: form.get("sponsors") ?? "",
+    notes: form.get("notes") ?? "",
+  });
+  if (!parsed.success) return;
+  const supabase = await createClient();
+  await supabase
+    .from("job_comp_teams")
+    .update({ graphic_name: parsed.data.graphic_name || null, sponsors: parsed.data.sponsors || null, notes: parsed.data.notes || null })
+    .eq("id", teamId)
+    .eq("job_id", jobId);
+  revalidatePath(`/production/${jobId}/teams`);
+}
+
+/** Read the job's teams from Captura again. */
+export async function refreshTeamCounts(jobId: string) {
+  const viewer = await requireStaff(DESK_ROLES);
+  if (!z.uuid().safeParse(jobId).success) return;
+  // The job must be one this person can see; the read itself runs as the server.
+  const supabase = await createClient();
+  const { data: job } = await supabase.from("jobs").select("id").eq("id", jobId).maybeSingle();
+  if (!job) return;
+  await refreshCompCounts(viewer.companyId, jobId);
+  revalidatePath("/production");
+  revalidatePath(`/production/${jobId}`);
+  revalidatePath(`/production/${jobId}/teams`);
 }

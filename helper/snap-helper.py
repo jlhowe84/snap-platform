@@ -4,7 +4,8 @@
     python3 snap-helper.py setup URL         # save the platform address and this computer's key
     python3 snap-helper.py run [--dry-run]   # one check: make folders, count, report, then team QA
     python3 snap-helper.py qa [--dry-run]    # only the team folder QA; --dry-run changes and sends nothing
-    python3 snap-helper.py install [MINUTES] # run every MINUTES (default 5) via launchd
+    python3 snap-helper.py teams [--dry-run] # only the Teams board listing; --dry-run sends nothing
+    python3 snap-helper.py install [MINUTES] # run every MINUTES (default 5) via launchd, and the listing every minute
     python3 snap-helper.py status
     python3 snap-helper.py uninstall
 
@@ -29,9 +30,17 @@ Each run asks the platform which jobs to look at, then:
    sheet (sheetNN.jpg and one PDF) into TEAMS/QA when Pillow is installed; and
    sends the platform the list. It runs again when the files change.
 
+5. Teams board listing, every minute, for each job whose team QA or Team
+   composites step is open: how many cut-outs each folder in TEAMS/PNG holds
+   and the names of the finished composites in TEAMS/JPEG (a file counts once
+   it has not been written to for 15 seconds). It reads only; it changes
+   nothing on the NAS. It sends again only when something changed, and
+   otherwise every 10 minutes so the board can say the folder was checked.
+
 It never sends images, file contents or passwords. The QA list carries team
 names and the cut-out file names it is about (which hold people's names);
-nothing else sends a file name.
+the Teams board listing carries team folder names and composite file names
+(team names). Nothing else sends a file name.
 
 A check that is still going after 4 minutes (SNAP_HELPER_TIME_LIMIT seconds) is
 stopped, so one stuck check, for example on a NAS that stopped answering, can
@@ -62,12 +71,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 LABEL = "com.snapphoto.snap-helper"
+TEAMS_LABEL = "com.snapphoto.snap-helper-teams"
 OLD_LABEL = "com.snapphoto.job-folders"
 KEYCHAIN_SERVICE = "snap-platform-helper"
 JOB_TEMPLATE = "~Job_Folder_Template"
@@ -101,6 +112,10 @@ except ValueError:
 LOG_DIR = os.path.join(HOME, "Library", "Logs", "snap-helper")
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", LABEL + ".plist")
 OLD_PLIST = os.path.join(HOME, "Library", "LaunchAgents", OLD_LABEL + ".plist")
+TEAMS_PLIST = os.path.join(HOME, "Library", "LaunchAgents", TEAMS_LABEL + ".plist")
+# What the Teams board listing last sent, kept apart from state.json because
+# the two scheduled runs can overlap.
+TEAMS_STATE = os.path.join(os.path.dirname(STATE), "teams.json")
 
 
 def log(msg):
@@ -627,6 +642,96 @@ def qa(dry_run=False):
     return 1 if failed else 0
 
 
+# ---------- Teams board listing ----------
+
+JPEG_SETTLE = 15  # seconds without a write before a composite counts as saved
+TEAMS_RESEND = 600  # seconds after which an unchanged listing is sent again
+TEAMS_LIMIT = 50  # seconds one listing may take, so the next minute's can start
+
+
+def teams_listing(job_dir, now=None):
+    """(cut-outs per team folder or None when there is no TEAMS/PNG, finished composites in TEAMS/JPEG)."""
+    now = time.time() if now is None else now
+    scanned = qa_scan(job_dir)
+    teams = None if scanned is None else [{"name": t["name"], "cutouts": len(t["people"])} for t in scanned if safe_name(t["name"])]
+    files = []
+    teams_dir = find_child(job_dir, "teams")
+    jpeg = find_child(teams_dir, "jpeg") if teams_dir else None
+    if jpeg:
+        try:
+            names = sorted(os.listdir(jpeg), key=str.lower)
+        except OSError as e:
+            raise Unreadable("%s: %s" % (os.path.basename(jpeg), e.strerror or e))
+        for name in names:
+            if name.startswith(".") or not name.lower().endswith((".jpg", ".jpeg")) or len(name) > 255:
+                continue
+            try:
+                st = os.stat(os.path.join(jpeg, name))
+            except OSError:
+                continue
+            # Photoshop may still be writing it; it is listed at the next look.
+            if st.st_size == 0 or now - st.st_mtime < JPEG_SETTLE:
+                continue
+            saved = datetime.datetime.fromtimestamp(int(st.st_mtime), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            files.append({"name": name, "saved_at": saved})
+    return teams, files
+
+
+def teams(dry_run=False):
+    """The Teams board listing for every job the platform asks for. Reads only."""
+    if not platform_url() or not url_ok(platform_url()) or not helper_key():
+        return 1
+    if not os.path.isdir(NAS_PHOTOS):
+        return 0
+    try:
+        jobs = [j for j in call("GET", "/api/helper/jobs").get("jobs", []) if j.get("teams") and safe_name(j.get("folder", ""))]
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("teams listing: could not reach the platform: %s" % e)
+        return 1
+    state = read_json(TEAMS_STATE, {}) or {}
+    failed = False
+    for j in jobs:
+        job_dir = os.path.join(NAS_PHOTOS, j["folder"])
+        if not os.path.isdir(job_dir):
+            continue
+        try:
+            found, files = teams_listing(job_dir)
+            if found is None and not files:
+                continue
+            body = {"id": j["id"], "folder": j["folder"], "teams": found, "files": files}
+            if dry_run:
+                print(json.dumps(body, indent=1))
+                continue
+            sig = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
+            memo = state.get(j["id"]) or {}
+            if memo.get("sent") == sig and time.time() - float(memo.get("at", 0)) < TEAMS_RESEND:
+                continue
+            call("POST", "/api/helper/teams", {"version": VERSION, "job": body})
+            if memo.get("sent") != sig:
+                log("teams listing: %s, %s team folders, %s composites" % (j["folder"], len(found or []), len(files)))
+            state[j["id"]] = {"sent": sig, "at": time.time()}
+            write_json(TEAMS_STATE, state)
+        except (Unreadable, OSError, ValueError) as e:
+            # One job that cannot be read or sent never holds up the next.
+            failed = True
+            log("teams listing: could not list %s: %s" % (j["folder"], e))
+    return 1 if failed else 0
+
+
+def teams_run():
+    """What launchd starts every minute: one listing, stopped if it is still going when the next is due."""
+    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "teams"])
+    try:
+        return child.wait(timeout=TEAMS_LIMIT)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        log("STOPPED: the teams listing was still going after %s seconds" % TEAMS_LIMIT)
+        return 1
+    except KeyboardInterrupt:
+        child.kill()
+        return 130
+
+
 # ---------- one run ----------
 
 def doing(step):
@@ -832,15 +937,25 @@ def install(minutes=5):
     if r.returncode != 0:
         print("launchctl could not load " + PLIST)
         return 1
-    print("Installed: runs every %s minutes while the Mac is awake." % minutes)
+    # The Teams board listing has its own, quicker schedule, so a composite
+    # shows on the board about a minute after it is saved.
+    with open(TEAMS_PLIST, "w") as f:
+        f.write(plist.replace(LABEL, TEAMS_LABEL).replace("<string>run</string>", "<string>teams-run</string>")
+                .replace("<integer>%s</integer>" % (int(minutes) * 60), "<integer>60</integer>"))
+    subprocess.run(["launchctl", "bootout", "gui/%s/%s" % (uid, TEAMS_LABEL)], capture_output=True)
+    if subprocess.run(["launchctl", "bootstrap", "gui/" + uid, TEAMS_PLIST]).returncode != 0:
+        print("launchctl could not load " + TEAMS_PLIST + " (the Teams board listing will not run by itself)")
+    print("Installed: runs every %s minutes while the Mac is awake; the Teams board listing every minute." % minutes)
     print("Log: %s/snap-helper.log" % LOG_DIR)
     return 0
 
 
 def uninstall():
     subprocess.run(["launchctl", "bootout", "gui/%s/%s" % (os.getuid(), LABEL)], capture_output=True)
-    if os.path.exists(PLIST):
-        os.remove(PLIST)
+    subprocess.run(["launchctl", "bootout", "gui/%s/%s" % (os.getuid(), TEAMS_LABEL)], capture_output=True)
+    for path in (PLIST, TEAMS_PLIST):
+        if os.path.exists(path):
+            os.remove(path)
     print("Removed the scheduled run. No folders were touched.")
     return 0
 
@@ -848,6 +963,7 @@ def uninstall():
 def status():
     print("Version: " + VERSION)
     print("Scheduled run: %s" % ("installed" if os.path.exists(PLIST) else "not installed"))
+    print("Teams board listing: %s" % ("installed, every minute" if os.path.exists(TEAMS_PLIST) else "not installed (run install)"))
     print("Old job-folders check: %s" % ("STILL INSTALLED" if os.path.exists(OLD_PLIST) else "off"))
     print("Platform: %s" % (platform_url() or "NOT set (run setup)"))
     print("Key: %s" % ("found" if helper_key() else "NOT found"))
@@ -874,6 +990,10 @@ def main(argv):
         return check(dry_run="--dry-run" in argv)
     if cmd == "qa":  # also started by "run", after the check
         return qa(dry_run="--dry-run" in argv)
+    if cmd == "teams":  # the Teams board listing, once
+        return teams(dry_run="--dry-run" in argv)
+    if cmd == "teams-run":  # what launchd starts every minute
+        return teams_run()
     if cmd == "install":
         return install(argv[2] if len(argv) > 2 else 5)
     if cmd == "uninstall":

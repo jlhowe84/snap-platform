@@ -14,6 +14,7 @@ import { buildFeed, type FeedItem } from "@/lib/production/feed";
 import { evidenceKind } from "@/lib/production/evidence";
 import { evidenceLine } from "@/lib/helper/evidence";
 import { openCounts, qaLine } from "@/lib/helper/qa";
+import { compLine, summarize } from "@/lib/production/comp-board";
 import { loadBoard } from "@/lib/production/load";
 import { folderState, lateFolders, waitedLabel, type FolderState } from "@/lib/production/folder";
 import { finishTask, markDelivered, startProduction } from "./actions";
@@ -126,6 +127,11 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
         supabase.from("job_qa_findings").select("job_id, severity, resolved_at").in("job_id", working).is("resolved_at", null).in("severity", ["fix", "check"]).limit(5000),
       ])
     : [{ data: [] }, { data: [] }];
+  // The Teams board: how far each job's team composites are.
+  const { data: compRows } = working.length
+    ? await supabase.from("job_comp_teams").select("job_id, expected, cutouts, files, done_at").in("job_id", working).limit(10000)
+    : { data: [] };
+  const compLines = new Map(working.map((id) => [id, compLine(summarize((compRows ?? []).filter((t) => t.job_id === id)))]));
   const qaChecked = new Set((qaChecks ?? []).map((r) => r.job_id));
   const qaLines = new Map(working.map((id) => [id, qaLine(qaChecked.has(id), openCounts((qaOpen ?? []).filter((f) => f.job_id === id)))]));
   // A folder that never came is the first sign the helper has stopped.
@@ -276,6 +282,7 @@ export default async function ProductionPage({ searchParams }: PageProps<"/produ
                 owner={c.next?.assignee_id ? firstName(c.next.assignee_id) : null}
                 stuck={isStuck(c, stuckDays)}
                 qa={qaLines.get(c.job.id) ?? null}
+                teams={stage === "composites" ? (compLines.get(c.job.id) ?? null) : null}
               />
             ))}
           </Column>
@@ -417,6 +424,7 @@ function StageCard({
   owner,
   stuck,
   qa,
+  teams,
 }: {
   card: BoardCard;
   seen?: FolderSeen;
@@ -425,6 +433,8 @@ function StageCard({
   stuck: boolean;
   /** "QA: 3 to fix, 2 to check" from the helper's team folder check. */
   qa: string | null;
+  /** "Teams 12 of 21, 2 to check" from the Teams board, while the job is at Composites. */
+  teams: string | null;
 }) {
   const at = WORK_STAGES.indexOf((c.job.production_stage === "complete" ? WORK_STAGES.at(-1)! : (c.job.production_stage ?? WORK_STAGES[0])) as (typeof WORK_STAGES)[number]);
   return (
@@ -451,6 +461,7 @@ function StageCard({
           (folder.late ? <Pill tone="risk">No folder yet, {waitedLabel(folder.minutes)}</Pill> : <Pill>Folder: waiting for the iMac</Pill>)}
         {seen?.import_done_at && <Pill tone="ok">Imported</Pill>}
         {seen?.upload_done_at && <Pill tone="ok">On the NAS</Pill>}
+        {teams && <Pill tone={teams.includes("to check") ? "warn" : "info"}>{teams}</Pill>}
         {qa && <Pill tone={qa.includes("to fix") ? "risk" : qa.includes("to check") ? "warn" : "ok"}>{qa}</Pill>}
       </div>
       {c.total === 0 ? (

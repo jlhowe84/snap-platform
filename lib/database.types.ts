@@ -2228,6 +2228,149 @@ export type Database = {
           },
         ]
       }
+      job_comp_boards: {
+        Row: {
+          captura_at: string | null
+          captura_problem: string | null
+          company_id: string
+          device_id: string | null
+          folder: string | null
+          folder_at: string | null
+          job_id: string
+          unmatched: Json
+        }
+        Insert: {
+          captura_at?: string | null
+          captura_problem?: string | null
+          company_id: string
+          device_id?: string | null
+          folder?: string | null
+          folder_at?: string | null
+          job_id: string
+          unmatched?: Json
+        }
+        Update: {
+          captura_at?: string | null
+          captura_problem?: string | null
+          company_id?: string
+          device_id?: string | null
+          folder?: string | null
+          folder_at?: string | null
+          job_id?: string
+          unmatched?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_comp_boards_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_comp_boards_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "helper_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_comp_boards_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_comp_teams: {
+        Row: {
+          captura_group: string | null
+          coaches: number | null
+          company_id: string
+          created_at: string
+          cutouts: number | null
+          done_at: string | null
+          done_by: string | null
+          duplicates: Json
+          expected: number | null
+          files: Json
+          graphic_name: string | null
+          id: string
+          in_captura: boolean
+          job_id: string
+          name: string
+          no_pose: Json
+          notes: string | null
+          players: number | null
+          sponsors: string | null
+        }
+        Insert: {
+          captura_group?: string | null
+          coaches?: number | null
+          company_id: string
+          created_at?: string
+          cutouts?: number | null
+          done_at?: string | null
+          done_by?: string | null
+          duplicates?: Json
+          expected?: number | null
+          files?: Json
+          graphic_name?: string | null
+          id?: string
+          in_captura?: boolean
+          job_id: string
+          name: string
+          no_pose?: Json
+          notes?: string | null
+          players?: number | null
+          sponsors?: string | null
+        }
+        Update: {
+          captura_group?: string | null
+          coaches?: number | null
+          company_id?: string
+          created_at?: string
+          cutouts?: number | null
+          done_at?: string | null
+          done_by?: string | null
+          duplicates?: Json
+          expected?: number | null
+          files?: Json
+          graphic_name?: string | null
+          id?: string
+          in_captura?: boolean
+          job_id?: string
+          name?: string
+          no_pose?: Json
+          notes?: string | null
+          players?: number | null
+          sponsors?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_comp_teams_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_comp_teams_done_by_fkey"
+            columns: ["done_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_comp_teams_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_team_qa: {
         Row: {
           checked_at: string
