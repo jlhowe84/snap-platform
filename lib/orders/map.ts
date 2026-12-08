@@ -133,11 +133,22 @@ export type OrderRow = {
   buyer_key: string | null;
 };
 
+/**
+ * The orders inside a single-order answer. Captura wraps them in `orders`,
+ * with billTo on the wrapper; a bare order is taken as it is.
+ */
+export function singleOrders(answer: unknown): { orders: unknown[]; wrapper: unknown } {
+  const data = obj(answer);
+  const inner = arr(data.orders);
+  return { orders: inner.length > 0 ? inner : data.id !== undefined ? [data] : [], wrapper: data };
+}
+
 export type GalleryRow = { gallery_id: number; title: string | null };
 
 export type Mapped =
   | { kind: "order"; row: OrderRow; gallery: GalleryRow | null }
-  | { kind: "adjustment"; id: string | null; type: string }
+  // `reference` is the order the refund or chargeback was made against.
+  | { kind: "adjustment"; id: string | null; type: string; reference: number | null }
   | { kind: "skip"; reason: string };
 
 /**
@@ -148,7 +159,7 @@ export type Mapped =
 export function mapOrder(raw: unknown, companyId: string, timeZone: string, wrapper?: unknown): Mapped {
   const o = obj(raw);
   const type = str(o.orderType) ?? "";
-  if (ADJUSTMENT_TYPES.has(type)) return { kind: "adjustment", id: str(o.id), type };
+  if (ADJUSTMENT_TYPES.has(type)) return { kind: "adjustment", id: str(o.id), type, reference: id(o.referenceOrderID) };
   const orderId = id(o.id);
   if (orderId === null) return { kind: "skip", reason: "no order id" };
   const at = parseOrderTime(o.orderDate);
