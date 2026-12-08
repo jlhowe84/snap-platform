@@ -71,6 +71,31 @@ export async function saveTaskDetails(jobId: string, taskId: string, form: FormD
   refresh(jobId);
 }
 
+export type CouponDetailsState = { ok: boolean; message: string } | null;
+
+const CouponDetails = z.object({
+  coupon: z.preprocess(blank, z.string().trim().max(40).regex(/^[A-Za-z0-9_-]+$/).optional()),
+  expires_on: z.preprocess(blank, z.iso.date().optional()),
+});
+
+/** The job's coupon code and the day it stops working, as shown under a step with a copy block. */
+export async function saveCouponDetails(jobId: string, _prev: CouponDetailsState, form: FormData): Promise<CouponDetailsState> {
+  await requireStaff(OFFICE_ROLES);
+  const d = CouponDetails.safeParse({ coupon: form.get("coupon"), expires_on: form.get("expires_on") });
+  if (!z.uuid().safeParse(jobId).success || !d.success) {
+    return { ok: false, message: "A coupon code is letters and numbers only, up to 40, and the expiry needs a real date." };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("jobs")
+    .update({ coupon: d.data.coupon ? d.data.coupon.toUpperCase() : null, coupon_expires_on: d.data.expires_on ?? null })
+    .eq("id", jobId)
+    .select("id");
+  if (error || !data?.length) return { ok: false, message: "The coupon details could not be saved." };
+  refresh(jobId);
+  return { ok: true, message: "Saved." };
+}
+
 /** The lab's work for the job has been delivered. Only a job at the lab moves. */
 export async function markDelivered(jobId: string) {
   await requireStaff(OFFICE_ROLES);

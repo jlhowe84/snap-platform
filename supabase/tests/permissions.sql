@@ -264,6 +264,9 @@ insert into public.camera_bodies (company_id, serial, letter, model, kit_id) val
   ('a0000000-0000-0000-0000-00000000000a', '1111111', 'A', 'Test body', '92000000-0000-0000-0000-0000000000a1');
 
 -- Posing samples. Company A has a soccer gallery (two samples) and a hockey one; company B has one.
+insert into public.copy_blocks (id, company_id, name, body) values
+  ('95000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'Gallery welcome message', '<p>Use [COUPONCODE] by [DATE].</p>'),
+  ('95000000-0000-0000-0000-0000000000b1', 'b0000000-0000-0000-0000-00000000000b', 'Welcome', 'Use [COUPONCODE].');
 insert into public.posing_galleries (id, company_id, name, sports) values
   ('94000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'Soccer', '{Soccer}'),
   ('94000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-00000000000a', 'Hockey', '{Ice Hockey,Field Hockey}'),
@@ -361,6 +364,7 @@ declare
     array['kits',                  '2','2','2','2','0','0','0','1'],
     array['kit_checklist_items',   '2','2','2','2','0','0','0','0'],
     array['posing_galleries',      '2','2','2','2','0','0','0','1'],
+    array['copy_blocks',           '1','1','1','1','0','0','0','1'],
     array['posing_samples',        '3','3','3','3','0','0','0','1'],
     array['camera_bodies',         '1','1','1','1','0','0','0','0'],
     array['kit_checkouts',         '1','1','1','1','0','0','0','0'],
@@ -2383,6 +2387,36 @@ select t.works($$update public.teams set graphic_name = 'Comets!' where id = '70
 select t.works($$update public.teams set division = 'U13' where id = '70000000-0000-0000-0000-0000000000c3'$$, 'coordinator moves a team to another division');
 reset role;
 select t.count_is($$select count(*) from public.job_comp_teams where name = 'U9 - Comets' and graphic_name = 'Comets!'$$, 1, 'the board shows the coordinator''s later change');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Copy blocks: wording shown under a production step, kept by owner and admin
+-- ---------------------------------------------------------------------------
+select t.login('office');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', 'Office block', 'x')$$, 'the office cannot add a copy block');
+select t.count_is($$with u as (update public.copy_blocks set body = 'changed' returning 1) select count(*) from u$$, 0, 'the office cannot change a copy block');
+select t.count_is($$with d as (delete from public.copy_blocks returning 1) select count(*) from d$$, 0, 'the office cannot remove a copy block');
+select t.count_is($$with u as (update public.playbook_steps set copy_block_id = '95000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from u$$, 0, 'the office cannot choose a step''s copy block');
+select t.works($$update public.jobs set coupon = 'RIVER10', coupon_expires_on = '2027-01-15' where id = '40000000-0000-0000-0000-0000000000a1'$$, 'the office sets a job''s coupon code and expiry date');
+select t.login('support');
+select t.count_is($$with u as (update public.jobs set coupon_expires_on = '2027-02-01' where id = '40000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from u$$, 0, 'support cannot change a coupon''s expiry date');
+select t.login('crew');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', 'Crew block', 'x')$$, 'crew cannot add a copy block');
+select t.login('coord');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', 'Coord block', 'x')$$, 'a coordinator cannot add a copy block');
+select t.login('anon');
+select t.fails($$select count(*) from public.copy_blocks$$, 'anonymous visitors cannot read copy blocks');
+select t.login('admin');
+select t.works($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', 'Lab note', 'Order for [JOB]')$$, 'an admin adds a copy block');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', ' lab NOTE', 'x')$$, 'two copy blocks cannot share a name');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('a0000000-0000-0000-0000-00000000000a', 'Empty', '  ')$$, 'a copy block needs some wording');
+select t.fails($$insert into public.copy_blocks (company_id, name, body) values ('b0000000-0000-0000-0000-00000000000b', 'Sneaky', 'x')$$, 'an admin cannot add a copy block to another company');
+select t.works($$update public.playbook_steps set copy_block_id = '95000000-0000-0000-0000-0000000000a1' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry'$$, 'an admin shows a copy block under a step');
+select t.fails($$update public.playbook_steps set copy_block_id = '95000000-0000-0000-0000-0000000000b1' where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry'$$, 'a step cannot show another company''s copy block');
+select t.works($$update public.copy_blocks set body = '<p>[COUPONCODE] until [DATE]</p>' where id = '95000000-0000-0000-0000-0000000000a1'$$, 'an admin changes the wording');
+select t.login('owner');
+select t.count_is($$with d as (delete from public.copy_blocks where id = '95000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from d$$, 1, 'the owner removes a copy block');
+select t.count_is($$select count(*) from public.playbook_steps where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry' and copy_block_id is null$$, 1, 'and the step that showed it lets go');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

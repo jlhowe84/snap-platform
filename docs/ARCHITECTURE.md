@@ -366,6 +366,23 @@ the four marketing fields, and the welcome message, filled from the
 `{{coupon}}` slot). Nothing here calls Captura. A Notion re-import rewrites
 step tags, so re-tag the steps after one.
 
+## Copy blocks
+
+A copy block is wording the office copies out of a production step and pastes
+somewhere else, such as the gallery welcome message pasted into Captura. The
+wording is a row in `copy_blocks` (owner and admin write it at
+`/settings/copy-blocks`), never code. A step shows one through
+`playbook_steps.copy_block_id`, chosen on the step in Settings, so steps can be
+renamed, moved or added without a code change; this is separate from
+`playbook_steps.panel`, which names a panel built in code (`team_qa`,
+`comp_board`), and a step may have both. Fill-ins in square brackets
+(`[COUPONCODE]`, `[DATE]`, `[JOB]`, `[LEAGUE]`, listed in
+`lib/production/copy-block.ts`) are filled from the job on `/production/<job>`.
+The coupon code is `jobs.coupon`; its expiry is `jobs.coupon_expires_on`, set
+by a person and offered as `production.coupon_expiry_days` days from today.
+The Copy button stays off while a fill-in the block uses is empty. A new
+fill-in is one entry in `COPY_FIELDS` plus its value in `values()`.
+
 ## Notices
 
 Notices are for the office (owner, admin, office, support). Crew get none:
