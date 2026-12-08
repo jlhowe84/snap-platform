@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth";
 import { safeNext } from "@/lib/safe-next";
 import { CrewSignin } from "./crew-signin";
+import { BrandLogo } from "@/components/brand-logo";
 import { GoogleButton } from "./google-button";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -18,7 +19,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <main className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Photo Day Platform</p>
+        <BrandLogo companyName={null} className="h-10" />
+        <p className="mt-4 text-xs font-semibold uppercase tracking-[0.2em] text-muted">Photo Day Platform</p>
         <h1 className="mt-2 font-display text-4xl font-semibold uppercase">Sign in</h1>
         <p className="mt-2 text-sm text-muted">Office: use your work Google account.</p>
         {failed && (

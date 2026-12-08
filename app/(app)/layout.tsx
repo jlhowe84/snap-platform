@@ -7,6 +7,7 @@ import { CrewShell } from "./crew-shell";
 import type { MenuGroup, MenuItem } from "@/lib/menu";
 import { AskWidget } from "./ask-widget";
 import { ASK_ROLES } from "@/lib/ask/roles";
+import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 // Ask SNAP can be asked from any page, and an answer can take a few lookups.
@@ -115,13 +116,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="border-b border-line bg-surface print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
+      <aside className="chrome border-b border-line bg-surface print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-b-0 md:border-r">
         <div className="flex h-full flex-col gap-5 px-4 py-3 md:p-5">
           <div className="flex items-center justify-between gap-3 md:block">
-            <p className="font-display text-xl font-bold uppercase tracking-wide md:text-2xl">
-              {viewer.companyName ?? "Photo Day"}
-            </p>
-            <p className="hidden text-[0.65rem] uppercase tracking-[0.18em] text-accent md:block md:text-xs">Photo Day Platform</p>
+            <div>
+              <BrandLogo companyName={viewer.companyName} className="h-7 md:h-9" />
+              <p className="mt-2 hidden text-xs uppercase tracking-[0.18em] text-muted md:block">Photo Day Platform</p>
+            </div>
             {support && (
               <Link href="/search" aria-label="Search everything" className="-my-2 flex h-12 w-12 items-center justify-center rounded-lg text-muted hover:text-accent md:hidden">
                 {glass(22)}

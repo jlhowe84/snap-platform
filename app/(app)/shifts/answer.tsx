@@ -11,7 +11,7 @@ function Take({ choice, busy }: { choice: OfferChoice; busy: boolean }) {
   useToast(taken);
   return (
     <form action={take}>
-      <button disabled={taking || busy} className="w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60">
+      <button disabled={taking || busy} className="w-full rounded-lg btn-brand px-4 py-3 text-base font-semibold hover:brightness-110 disabled:opacity-60">
         {taking ? "Taking it…" : choice.label}
       </button>
       {choice.notes && <p className="mt-1 text-sm text-muted">{choice.notes}</p>}

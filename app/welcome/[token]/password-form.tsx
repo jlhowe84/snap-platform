@@ -24,7 +24,7 @@ export function PasswordForm({ token, email }: { token: string; email: string })
       <p className="text-xs text-muted">At least {PASSWORD_MIN} characters.</p>
       <button
         disabled={busy}
-        className="w-full rounded-lg bg-accent px-4 py-3 font-semibold text-accent-ink transition hover:brightness-110 disabled:opacity-60"
+        className="w-full rounded-lg btn-brand px-4 py-3 font-semibold transition hover:brightness-110 disabled:opacity-60"
       >
         {busy ? "Saving…" : "Save and sign in"}
       </button>

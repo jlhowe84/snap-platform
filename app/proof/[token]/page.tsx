@@ -108,7 +108,7 @@ export default async function ProofPage({ params, searchParams }: PageProps<"/pr
               <textarea name="note" rows={3} maxLength={4000} className={box} />
             </label>
             <div className="mt-4 flex flex-wrap gap-3">
-              <SubmitButton name="decision" value="approved" className="min-h-12 rounded-lg bg-accent px-5 text-base font-semibold text-accent-ink hover:brightness-110">
+              <SubmitButton name="decision" value="approved" className="min-h-12 rounded-lg btn-brand px-5 text-base font-semibold hover:brightness-110">
                 {multi ? "Approve all" : "Approve"}
               </SubmitButton>
               <SubmitButton name="decision" value="changes" className="min-h-12 rounded-lg border border-line px-5 text-base font-semibold hover:border-accent">

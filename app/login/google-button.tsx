@@ -27,7 +27,7 @@ export function GoogleButton({ next }: { next: string }) {
         type="button"
         onClick={signIn}
         disabled={busy}
-        className="flex w-full items-center justify-center gap-3 rounded-lg bg-accent px-4 py-3 font-semibold text-accent-ink transition hover:brightness-110 disabled:opacity-60"
+        className="flex w-full items-center justify-center gap-3 rounded-lg btn-brand px-4 py-3 font-semibold transition hover:brightness-110 disabled:opacity-60"
       >
         {busy ? "Opening Google…" : "Continue with Google"}
       </button>

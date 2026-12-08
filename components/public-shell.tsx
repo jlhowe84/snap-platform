@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { BrandLogo } from "@/components/brand-logo";
+
 
 /** The frame for pages parents open: light, no sign-in, the company's name up top. */
 export function PublicShell({
@@ -17,8 +19,8 @@ export function PublicShell({
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-4 px-4 py-4">
           <div className="leading-tight">
-            <p className="font-display text-xl font-bold uppercase tracking-wide">{companyName ?? "Photo Day"}</p>
-            <p className="text-xs uppercase tracking-[0.18em] text-accent">{kicker}</p>
+            <BrandLogo companyName={companyName} />
+            <p className="mt-1.5 text-xs uppercase tracking-[0.18em] text-accent">{kicker}</p>
           </div>
           {companySlug && kicker !== "Help center" && (
             <Link href={`/help/${companySlug}`} className="text-sm text-accent underline-offset-2 hover:underline">

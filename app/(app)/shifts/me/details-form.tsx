@@ -50,7 +50,7 @@ export function DetailsForm({ current }: { current: MyDetails }) {
           <input id="emergency_phone" name="emergency_phone" type="tel" maxLength={40} defaultValue={current.emergency_phone ?? ""} className={field} />
         </div>
       </div>
-      <button disabled={saving} className="min-h-12 w-full rounded-lg bg-accent px-4 py-3 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60 sm:w-auto">
+      <button disabled={saving} className="min-h-12 w-full rounded-lg btn-brand px-4 py-3 text-base font-semibold hover:brightness-110 disabled:opacity-60 sm:w-auto">
         {saving ? "Saving…" : "Save my details"}
       </button>
       {state && <p role="status" className={state.ok ? "text-sm text-muted" : "text-sm text-risk"}>{state.message}</p>}

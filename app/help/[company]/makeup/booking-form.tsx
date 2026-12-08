@@ -111,7 +111,7 @@ export function BookingForm({
         </p>
       )}
       <div>
-        <button disabled={pending} className="min-h-12 w-full rounded-lg bg-accent px-5 py-3 text-base font-semibold text-accent-ink hover:brightness-110 disabled:opacity-60 sm:w-auto">
+        <button disabled={pending} className="min-h-12 w-full rounded-lg btn-brand px-5 py-3 text-base font-semibold hover:brightness-110 disabled:opacity-60 sm:w-auto">
           {pending ? "Booking…" : "Book this time"}
         </button>
         <p className="mt-2 text-xs text-muted">

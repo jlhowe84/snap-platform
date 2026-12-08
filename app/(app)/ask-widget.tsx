@@ -54,7 +54,7 @@ export function AskWidget() {
         aria-expanded={open}
         aria-controls="ask-snap-panel"
         aria-label={open ? "Close Ask SNAP" : "Open Ask SNAP"}
-        className="fixed bottom-20 right-4 z-40 flex h-12 w-12 md:bottom-5 md:right-5 md:h-14 md:w-14 items-center justify-center rounded-full bg-accent text-accent-ink shadow-lg hover:brightness-110"
+        className="fixed bottom-20 right-4 z-40 flex h-12 w-12 md:bottom-5 md:right-5 md:h-14 md:w-14 items-center justify-center rounded-full bg-brand text-brand-ink shadow-lg hover:brightness-110"
       >
         {open ? (
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">

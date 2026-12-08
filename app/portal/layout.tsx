@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandLogo } from "@/components/brand-logo";
 import { requirePortalViewer } from "@/lib/auth";
 
 export default async function PortalLayout({ children }: LayoutProps<"/portal">) {
@@ -8,8 +9,8 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
       <header className="border-b border-line bg-surface print:hidden">
         <div className="mx-auto flex max-w-3xl items-center group-has-[[data-wide]]/portal:max-w-6xl justify-between gap-4 px-4 py-4">
           <Link href="/portal" className="leading-tight">
-            <p className="font-display text-xl font-bold uppercase tracking-wide">{viewer.companyName ?? "Photo Day"}</p>
-            <p className="text-xs uppercase tracking-[0.18em] text-accent">Photo day portal</p>
+            <BrandLogo companyName={viewer.companyName} />
+            <p className="mt-1.5 text-xs uppercase tracking-[0.18em] text-accent">Photo day portal</p>
           </Link>
           <div className="text-right text-xs text-muted">
             <p className="text-text">{viewer.name}</p>
