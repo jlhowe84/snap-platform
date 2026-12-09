@@ -31,6 +31,31 @@ test("shift published, accepted on a phone, then paid", async ({ browser }) => {
     .poll(async () => (await db.from("shifts").select("status, crew_member_id").eq("photo_day_id", DAY).single()).data)
     .toEqual({ status: "filled", crew_member_id: CREW });
 
+  // The day's times move after the shift was made. The office sees the shift
+  // is behind and moves it with one button; the crew member's notice waits in
+  // the approval queue.
+  await db.from("photo_days").update({ start_time: "09:30", end_time: "13:30" }).eq("id", DAY);
+  await page.goto(`/staffing/${DAY}`);
+  await expect(page.getByText("1 shift has different times from the photo day")).toBeVisible();
+  await page.getByRole("button", { name: "Update it to 9:30 AM to 1:30 PM" }).click();
+  await expect
+    .poll(async () => (await db.from("shifts").select("start_time, end_time").eq("photo_day_id", DAY).single()).data)
+    .toEqual({ start_time: "09:30:00", end_time: "13:30:00" });
+  await expect
+    .poll(async () => (await db.from("agent_actions").select("id").eq("action_type_key", "crew.notify").contains("record_refs", { photo_day_id: DAY, kind: "changed" })).data?.length)
+    .toBe(1);
+
+  // One shift's times can also be changed by hand.
+  await page.goto(`/staffing/${DAY}`);
+  await page.getByRole("button", { name: /^Change times for Photographer/ }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "Casey Crew" });
+  await row.locator('input[name="start_time"]').fill("10:00");
+  await row.locator('input[name="end_time"]').fill("14:00");
+  await row.getByRole("button", { name: "Save", exact: true }).click();
+  await expect
+    .poll(async () => (await db.from("shifts").select("start_time, end_time").eq("photo_day_id", DAY).single()).data)
+    .toEqual({ start_time: "10:00:00", end_time: "14:00:00" });
+
   // The shift they took can go on their own calendar.
   await phone.goto("/shifts");
   const href = await phone.getByRole("link", { name: "Add to calendar" }).first().getAttribute("href");
