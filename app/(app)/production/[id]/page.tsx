@@ -5,16 +5,19 @@ import { OFFICE_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, cx } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { AutoDate } from "@/components/auto-submit";
 import { daysBetween, formatDate, todayIn } from "@/lib/dates";
 import { STAGES, STAGE_LABEL } from "@/lib/labels";
 import { EVIDENCE_WHEN, evidenceKind, tickedOn } from "@/lib/production/evidence";
 import { buildJobView, type ViewRow, type ViewStep, type ViewTask } from "@/lib/production/job-view";
 import { FoldersCard } from "../../jobs/[id]/folders-card";
-import { finishTask, reopenTask, saveTaskDetails, startProduction } from "../actions";
+import { finishTask, reopenTask, saveTaskDetails, saveTaskDue, startProduction } from "../actions";
 import { TeamQa, type TeamQaCheck, type TeamQaFinding } from "./team-qa";
 import { PROOF_QUIET_DAYS, proofIsQuiet, proofState } from "@/lib/production/proofs";
 import { CompPanel, type CompPanelData } from "./comp-panel";
 import { CopyBlockPanel, type CopyBlockData } from "./copy-block-panel";
+import { NoPhotosPanel, type NoPhotosData } from "./no-photos-panel";
+import { loadOfferStates } from "@/lib/production/offer-state";
 import { COUPON_DAYS_SETTING, couponDays, daysAfter, fieldsUsed, fillBlock, longDate } from "@/lib/production/copy-block";
 
 export const metadata: Metadata = { title: "Job production" };
@@ -42,12 +45,12 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     .maybeSingle();
   if (!job) notFound();
 
-  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { count: noPhotos }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams },
+  const [{ data: taskRows }, { data: stepRows }, { data: staff }, { data: links }, { data: qaCheck }, { data: qaRows }, { data: compBoard }, { data: compTeams },
     { data: compProofs }, { data: couponDaysRow },
   ] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, playbooks!inner(kind), copy_blocks(name, body))")
+      .select("id, title, status, due_on, notes, assignee_id, completed_at, completed_by, evidence, playbook_step_id, playbook_steps!inner(position, stage, evidence_rule, panel, lab_release, playbooks!inner(kind), copy_blocks(name, body))")
       .eq("job_id", id)
       .eq("playbook_steps.playbooks.kind", "production")
       .limit(500),
@@ -59,12 +62,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
       .eq("playbooks.active", true)
       .limit(500),
     supabase.from("profiles").select("id, full_name, email, active, profile_roles(role)").order("full_name"),
-    supabase
-      .from("prepay_photo_cases")
-      .select("id", { count: "exact", head: true })
-      .eq("job_id", id)
-      .is("cleared_at", null)
-      .in("status", ["open", "offered", "makeup_booked"]),
+    supabase.from("job_links").select("captura_gallery_id").eq("job_id", id).maybeSingle(),
     supabase.from("job_team_qa").select("folder, teams, cutouts, renamed, sheets, sheets_problem, checked_at").eq("job_id", id).maybeSingle(),
     supabase
       .from("job_qa_findings")
@@ -78,6 +76,18 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     supabase.from("comp_proofs").select("sent_at, emailed_test, expires_at, revoked_at, decision").eq("job_id", id).limit(200),
     supabase.from("settings").select("value").eq("key", COUPON_DAYS_SETTING).maybeSingle(),
   ]);
+  // The no-photos check lists by gallery, as the job page does.
+  const { data: photoCases } = links?.captura_gallery_id
+    ? await supabase
+        .from("prepay_photo_cases")
+        .select("id, order_id, reason, player, team, order_date, total, status, note, cleared_at, last_checked_at")
+        .eq("gallery_id", links.captura_gallery_id)
+        .order("cleared_at", { ascending: true, nullsFirst: true })
+        .order("player")
+    : { data: null };
+  const lastCheck = (photoCases ?? []).reduce<string | null>((m, c) => (!m || c.last_checked_at > m ? c.last_checked_at : m), null);
+  const stillOpen = (photoCases ?? []).filter((c) => !c.cleared_at && ["open", "offered", "makeup_booked"].includes(c.status)).length;
+
   // A step's copy block, filled in for this job. The date offered when none
   // is saved counts from today, the day the gallery is being put live.
   const expiryDays = couponDays(couponDaysRow?.value);
@@ -127,6 +137,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
     evidence: t.evidence,
     rule: t.playbook_steps.evidence_rule,
     panel: t.playbook_steps.panel,
+    labRelease: t.playbook_steps.lab_release,
     position: Number(t.playbook_steps.position),
     stage: t.playbook_steps.stage,
   }));
@@ -146,6 +157,14 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
   const when = (iso: string) => stamp.format(new Date(iso)).replace(", ", " at ");
   const days = (job.photo_days ?? []).map((d) => d.date).sort();
   const lastDay = days.at(-1) ?? null;
+  const noPhotos: NoPhotosData = {
+    hasGallery: !!links?.captura_gallery_id,
+    cases: photoCases ?? [],
+    offers: photoCases?.length ? await loadOfferStates(supabase) : {},
+    lastCheck: lastCheck ? when(lastCheck) : null,
+  };
+  // Without a step that carries the check, it keeps its own card at the side.
+  const checkOnStep = tasks.some((t) => t.panel === "no_photos" && t.status !== "cancelled");
   const stageIndex = job.production_stage ? STAGES.indexOf(job.production_stage) : -1;
   const inStage = job.production_stage_since ? Math.max(0, daysBetween(job.production_stage_since.slice(0, 10), today)) : null;
   const working = job.status === "in_production";
@@ -236,6 +255,8 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
                         canWork={working || job.status === "at_lab"}
                         qa={r.task.panel === "team_qa" ? { check: qaCheck ?? null, findings: qaRows ?? [] } : null}
                         comp={r.task.panel === "comp_board" ? comp : null}
+                        noPhotos={r.task.panel === "no_photos" ? noPhotos : null}
+                        openNoPhotos={r.task.labRelease ? stillOpen : 0}
                         copyBlock={copyBlocks.get(r.task.id) ?? null}
                       />
                     ))}
@@ -254,22 +275,11 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
             </div>
             <div className="min-w-0 space-y-6">
               <FoldersCard job={job} firstDay={days[0] ?? null} timeZone={viewer.timeZone} />
-              <Card title="Prepay orders with no photos">
-                <p className="text-sm">
-                  {noPhotos ? (
-                    <>
-                      <span className="font-medium text-warn">{noPhotos} still open.</span> Each needs a makeup or a refund before the orders go to the lab.
-                    </>
-                  ) : (
-                    <span className="text-muted">None open on this job at the last check.</span>
-                  )}
-                </p>
-                <p className="mt-2 text-sm">
-                  <Link href="/production/no-photos" className="text-accent hover:underline">
-                    Open the list
-                  </Link>
-                </p>
-              </Card>
+              {!checkOnStep && (
+                <Card title="Prepay orders with no photos">
+                  <NoPhotosPanel jobId={job.id} data={noPhotos} canWork={working || job.status === "at_lab"} />
+                </Card>
+              )}
             </div>
           </div>
         </>
@@ -306,6 +316,8 @@ function StepRow({
   qa,
   comp,
   copyBlock,
+  noPhotos,
+  openNoPhotos,
 }: {
   jobId: string;
   row: ViewRow;
@@ -319,6 +331,10 @@ function StepRow({
   comp: CompPanelData | null;
   /** The step's copy block from Settings, filled in for this job. */
   copyBlock: CopyBlockData | null;
+  /** The prepay orders with no photos check, on the step it belongs to. */
+  noPhotos: NoPhotosData | null;
+  /** On the lab release step: how many no-photo orders still need a makeup or refund. */
+  openNoPhotos: number;
 }) {
   const owner = t.assignee_id ? (nameOf.get(t.assignee_id) ?? "Someone") : "No one yet";
   const rule = evidenceKind(t.rule);
@@ -342,13 +358,25 @@ function StepRow({
             ) : (
               <>
                 <span>{owner}</span>
-                {t.due_on && <span className={late ? "text-risk" : undefined}>{late ? `was due ${formatDate(t.due_on)}` : `due ${formatDate(t.due_on)}`}</span>}
+                {t.due_on && (
+                  <span className={late ? "text-risk" : undefined}>
+                    {t.labRelease ? (late ? "release was planned for " : "release planned for ") : late ? "was due " : "due "}
+                    {formatDate(t.due_on)}
+                  </span>
+                )}
+                {t.labRelease && !t.due_on && <span>no release day set</span>}
               </>
             )}
           </p>
           {ticked && <p className="mt-0.5 text-xs text-ok">{ticked}</p>}
           {state !== "done" && rule && <p className="mt-0.5 text-xs text-muted">Ticks itself when {EVIDENCE_WHEN[rule]}.</p>}
           {t.notes && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-xs">{t.notes}</p>}
+          {state !== "done" && openNoPhotos > 0 && (
+            <p className="mt-1 text-xs text-warn">
+              {openNoPhotos} prepay {openNoPhotos === 1 ? "order has" : "orders have"} no photos and still {openNoPhotos === 1 ? "needs" : "need"} a makeup or a refund.
+            </p>
+          )}
+          {noPhotos && <NoPhotosPanel jobId={jobId} data={noPhotos} canWork={canWork} />}
           {comp && <CompPanel jobId={jobId} data={comp} when={when} />}
           {copyBlock && <CopyBlockPanel jobId={jobId} data={copyBlock} open={state !== "done"} canWork={canWork} />}
           {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} />}
@@ -357,6 +385,14 @@ function StepRow({
               <summary className="inline-flex min-h-12 cursor-pointer items-center text-xs text-muted hover:text-accent sm:min-h-0">
                 {state === "done" ? "Note" : "Owner, due date and note"}
               </summary>
+              {state !== "done" && (
+                <form action={saveTaskDue.bind(null, jobId, t.id)} className="mt-2 max-w-lg">
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    {t.labRelease ? "Planned release day (saves when you pick a day; clear it for none)" : "Due date (saves when you pick a day; clear it for none)"}
+                    <AutoDate key={String(t.due_on ?? "")} name="due_on" defaultValue={t.due_on ?? ""} className={field + " max-w-48"} />
+                  </label>
+                </form>
+              )}
               <form action={saveTaskDetails.bind(null, jobId, t.id)} className="mt-2 flex max-w-lg flex-col gap-2">
                 <label className="flex flex-col gap-1 text-xs text-muted">
                   Who does it
@@ -369,12 +405,6 @@ function StepRow({
                     ))}
                   </select>
                 </label>
-                {state !== "done" && (
-                  <label className="flex flex-col gap-1 text-xs text-muted">
-                    Due date (leave empty for none)
-                    <input type="date" name="due_on" defaultValue={t.due_on ?? ""} className={field + " max-w-48"} />
-                  </label>
-                )}
                 <label className="flex flex-col gap-1 text-xs text-muted">
                   Note
                   <textarea name="notes" rows={2} maxLength={2000} defaultValue={t.notes ?? ""} className={field + " resize-y"} />

@@ -15,7 +15,10 @@ function refresh(jobId: string | null) {
   revalidatePath("/queue");
   revalidatePath("/production");
   revalidatePath("/production/no-photos");
-  if (jobId) revalidatePath(`/jobs/${jobId}`);
+  if (jobId) {
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath(`/production/${jobId}`);
+  }
 }
 
 // Reads the job's gallery from Captura (read-only) and lists the prepay

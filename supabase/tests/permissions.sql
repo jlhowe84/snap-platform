@@ -1698,6 +1698,21 @@ update public.tasks set status = 'todo' where job_id = '40000000-0000-0000-0000-
 select t.count_is($$select count(*) from public.jobs where id = '40000000-0000-0000-0000-0000000000a1' and production_stage = 'upload' and status = 'in_production'$$, 1, 'reopening a task brings the job back into production');
 select t.fails($$select public.start_production('40000000-0000-0000-0000-0000000000b1')$$, 'the office cannot start production on another company''s job');
 reset role;
+-- Lab release day: the step's owner is told on the morning of the planned day.
+select set_config('request.jwt.claim.sub', '', true);
+update public.playbook_steps set lab_release = true where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Release orders';
+update public.tasks set status = 'todo', due_on = '2027-04-02', assignee_id = '10000000-0000-0000-0000-000000000003' where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Release orders';
+select t.count_is($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-01')$$, 0, 'no release notice before the planned day');
+select t.count_is($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-02')$$, 1, 'the release notice goes out on the planned day');
+select t.count_is($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-02')$$, 0, 'the release notice goes out once');
+select t.count_is($$select count(*) from public.notices where kind = 'lab.release_due' and profile_id = '10000000-0000-0000-0000-000000000003' and href = '/production/40000000-0000-0000-0000-0000000000a1'$$, 1, 'the step''s owner is told it is release day');
+update public.tasks set due_on = '2027-04-05' where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Release orders';
+select t.count_is($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-05')$$, 1, 'a moved release day is reminded again');
+update public.tasks set status = 'done' where job_id = '40000000-0000-0000-0000-0000000000a1' and title = 'Release orders';
+select t.count_is($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-05')$$, 0, 'a finished step is not reminded');
+select t.login('office');
+select t.fails($$select public.lab_release_reminders('a0000000-0000-0000-0000-00000000000a', '2027-04-02')$$, 'a signed-in person cannot run the release reminder');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- Prepay orders with no photos

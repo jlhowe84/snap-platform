@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Empty, PageHeader, Pill, cx } from "@/components/ui";
 import { formatDate, todayIn } from "@/lib/dates";
+import { AutoDate, AutoSelect } from "@/components/auto-submit";
 import { assignTask, setTaskDue, setTaskStatus } from "./actions";
 import { NewTask } from "./new-task";
 import { SubmitButton } from "@/components/submit-button";
@@ -87,16 +88,14 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                       <form action={setTaskStatus.bind(null, t.id, "todo")}><SubmitButton className={quiet}>Reopen</SubmitButton></form>
                     ) : (
                       <>
-                        <form action={setTaskDue.bind(null, t.id)} className="flex items-center gap-1">
-                          <input key={String(t.due_on ?? "")} type="date" name="due_on" defaultValue={t.due_on ?? ""} aria-label="Due date" className="rounded-lg border border-line bg-surface px-2 py-1 text-sm" />
-                          <SubmitButton className={quiet}>Set date</SubmitButton>
+                        <form action={setTaskDue.bind(null, t.id)}>
+                          <AutoDate key={String(t.due_on ?? "")} name="due_on" defaultValue={t.due_on ?? ""} aria-label="Due date" title="Due date: saves when you pick a day" className="rounded-lg border border-line bg-surface px-2 py-1 text-sm" />
                         </form>
-                        <form action={assignTask.bind(null, t.id)} className="flex items-center gap-1">
-                          <select key={String(t.assignee_id ?? "")} name="assignee_id" defaultValue={t.assignee_id ?? ""} aria-label="Assigned to" className="rounded-lg border border-line bg-surface px-2 py-1 text-sm">
+                        <form action={assignTask.bind(null, t.id)}>
+                          <AutoSelect key={String(t.assignee_id ?? "")} name="assignee_id" defaultValue={t.assignee_id ?? ""} aria-label="Assigned to" title="Assigned to: saves when you choose" className="rounded-lg border border-line bg-surface px-2 py-1 text-sm">
                             <option value="">Nobody yet</option>
                             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                          </select>
-                          <SubmitButton className={quiet}>Assign</SubmitButton>
+                          </AutoSelect>
                         </form>
                         <form action={setTaskStatus.bind(null, t.id, "done")}>
                           <SubmitButton className="rounded-lg bg-accent px-3 py-1 text-sm font-semibold text-accent-ink hover:brightness-110">Done</SubmitButton>

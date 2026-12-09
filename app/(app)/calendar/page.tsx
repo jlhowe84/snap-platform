@@ -12,7 +12,7 @@ const VIEWS = { all: "Everything", mine: "My tasks only", days: "Photo days only
 type View = keyof typeof VIEWS;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-type Item = { key: string; href: string; text: string; sub?: string; tone: "day" | "held" | "release" | "task" | "late" | "makeup" };
+type Item = { key: string; href: string; text: string; sub?: string; tone: "day" | "held" | "release" | "task" | "late" | "makeup" | "lab" };
 
 const TONE: Record<Item["tone"], string> = {
   day: "border-accent/60 bg-accent/15",
@@ -21,6 +21,7 @@ const TONE: Record<Item["tone"], string> = {
   task: "border-line",
   late: "border-risk/60 text-risk",
   makeup: "border-info/60 bg-info/10",
+  lab: "border-ok/60 bg-ok/10",
 };
 
 // One calendar: photo days, held dates, the day each hold releases, task due
@@ -36,7 +37,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
 
   let tasksQuery = supabase
     .from("tasks")
-    .select("id, title, due_on, job_id, assignee_id")
+    .select("id, title, due_on, job_id, assignee_id, jobs(name), playbook_steps(lab_release)")
     .in("status", ["todo", "in_progress", "waiting"])
     .gte("due_on", grid.from)
     .lte("due_on", grid.to)
@@ -103,11 +104,23 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   }
   for (const t of tasks ?? []) {
     if (!t.due_on) continue;
+    const who = t.assignee_id === viewer.id ? "Yours" : t.assignee_id ? undefined : "Unassigned";
+    // The planned day a job's orders go to the lab stands out from other tasks.
+    if (t.playbook_steps?.lab_release && t.job_id) {
+      add(t.due_on, {
+        key: `t${t.id}`,
+        href: `/production/${t.job_id}`,
+        text: `Lab release: ${t.jobs?.name ?? "job"}`,
+        sub: [t.due_on < today ? "Past due" : null, who].filter(Boolean).join(" · ") || undefined,
+        tone: t.due_on < today ? "late" : "lab",
+      });
+      continue;
+    }
     add(t.due_on, {
       key: `t${t.id}`,
       href: t.job_id ? `/jobs/${t.job_id}` : "/tasks?view=all",
       text: t.title,
-      sub: t.assignee_id === viewer.id ? "Yours" : t.assignee_id ? undefined : "Unassigned",
+      sub: [t.jobs?.name, who].filter(Boolean).join(" · ") || undefined,
       tone: t.due_on < today ? "late" : "task",
     });
   }
@@ -200,7 +213,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       </Card>
 
       <p className="mt-3 text-xs text-muted">
-        Filled boxes are photo days, dashed boxes are held dates, blue boxes are makeup and retake sessions, and plain boxes are tasks due. The count in each day is
+        Filled boxes are photo days, dashed boxes are held dates, blue boxes are makeup and retake sessions, green boxes are planned lab release days, and plain boxes are tasks due. The count in each day is
         photo stations in use out of {cap}. Postponed and cancelled photo days are left off.
       </p>
     </>
