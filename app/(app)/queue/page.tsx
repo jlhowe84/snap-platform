@@ -8,7 +8,7 @@ import { CREW_NOTICE_KEY, CREW_NOTICE_LABEL } from "@/lib/staffing/notices";
 import { MAKEUP_OFFER_KEY, MAKEUP_OFFER_LABEL } from "@/lib/production/makeup-offer";
 import { DELIVERY_LABEL_BY_KEY } from "@/lib/delivery/drafts";
 import { approveAll } from "./actions";
-import { DraftForm, RunClockButton, SendButton } from "./forms";
+import { DraftForm, GroupDecide, QuickDecide, RunClockButton, SendButton } from "./forms";
 import { SubmitButton } from "@/components/submit-button";
 
 type Draft = { to?: unknown; subject?: unknown; body?: unknown };
@@ -103,7 +103,7 @@ export default async function QueuePage() {
         </p>
       )}
       <p className="mb-6 max-w-2xl text-sm text-muted">
-        Drafts wait here until a person approves them. Tap a line to read or change it. Approving saves the final wording and sends the message.
+        Drafts wait here until a person approves them. Tap a line to read or change it, or use the tick to approve it as written and the X to reject it. The buttons beside a job name do the same for every draft under it. Approving saves the final wording and sends the message.
         {testMode
           ? hasTestTo
             ? " Test mode is on: every message goes to the test address only, never to the league."
@@ -130,9 +130,16 @@ export default async function QueuePage() {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="min-w-0 space-y-5 xl:col-span-2">
           {list.length === 0 && <Empty>Nothing is waiting for approval.</Empty>}
-          {groups.map(([groupKey, items]) => (
+          {groups.map(([groupKey, items]) => {
+            const mine = items.filter(({ a }) => a.action_type_key !== "chase.at_risk" || admin).map(({ a }) => a.id);
+            const groupName = items[0].refs.job_id
+              ? (jobName.get(items[0].refs.job_id) ?? "this job")
+              : items[0].refs.org_id
+                ? (orgName.get(items[0].refs.org_id) ?? "this league")
+                : "these drafts";
+            return (
             <section key={groupKey}>
-              <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
+              <h2 className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
                 {items[0].refs.job_id ? (
                   <Link href={`/jobs/${items[0].refs.job_id}`} className="hover:text-accent">
                     {jobName.get(items[0].refs.job_id) ?? "Job"}
@@ -149,10 +156,14 @@ export default async function QueuePage() {
                     {orgName.get(items[0].refs.org_id) ?? "League"}
                   </Link>
                 )}
+                {mine.length > 1 && <GroupDecide ids={mine} name={groupName} />}
               </h2>
               <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                {items.map(({ a, draft, to }) => (
-                  <details key={a.id} className="group border-b border-line last:border-b-0">
+                {items.map(({ a, draft, to }) => {
+                  const canDecide = a.action_type_key !== "chase.at_risk" || admin;
+                  return (
+                  <div key={a.id} className="flex items-start border-b border-line last:border-b-0">
+                  <details className="group peer min-w-0 flex-1">
                     <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-sm hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
                       <Pill tone={a.action_type_key === "chase.at_risk" ? "risk" : "accent"}>{label(a.action_type_key)}</Pill>
                       <span className="min-w-0 flex-1 basis-48 truncate">
@@ -172,14 +183,18 @@ export default async function QueuePage() {
                         to={to}
                         subject={typeof draft.subject === "string" ? draft.subject : ""}
                         body={typeof draft.body === "string" ? draft.body : ""}
-                        canDecide={a.action_type_key !== "chase.at_risk" || admin}
+                        canDecide={canDecide}
                       />
                     </div>
                   </details>
-                ))}
+                  {canDecide && <QuickDecide id={a.id} subject={typeof draft.subject === "string" && draft.subject ? draft.subject : "No subject"} />}
+                  </div>
+                  );
+                })}
               </div>
             </section>
-          ))}
+            );
+          })}
         </div>
 
         <Card title="Recently decided">

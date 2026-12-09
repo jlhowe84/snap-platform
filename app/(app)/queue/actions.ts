@@ -136,6 +136,69 @@ export async function decideDraft(_prev: QueueState, form: FormData): Promise<Qu
   return { ok: true, message: sent.ok ? `${approved} ${sentLine(sent)}` : `${approved} Not sent: ${sent.message}` };
 }
 
+const Quick = z.object({ id: z.uuid(), intent: z.enum(["approve", "reject"]) });
+
+/**
+ * The tick and the X on a closed line: approve the draft exactly as written
+ * and send it, or reject it, without opening it. The wording is not touched,
+ * so the send goes through the same guard as any other approval.
+ */
+export async function quickDecide(_prev: QueueState, form: FormData): Promise<QueueState> {
+  const viewer = await requireStaff(STAFF_DESK);
+  const parsed = Quick.safeParse({ id: form.get("id"), intent: form.get("intent") });
+  if (!parsed.success) return { ok: false, message: "That draft could not be found." };
+  const { id, intent } = parsed.data;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("decide_action", { p_action_id: id, p_approve: intent === "approve" });
+  if (error) return { ok: false, message: error.message };
+  if (data === "rejected") {
+    revalidatePath("/queue");
+    return { ok: true, message: "Rejected." };
+  }
+  const sent = await send(viewer.companyId, id);
+  revalidatePath("/queue");
+  return { ok: true, message: sent.ok ? `Approved. ${sentLine(sent)}` : `Approved. Not sent: ${sent.message}` };
+}
+
+const Group = z.object({ ids: z.array(z.uuid()).min(1).max(100), intent: z.enum(["approve", "reject"]) });
+
+/**
+ * The buttons beside a job's name: approve every waiting draft under it as
+ * written and send each, or reject them all. A draft this person may not
+ * decide is refused by the database and stays waiting.
+ */
+export async function groupDecide(_prev: QueueState, form: FormData): Promise<QueueState> {
+  const viewer = await requireStaff(STAFF_DESK);
+  const parsed = Group.safeParse({ ids: form.getAll("id"), intent: form.get("intent") });
+  if (!parsed.success) return { ok: false, message: "Those drafts could not be found." };
+  const { ids, intent } = parsed.data;
+  const supabase = await createClient();
+  let decided = 0;
+  let sent = 0;
+  let testMode = false;
+  for (const id of ids) {
+    const { error } = await supabase.rpc("decide_action", { p_action_id: id, p_approve: intent === "approve" });
+    if (error) continue;
+    decided += 1;
+    if (intent === "reject") continue;
+    const r = await send(viewer.companyId, id);
+    if (r.ok) {
+      sent += 1;
+      testMode = r.testMode;
+    }
+  }
+  revalidatePath("/queue");
+  const left = ids.length - decided;
+  const leftLine = left ? ` ${left} could not be decided and ${left === 1 ? "is" : "are"} still waiting.` : "";
+  if (!decided) return { ok: false, message: "None of those drafts could be decided." };
+  if (intent === "reject") return { ok: true, message: `Rejected ${decided}.${leftLine}` };
+  const unsent = decided - sent;
+  return {
+    ok: unsent === 0 && left === 0,
+    message: `Approved ${decided}. ${sent} sent${sent && testMode ? " to the test address" : ""}.${unsent ? ` ${unsent} not sent, see Recently decided.` : ""}${leftLine}`,
+  };
+}
+
 /** Sends a draft that was approved earlier, or tries a failed one again. */
 export async function sendNow(_prev: QueueState, form: FormData): Promise<QueueState> {
   const viewer = await requireStaff(STAFF_DESK);
