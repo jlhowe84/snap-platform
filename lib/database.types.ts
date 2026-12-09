@@ -4656,6 +4656,7 @@ export type Database = {
           description: string | null
           evidence_rule: Json | null
           id: string
+          lab_release: boolean
           name: string
           notion_page_id: string | null
           offset_days: number | null
@@ -4679,6 +4680,7 @@ export type Database = {
           description?: string | null
           evidence_rule?: Json | null
           id?: string
+          lab_release?: boolean
           name: string
           notion_page_id?: string | null
           offset_days?: number | null
@@ -4702,6 +4704,7 @@ export type Database = {
           description?: string | null
           evidence_rule?: Json | null
           id?: string
+          lab_release?: boolean
           name?: string
           notion_page_id?: string | null
           offset_days?: number | null
@@ -6187,6 +6190,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           due_on: string | null
+          due_reminded_on: string | null
           evidence: Json | null
           id: string
           job_id: string | null
@@ -6206,6 +6210,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           due_on?: string | null
+          due_reminded_on?: string | null
           evidence?: Json | null
           id?: string
           job_id?: string | null
@@ -6225,6 +6230,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           due_on?: string | null
+          due_reminded_on?: string | null
           evidence?: Json | null
           id?: string
           job_id?: string | null
@@ -7038,6 +7044,10 @@ export type Database = {
           p_ref_key?: string
         }
         Returns: string
+      }
+      lab_release_reminders: {
+        Args: { p_company: string; p_today: string }
+        Returns: number
       }
       makeup_reminders: {
         Args: { p_company: string; p_today: string }

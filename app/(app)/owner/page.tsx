@@ -49,6 +49,7 @@ export default async function OwnerHomePage() {
     { data: settings },
     { count: openTasks },
     { count: lateTasks },
+    { data: labReleases },
   ] = await Promise.all([
     supabase.from("captura_order_sync").select("history_done, last_run_at, last_error").maybeSingle(),
     supabase.rpc("order_daily_totals", { p_from: shiftDay(today, -800), p_to: today }),
@@ -71,6 +72,17 @@ export default async function OwnerHomePage() {
     supabase.from("settings").select("key, value").in("key", SWITCHES.map(([k]) => k)),
     supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", ["todo", "in_progress", "waiting"]),
     supabase.from("tasks").select("id", { count: "exact", head: true }).in("status", ["todo", "in_progress", "waiting"]).lt("due_on", today),
+    // Open lab release steps with a planned day, soonest first; past due ones lead.
+    supabase
+      .from("tasks")
+      .select("id, due_on, job_id, jobs!inner(name, status), playbook_steps!inner(lab_release)")
+      .eq("playbook_steps.lab_release", true)
+      .eq("jobs.status", "in_production")
+      .in("status", ["todo", "in_progress", "waiting"])
+      .not("due_on", "is", null)
+      .lte("due_on", horizon)
+      .order("due_on")
+      .limit(50),
   ]);
 
   const { data: ready } = coming?.length
@@ -246,6 +258,26 @@ export default async function OwnerHomePage() {
               <Row href="/tasks" label="Open tasks" value={count(openTasks ?? 0)} />
               <Row href="/tasks" label="Tasks past due" value={count(lateTasks ?? 0)} />
             </dl>
+          </Card>
+
+          <Card title={`Lab releases planned (${labReleases?.length ?? 0})`} action={<Link href="/production" className="text-sm text-accent hover:underline">Production</Link>}>
+            {labReleases?.length ? (
+              <ul className="divide-y divide-line text-sm">
+                {labReleases.map((r) => {
+                  const gap = daysBetween(today, r.due_on!);
+                  return (
+                    <li key={r.id} className="flex items-baseline justify-between gap-3 py-2">
+                      <Link href={`/production/${r.job_id}`} className="min-w-0 truncate hover:text-accent">{r.jobs.name}</Link>
+                      <span className={gap < 0 ? "shrink-0 font-medium text-risk" : gap === 0 ? "shrink-0 font-medium text-accent" : "shrink-0 text-muted"}>
+                        {gap < 0 ? `was due ${formatDate(r.due_on!)}` : gap === 0 ? "today" : formatDate(r.due_on!)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No job in production has orders planned to go to the lab in the next 21 days.</p>
+            )}
           </Card>
 
           <Card title="Lab cost, last 30 days" action={<Link href="/lab" className="text-sm text-accent hover:underline">Lab costs</Link>}>

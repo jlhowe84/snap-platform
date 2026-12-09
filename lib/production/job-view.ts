@@ -23,6 +23,8 @@ export type ViewTask = {
   rule?: unknown;
   /** What is shown under the step on the job view ("team_qa"), when anything. */
   panel?: string | null;
+  /** True on the step where the job's orders are released to the lab. */
+  labRelease?: boolean;
   position: number;
   /** The step's stage as the playbook writes it ("Gallery Prep"), or null. */
   stage: string | null;

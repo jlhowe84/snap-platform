@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isCronCall } from "@/lib/cron/auth";
 import { runClock } from "@/lib/clock/run";
 import { runMakeupReminders, runParentReminders } from "@/lib/makeups/reminders";
+import { runLabReleaseReminders } from "@/lib/production/lab-release";
 import { liveSiteUrl } from "@/lib/site-url";
 import { purgeOldCompImages } from "@/lib/production/comp-images";
 import { closePastGroups } from "@/lib/sms/groups";
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
   const makeups = await runMakeupReminders(liveSiteUrl(request.headers)).catch(() => null);
 
   const parents = await runParentReminders(liveSiteUrl(request.headers)).catch(() => null);
+  // The owner of a lab release step hears on the morning of its planned day.
+  const labReleases = await runLabReleaseReminders().catch(() => null);
 
   const crewTexts = await runCrewDayBefore(liveSiteUrl(request.headers)).catch(() => null);
   await sendAllLoggedTexts().catch(() => null);
@@ -41,6 +44,7 @@ export async function GET(request: NextRequest) {
       ok: results.every((r) => r.errors.length === 0) && makeups !== null && parents !== null,
       makeups: makeups?.reduce((n, m) => n + m.reminded, 0) ?? null,
       parentReminders: parents?.reduce((n, m) => n + m.sent, 0) ?? null,
+      labReleaseNotices: labReleases,
       crewDayBeforeTexts: crewTexts?.reduce((n, c) => n + c.logged, 0) ?? null,
       groupTextsClosed: groupsClosed,
       compositePicturesRemoved: picturesRemoved,
