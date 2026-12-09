@@ -78,6 +78,8 @@ export async function POST(request: NextRequest) {
     .update({
       last_seen_at: now,
       last_version: report.version,
+      nas_mounted: report.nas_mounted,
+      nas_checked_at: now,
       last_report: { photo_import: report.photo_import_found, nas: report.nas_mounted, jobs: recorded, created, problem: report.problem ?? null },
     })
     .eq("id", device.id);

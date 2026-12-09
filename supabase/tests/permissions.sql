@@ -2019,6 +2019,39 @@ select t.count_is($$select count(*) from public.job_qa_findings$$, 0, 'another c
 select t.login('anon');
 select t.fails($$select count(*) from public.job_team_qa$$, 'anonymous visitors cannot read the team QA check');
 select t.fails($$select count(*) from public.job_qa_findings$$, 'anonymous visitors cannot read QA findings');
+-- Check the team folders now: the office asks in their own name; only the
+-- server writes what the helper answers.
+reset role;
+insert into public.helper_devices (company_id, name, token_hash, last_seen_at, last_version, nas_mounted, nas_checked_at) values
+  ('a0000000-0000-0000-0000-00000000000a', 'Production iMac 2', repeat('c', 64), now(), '1.6.0', false, now());
+select t.login('office');
+select t.works($$insert into public.helper_run_requests (company_id, job_id, requested_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'office'))$$, 'the office asks for a check of the team folders');
+select t.count_is($$select count(*) from public.helper_run_requests where state = 'requested'$$, 1, 'the office reads the request');
+select t.fails($$insert into public.helper_run_requests (company_id, job_id, requested_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'owner'))$$, 'a check cannot be asked for in another person''s name');
+select t.fails($$insert into public.helper_run_requests (company_id, job_id, requested_by, state) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'office'), 'finished')$$, 'a request cannot be added already finished');
+select t.fails($$update public.helper_run_requests set state = 'finished'$$, 'nobody signed in writes how a check ended');
+select t.fails($$delete from public.helper_run_requests$$, 'nobody signed in deletes a request');
+select t.count_is($$select count(*) from public.helper_status() where nas_mounted = false and last_version = '1.6.0'$$, 1, 'the office reads whether the NAS is mounted');
+select t.login('owner');
+select t.count_is($$select count(*) from public.helper_run_requests$$, 1, 'the owner reads requests');
+select t.login('support');
+select t.count_is($$select count(*) from public.helper_run_requests$$, 0, 'support do not read requests');
+select t.fails($$insert into public.helper_run_requests (company_id, job_id, requested_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'support'))$$, 'support cannot ask for a check');
+select t.count_is($$select count(*) from public.helper_status()$$, 0, 'support do not read the helper''s state');
+select t.login('crew');
+select t.count_is($$select count(*) from public.helper_run_requests$$, 0, 'crew do not read requests');
+select t.fails($$insert into public.helper_run_requests (company_id, job_id, requested_by) values ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'crew'))$$, 'crew cannot ask for a check');
+select t.count_is($$select count(*) from public.helper_status()$$, 0, 'crew do not read the helper''s state');
+select t.login('coord');
+select t.count_is($$select count(*) from public.helper_run_requests$$, 0, 'coordinators do not read requests');
+select t.count_is($$select count(*) from public.helper_status()$$, 0, 'coordinators do not read the helper''s state');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.helper_run_requests$$, 0, 'another company sees no requests');
+select t.fails($$insert into public.helper_run_requests (company_id, job_id, requested_by) values ('b0000000-0000-0000-0000-00000000000b', '40000000-0000-0000-0000-0000000000a1', (select id from t.who where name = 'owner_b'))$$, 'another company cannot ask for a check of this company''s job');
+select t.count_is($$select count(*) from public.helper_status()$$, 0, 'another company does not read this helper''s state');
+select t.login('anon');
+select t.fails($$select count(*) from public.helper_run_requests$$, 'anonymous visitors cannot read requests');
+select t.fails($$select * from public.helper_status()$$, 'anonymous visitors cannot read the helper''s state');
 -- Teams board: the server writes counts and file names; the desk roles read
 -- them and may change only the typed fields and the done tick.
 reset role;

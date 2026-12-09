@@ -2,6 +2,7 @@ import { Pill, cx } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { openCounts, QA_KIND_LABEL, QA_SEVERITIES, QA_SEVERITY_LABEL, sheetPath, type QaKind } from "@/lib/helper/qa";
 import { setFindingResolved } from "../actions";
+import { TeamCheck } from "./team-check";
 
 export type TeamQaCheck = { folder: string; teams: number; cutouts: number; renamed: number; sheets: number | null; sheets_problem: string | null; checked_at: string };
 export type TeamQaFinding = { id: string; source: string; severity: string; kind: string; team: string; detail: string; resolved_at: string | null; resolved_by: string | null };
@@ -21,6 +22,7 @@ export function TeamQa({
   nameOf,
   when,
   canWork,
+  timeZone,
 }: {
   jobId: string;
   check: TeamQaCheck | null;
@@ -28,12 +30,16 @@ export function TeamQa({
   nameOf: Map<string, string>;
   when: (iso: string) => string;
   canWork: boolean;
+  timeZone: string;
 }) {
   if (!check) {
     return (
-      <p className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
-        The iMac helper checks the team folders once the cut-outs are in TEAMS/PNG on the NAS and have stopped changing. Nothing from it yet.
-      </p>
+      <>
+        <p className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
+          The iMac helper checks the team folders once the cut-outs are in TEAMS/PNG on the NAS and have stopped changing. Nothing from it yet.
+        </p>
+        <TeamCheck jobId={jobId} timeZone={timeZone} canWork={canWork} />
+      </>
     );
   }
   const open = openCounts(findings);
@@ -92,6 +98,7 @@ export function TeamQa({
       <p className="mt-3 text-xs text-muted">
         Fix duplicates and wrong types in Workflow, then export the team again. The helper checks the folders again when the files change, and drops what no longer holds.
       </p>
+      <TeamCheck jobId={jobId} timeZone={timeZone} canWork={canWork} />
     </div>
   );
 }

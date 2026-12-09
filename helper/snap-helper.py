@@ -5,6 +5,7 @@
     python3 snap-helper.py run [--dry-run]   # one check: make folders, count, report, then team QA
     python3 snap-helper.py qa [--dry-run]    # only the team folder QA; --dry-run changes and sends nothing
     python3 snap-helper.py teams [--dry-run] # only the Teams board listing; --dry-run sends nothing
+    python3 snap-helper.py teams-run         # the listing, then any check a person asked for ("Check now")
     python3 snap-helper.py install [MINUTES] # run every MINUTES (default 5) via launchd, and the listing every minute
     python3 snap-helper.py status
     python3 snap-helper.py uninstall
@@ -37,6 +38,14 @@ Each run asks the platform which jobs to look at, then:
    nothing on the NAS. It sends again only when something changed, and
    otherwise every 10 minutes so the board can say the folder was checked.
 
+6. A check someone asked for. The one-minute run also tells the platform
+   whether the NAS is mounted, and is told when a person pressed "Check now"
+   on a job. It then says "started", checks that job's team folders at once
+   (step 4, without waiting for a second look five minutes later: it looks
+   twice a few seconds apart instead, since the person has said the download
+   is finished), and says how it ended in one line of counts. The Teams board
+   listing waits while that check runs.
+
 It never sends passwords or file contents, and never an image, with one
 exception Josh approved (2026-12-07): a web-size copy (1,600 pixels) of each
 finished team composite in TEAMS/JPEG goes to the platform's private storage,
@@ -62,6 +71,7 @@ Settings (environment variables, all optional):
     SNAP_HELPER_STATE   default ~/Library/Application Support/snap-helper/state.json
     SNAP_HELPER_TIME_LIMIT  seconds one check may take, default 240
     SNAP_HELPER_QA_LIMIT    seconds the team QA may take, default 900
+    SNAP_HELPER_SETTLE      seconds between the two looks of a check someone asked for, default 8
 
 Standard library only, so it runs on the python3 that ships with macOS. The
 contact sheet alone needs Pillow: /usr/bin/python3 -m pip install --user pillow
@@ -81,7 +91,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 LABEL = "com.snapphoto.snap-helper"
 TEAMS_LABEL = "com.snapphoto.snap-helper-teams"
 OLD_LABEL = "com.snapphoto.job-folders"
@@ -121,6 +131,12 @@ TEAMS_PLIST = os.path.join(HOME, "Library", "LaunchAgents", TEAMS_LABEL + ".plis
 # What the Teams board listing last sent, kept apart from state.json because
 # the two scheduled runs can overlap.
 TEAMS_STATE = os.path.join(os.path.dirname(STATE), "teams.json")
+# Checks a person asked for, left by the one-minute listing for the run that started it.
+ASKED = os.path.join(os.path.dirname(STATE), "asked.json")
+# How a check someone asked for ended, left by the check for the run that started it.
+ASKED_RESULT = os.path.join(os.path.dirname(STATE), "asked-result.json")
+# Held while a team QA runs, so the scheduled one and one asked for never work the same folders at once.
+QA_LOCK = os.path.join(os.path.dirname(STATE), "qa.lock")
 
 
 def log(msg):
@@ -585,17 +601,21 @@ def qa_job(job, memo, dry_run=False):
         findings += left
         qa_report(job, teams, findings, renamed)
         memo["done"] = sig
-        memo.pop("sheets", None)
+        memo["last"] = {"cutouts": sum(len(t["people"]) for t in teams), "teams": len(teams), "findings": len(findings), "renamed": renamed}
+        # "sheets" and "no_pillow" name the files they were about, so a check
+        # asked for again over the same files does not draw the sheet again.
         memo.pop("sheet_tries", None)
-        memo.pop("no_pillow", None)
         log("team QA: %s, %s cut-outs in %s teams, %s to look into, %s coach files renamed" % (
             folder, sum(len(t["people"]) for t in teams), len(teams), len(findings), renamed))
         notify("SNAP team QA ready", "%s: %s to look into" % (folder, len(findings)))
     if memo.get("sheets") == sig:
+        if findings is not None:
+            memo["last"]["sheet"] = "contact sheet as before"
         return findings is not None
     try:
         import PIL  # noqa: F401
     except ImportError:
+        memo.setdefault("last", {})["sheet"] = "no contact sheet (Pillow is not installed on the iMac)"
         if memo.get("no_pillow") == sig:
             return findings is not None
         memo["no_pillow"] = sig
@@ -611,6 +631,7 @@ def qa_job(job, memo, dry_run=False):
     if tries >= 2:
         # Stopped twice while drawing it: say so once and leave it.
         memo["sheets"] = sig
+        memo.setdefault("last", {})["sheet"] = "the contact sheet could not be finished"
         qa_report(job, teams, findings, 0, None, "The contact sheet could not be finished in %s, twice." % minutes_label(QA_LIMIT), True)
         return True
     memo["sheet_tries"] = tries + 1
@@ -623,6 +644,7 @@ def qa_job(job, memo, dry_run=False):
         pages, problem = None, "The contact sheet could not be written: %s" % (e.strerror or e)
     memo["sheets"] = sig
     memo.pop("sheet_tries", None)
+    memo.setdefault("last", {})["sheet"] = "contact sheet %s page%s" % (pages, "" if pages == 1 else "s") if problem is None else "the contact sheet could not be written"
     qa_report(job, teams, findings, 0, pages, problem, True)
     log("team QA: contact sheet for %s, %s" % (folder, "%s pages" % pages if problem is None else problem))
     return True
@@ -634,29 +656,211 @@ def save_qa_memo(job_id, memo):
     write_json(STATE, state)
 
 
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (ProcessLookupError, ValueError, TypeError):
+        return False
+    except OSError:
+        return True  # there, but not ours to signal
+    return True
+
+
+def qa_lock(wait=0):
+    """Take the team QA lock, waiting up to `wait` seconds. A lock left by a check that died or was stopped is cleared."""
+    deadline = time.time() + wait
+    while True:
+        try:
+            os.makedirs(os.path.dirname(QA_LOCK), exist_ok=True)
+            fd = os.open(QA_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+            return True
+        except FileExistsError:
+            try:
+                with open(QA_LOCK) as f:
+                    holder = f.read().strip()
+                old = time.time() - os.stat(QA_LOCK).st_mtime > QA_LIMIT + 120
+            except OSError:
+                continue  # released just now
+            if old or not pid_alive(holder):
+                try:
+                    os.remove(QA_LOCK)
+                except OSError:
+                    pass
+                continue
+        except OSError:
+            return True  # no place to keep a lock: better to check than not
+        if time.time() >= deadline:
+            return False
+        time.sleep(2)
+
+
+def qa_unlock():
+    try:
+        with open(QA_LOCK) as f:
+            if f.read().strip() == str(os.getpid()):
+                os.remove(QA_LOCK)
+    except OSError:
+        pass
+
+
 def qa(dry_run=False):
     """The team folder QA for every job the platform asks for. Started by "run" after the counts are sent."""
     if not platform_url() or not url_ok(platform_url()) or not helper_key():
         return 1
     if not os.path.isdir(NAS_PHOTOS):
+        log("team QA: the NAS is not mounted (%s); nothing checked" % NAS_PHOTOS)
         return 0
     try:
         jobs = [j for j in call("GET", "/api/helper/jobs").get("jobs", []) if j.get("qa") and safe_name(j.get("folder", ""))]
     except (urllib.error.URLError, OSError, ValueError) as e:
         log("team QA: could not reach the platform: %s" % e)
         return 1
-    state = read_json(STATE, {"handled": {}}) or {"handled": {}}
+    if not dry_run and not qa_lock():
+        log("team QA: a check someone asked for is running; left for the next check")
+        return 0
     failed = False
-    for j in jobs:
-        memo = dict((state.get("qa") or {}).get(j["id"]) or {})
-        try:
-            if qa_job(j, memo, dry_run) and not dry_run:
-                save_qa_memo(j["id"], memo)
-        except (Unreadable, OSError, ValueError) as e:
-            # One job that cannot be read or reported never holds up the next.
-            failed = True
-            log("team QA: could not check %s: %s" % (j["folder"], e))
+    try:
+        state = read_json(STATE, {"handled": {}}) or {"handled": {}}
+        for j in jobs:
+            memo = dict((state.get("qa") or {}).get(j["id"]) or {})
+            try:
+                if qa_job(j, memo, dry_run) and not dry_run:
+                    save_qa_memo(j["id"], memo)
+            except (Unreadable, OSError, ValueError) as e:
+                # One job that cannot be read or reported never holds up the next.
+                failed = True
+                log("team QA: could not check %s: %s" % (j["folder"], e))
+    finally:
+        if not dry_run:
+            qa_unlock()
     return 1 if failed else 0
+
+
+# ---------- a check someone asked for ----------
+
+try:
+    # Seconds between the two looks that must show the same files.
+    SETTLE_GAP = max(0.0, float(os.environ.get("SNAP_HELPER_SETTLE", "8")))
+except ValueError:
+    SETTLE_GAP = 8.0
+SETTLE_LOOKS = 6  # looks before giving up on files that keep changing
+LOCK_WAIT = 150  # seconds to wait for a scheduled team QA that is already running
+
+
+def qa_summary(last):
+    parts = ["%s cut-out%s in %s team%s" % (last.get("cutouts", 0), "" if last.get("cutouts") == 1 else "s", last.get("teams", 0), "" if last.get("teams") == 1 else "s"),
+             "%s to look into" % last.get("findings", 0)]
+    if last.get("renamed"):
+        parts.append("%s coach file%s renamed with TOP_" % (last["renamed"], "" if last["renamed"] == 1 else "s"))
+    if last.get("sheet"):
+        parts.append(last["sheet"])
+    return ", ".join(parts) + "."
+
+
+def qa_now(job_id, folder, gap=None):
+    """One job's team folder QA, now. Returns (ok, one line for the person who asked)."""
+    gap = SETTLE_GAP if gap is None else gap
+    if not safe_name(folder):
+        return False, "The job's folder name is not one the helper will open."
+    if not os.path.isdir(NAS_PHOTOS):
+        return False, "The NAS is not mounted on the iMac. Open SNAP Photo in Finder there, then ask again."
+    job_dir = os.path.join(NAS_PHOTOS, folder)
+    if not os.path.isdir(job_dir):
+        return False, "There is no folder named %s in PHOTOS on the NAS." % folder
+    doing("waiting for the team QA that is already running")
+    if not qa_lock(LOCK_WAIT):
+        return False, "The iMac was already in the middle of a team folder check. Its result will show here; ask again if it does not."
+    try:
+        doing("reading the team folders of %s" % folder)
+        teams = qa_scan(job_dir)
+        if teams is None:
+            return False, "There is no TEAMS/PNG folder in %s on the NAS yet." % folder
+        if not any(t["people"] for t in teams):
+            return False, "TEAMS/PNG in %s holds no cut-outs yet." % folder
+        # The person says the download is finished; two looks a few seconds
+        # apart catch one that is not.
+        sig = qa_signature(teams)
+        for _ in range(SETTLE_LOOKS):
+            time.sleep(gap)
+            again = qa_signature(qa_scan(job_dir) or [])
+            if again == sig:
+                break
+            sig = again
+        else:
+            return False, "Cut-outs were still arriving in TEAMS/PNG. Ask again when the download has finished."
+        state = read_json(STATE, {"handled": {}}) or {"handled": {}}
+        memo = dict((state.get("qa") or {}).get(job_id) or {})
+        memo["seen"] = sig
+        memo.pop("done", None)  # asked for: check and report again even if nothing changed
+        memo.pop("last", None)
+        qa_job({"id": job_id, "folder": folder}, memo)
+        save_qa_memo(job_id, memo)
+        if not memo.get("last") or "cutouts" not in memo["last"]:
+            return False, "The cut-outs changed while they were being checked. Ask again when the download has finished."
+        return True, qa_summary(memo["last"])
+    finally:
+        qa_unlock()
+
+
+def asked(job_id, folder):
+    """What the one-minute run starts for a check someone asked for; leaves the result for it to send."""
+    try:
+        ok, line = qa_now(job_id, folder)
+    except Unreadable as e:
+        ok, line = False, "Could not read %s. Give /usr/bin/python3 Full Disk Access (System Settings, Privacy & Security)." % e
+    except urllib.error.URLError as e:
+        ok, line = False, "The check ran but could not be sent to the platform: %s" % (getattr(e, "reason", None) or e)
+    except (OSError, ValueError) as e:
+        ok, line = False, "The check could not finish: %s" % (getattr(e, "strerror", None) or e)
+    log("asked-for team QA of %s: %s %s" % (folder, "finished," if ok else "did not finish,", line))
+    write_json(ASKED_RESULT, {"ok": ok, "summary": line[:500]})
+    return 0 if ok else 1
+
+
+def run_status(run_id, state, summary=None):
+    return call("POST", "/api/helper/run-status", {"version": VERSION, "id": run_id, "state": state, "summary": summary})
+
+
+def asked_run(r):
+    """Takes one request, runs its check with a time limit and tells the platform how it ended."""
+    run_id, job_id, folder = r.get("id"), r.get("job_id"), r.get("folder", "")
+    if not run_id or not job_id:
+        return
+    try:
+        run_status(run_id, "started")
+    except urllib.error.HTTPError as e:
+        if e.code != 409:  # 409: another run has it, or it already ended
+            log("asked-for check: the platform refused the start (%s)" % e.code)
+        return
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("asked-for check: could not reach the platform: %s" % e)
+        return
+    log("asked-for team QA of %s: started" % folder)
+    try:
+        os.remove(ASKED_RESULT)
+    except OSError:
+        pass
+    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "asked", job_id, folder])
+    result = None
+    try:
+        child.wait(timeout=QA_LIMIT)
+        result = read_json(ASKED_RESULT)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        step = (read_json(DOING, {}) or {}).get("step") or "working"
+        result = {"ok": False, "summary": "Stopped after %s while %s." % (minutes_label(QA_LIMIT), step)}
+        log("STOPPED: the asked-for team QA of %s, after %s while %s" % (folder, minutes_label(QA_LIMIT), step))
+    except KeyboardInterrupt:
+        child.kill()
+        result = {"ok": False, "summary": "Stopped by hand on the iMac."}
+    if not isinstance(result, dict):
+        result = {"ok": False, "summary": "The check stopped without saying why. The log on the iMac has more."}
+    try:
+        run_status(run_id, "finished" if result.get("ok") else "failed", str(result.get("summary") or "")[:500])
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("asked-for check: could not send how it ended: %s" % e)
 
 
 # ---------- Teams board listing ----------
@@ -771,13 +975,25 @@ def teams(dry_run=False):
     """The Teams board listing for every job the platform asks for. Reads only."""
     if not platform_url() or not url_ok(platform_url()) or not helper_key():
         return 1
-    if not os.path.isdir(NAS_PHOTOS):
-        return 0
+    nas = os.path.isdir(NAS_PHOTOS)
     try:
-        jobs = [j for j in call("GET", "/api/helper/jobs").get("jobs", []) if j.get("teams") and safe_name(j.get("folder", ""))]
+        # Asked first, NAS or no NAS: the platform learns whether it is
+        # mounted, and says which jobs a person wants checked now.
+        answer = call("GET", "/api/helper/jobs?nas=%s" % (1 if nas else 0))
+        jobs = [j for j in answer.get("jobs", []) if j.get("teams") and safe_name(j.get("folder", ""))]
     except (urllib.error.URLError, OSError, ValueError) as e:
         log("teams listing: could not reach the platform: %s" % e)
         return 1
+    wanted = [r for r in answer.get("runs") or [] if isinstance(r, dict)][:5]
+    if wanted and not dry_run:
+        try:
+            write_json(ASKED, wanted)
+        except OSError:
+            pass
+    elif wanted:
+        print("asked for: " + ", ".join(str(r.get("folder")) for r in wanted))
+    if not nas:
+        return 0
     state = read_json(TEAMS_STATE, {}) or {}
     failed = False
     deadline = time.time() + PICTURE_BUDGET
@@ -815,17 +1031,33 @@ def teams(dry_run=False):
 
 
 def teams_run():
-    """What launchd starts every minute: one listing, stopped if it is still going when the next is due."""
+    """What launchd starts every minute: one listing, stopped if it is still
+    going when the next is due, then any check a person asked for. launchd
+    starts no new listing while such a check runs."""
+    try:
+        os.remove(ASKED)
+    except OSError:
+        pass
     child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "teams"])
     try:
-        return child.wait(timeout=TEAMS_LIMIT)
+        code = child.wait(timeout=TEAMS_LIMIT)
     except subprocess.TimeoutExpired:
         child.kill()
         log("STOPPED: the teams listing was still going after %s seconds" % TEAMS_LIMIT)
-        return 1
+        code = 1
     except KeyboardInterrupt:
         child.kill()
         return 130
+    wanted = read_json(ASKED)
+    if isinstance(wanted, list):
+        try:
+            os.remove(ASKED)
+        except OSError:
+            pass
+        for r in wanted:
+            if isinstance(r, dict):
+                asked_run(r)
+    return code
 
 
 # ---------- one run ----------
@@ -1090,6 +1322,8 @@ def main(argv):
         return teams(dry_run="--dry-run" in argv)
     if cmd == "teams-run":  # what launchd starts every minute
         return teams_run()
+    if cmd == "asked" and len(argv) > 3:  # what "teams-run" starts for a check someone asked for
+        return asked(argv[2], argv[3])
     if cmd == "install":
         return install(argv[2] if len(argv) > 2 else 5)
     if cmd == "uninstall":

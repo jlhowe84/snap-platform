@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { helperJobs } from "@/lib/helper/evidence";
+import { canAskForRun, helperTrouble, HelperRunStatus, runPhase, versionAtLeast } from "@/lib/helper/run";
 import { findingRows, HelperQaReport, openCounts, QA_KINDS, qaLine, sheetPath } from "@/lib/helper/qa";
 
 const run = promisify(execFile);
@@ -168,5 +169,148 @@ describe("the helper's team folder check", () => {
     const again = reports[before].job;
     expect(again.renamed).toBe(0);
     expect(again.findings.filter((f) => f.kind === "duplicate" && f.team === "U10 Blue")).toHaveLength(0);
+  });
+});
+
+// "Check now": the one-minute run picks a request up, checks at once and says how it ended.
+describe("a check someone asked for", () => {
+  const root = mkdtempSync(join(tmpdir(), "snap-asked-"));
+  const nas = join(root, "PHOTOS");
+  const png = join(nas, "26 Asked League", "TEAMS", "PNG");
+  const RUN = "22222222-2222-4222-8222-222222222222";
+  const statuses: HelperRunStatus[] = [];
+  const reports: HelperQaReport[] = [];
+  const asks: string[] = [];
+  let pending = true;
+  let server: Server;
+  let env: NodeJS.ProcessEnv;
+  const helper = (extra: Record<string, string>, ...args: string[]) => run("python3", ["helper/snap-helper.py", ...args], { env: { ...env, ...extra }, encoding: "utf8" });
+
+  beforeAll(async () => {
+    mkdirSync(join(png, "U12 Gold"), { recursive: true });
+    for (const n of ["Abel-Al-player-1_T.png", "Baker-Bo-player-2_T.png", "Cole-Cy-player-3_T.png", "Dunn-Di-player-4_T.png", "Eads-Coach Ed-coach-5_T.png"]) {
+      writeFileSync(join(png, "U12 Gold", n), PNG);
+    }
+    server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.url?.startsWith("/api/helper/jobs")) {
+          asks.push(req.url);
+          // The QA step is closed on this job: only the request makes the helper look.
+          return res.end(JSON.stringify({ jobs: [], runs: pending ? [{ id: RUN, job_id: JOB, folder: "26 Asked League" }] : [] }));
+        }
+        if (req.url === "/api/helper/run-status") {
+          const parsed = HelperRunStatus.safeParse(JSON.parse(body));
+          if (!parsed.success || (parsed.data.state === "started" && !pending)) {
+            res.statusCode = parsed.success ? 409 : 400;
+            return res.end("{}");
+          }
+          if (parsed.data.state === "started") pending = false;
+          statuses.push(parsed.data);
+          return res.end(JSON.stringify({ ok: true }));
+        }
+        if (req.url === "/api/helper/qa") {
+          const parsed = HelperQaReport.safeParse(JSON.parse(body));
+          if (!parsed.success) {
+            res.statusCode = 400;
+            return res.end("{}");
+          }
+          reports.push(parsed.data);
+        }
+        res.end("{}");
+      });
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const { port } = server.address() as { port: number };
+    env = {
+      NODE_ENV: "test",
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      SNAP_PLATFORM_URL: `http://127.0.0.1:${port}`,
+      SNAP_HELPER_KEY: `snaph_${"A".repeat(43)}`,
+      SNAP_NAS_PHOTOS: nas,
+      SNAP_PHOTO_IMPORT: join(root, "PHOTO IMPORT"),
+      SNAP_HELPER_STATE: join(root, "state", "state.json"),
+      SNAP_HELPER_SETTLE: "0.2",
+    };
+  });
+
+  afterAll(() => {
+    server?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("says why when the NAS is not mounted, and tells the platform so", async () => {
+    await helper({ SNAP_NAS_PHOTOS: join(root, "not mounted") }, "teams-run");
+    expect(asks.at(-1)).toBe("/api/helper/jobs?nas=0");
+    expect(statuses.map((s) => s.state)).toEqual(["started", "failed"]);
+    expect(statuses[1].summary).toContain("NAS is not mounted");
+    expect(reports).toHaveLength(0);
+  });
+
+  it("checks at the first ask, without the five-minute second look, and reports the counts", async () => {
+    statuses.length = 0;
+    pending = true;
+    await helper({}, "teams-run");
+    expect(asks.at(-1)).toBe("/api/helper/jobs?nas=1");
+    expect(statuses.map((s) => s.state)).toEqual(["started", "finished"]);
+    expect(statuses[1].summary).toMatch(/^5 cut-outs in 1 team, 0 to look into, 1 coach file renamed with TOP_/);
+    expect(reports[0].job).toMatchObject({ id: JOB, cutouts: 5, renamed: 1 });
+    expect(readdirSync(join(png, "U12 Gold"))).toContain("TOP_Eads-Coach Ed-coach-5_T.png");
+    expect(existsSync(join(root, "state", "qa.lock"))).toBe(false);
+  });
+
+  it("checks again when asked again, though nothing changed, and leaves a taken request alone", async () => {
+    statuses.length = 0;
+    const before = reports.length;
+    await helper({}, "teams-run");
+    expect(statuses).toHaveLength(0);
+    pending = true;
+    await helper({}, "teams-run");
+    expect(statuses.at(-1)?.state).toBe("finished");
+    expect(statuses.at(-1)?.summary).toMatch(/^5 cut-outs in 1 team, 0 to look into/);
+    expect(reports.length).toBeGreaterThan(before);
+  });
+});
+
+describe("what the page says about a request", () => {
+  const now = Date.parse("2026-12-09T20:00:00Z");
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString();
+  const helper = { last_seen_at: ago(1), last_version: "1.6.0", nas_mounted: true, nas_checked_at: ago(1) };
+  const row = { state: "requested", requested_at: ago(1), started_at: null, finished_at: null, summary: null };
+
+  it("follows a request from asked to ended", () => {
+    expect(runPhase(null, now)).toEqual({ phase: "none", live: false });
+    expect(runPhase(row, now)).toEqual({ phase: "waiting", live: true });
+    expect(runPhase({ ...row, requested_at: ago(5) }, now).phase).toBe("slow");
+    expect(runPhase({ ...row, requested_at: ago(45) }, now)).toEqual({ phase: "dropped", live: false });
+    expect(runPhase({ ...row, state: "running", started_at: ago(2) }, now)).toEqual({ phase: "running", live: true });
+    expect(runPhase({ ...row, state: "running", started_at: ago(30) }, now).phase).toBe("lost");
+    expect(runPhase({ ...row, state: "finished", finished_at: ago(0) }, now).phase).toBe("finished");
+  });
+
+  it("asks once while a request is on its way, and again after it ends", () => {
+    expect(canAskForRun(null, helper, now)).toBe(true);
+    expect(canAskForRun(row, helper, now)).toBe(false);
+    expect(canAskForRun({ ...row, state: "failed" }, helper, now)).toBe(true);
+    expect(canAskForRun({ ...row, requested_at: ago(45) }, helper, now)).toBe(true);
+  });
+
+  it("does not offer the button to a helper that cannot answer", () => {
+    expect(canAskForRun(null, null, now)).toBe(false);
+    expect(canAskForRun(null, { ...helper, last_version: "1.5.0" }, now)).toBe(false);
+    expect(versionAtLeast("1.10.0", "1.6.0")).toBe(true);
+    expect(versionAtLeast("2.0", "1.6.0")).toBe(true);
+    expect(versionAtLeast("junk", "1.6.0")).toBe(false);
+  });
+
+  it("names what is in the way: no helper, an old one, a quiet one, the NAS", () => {
+    expect(helperTrouble(null, now)).toEqual(["not_connected"]);
+    expect(helperTrouble(helper, now)).toEqual([]);
+    expect(helperTrouble({ ...helper, last_version: "1.5.0", nas_mounted: false }, now)).toEqual(["old_version", "nas"]);
+    // An old "not mounted" says nothing about now.
+    expect(helperTrouble({ ...helper, last_seen_at: ago(40), nas_mounted: false }, now)).toEqual(["quiet"]);
   });
 });

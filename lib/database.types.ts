@@ -1781,6 +1781,8 @@ export type Database = {
           last_seen_at: string | null
           last_version: string | null
           name: string
+          nas_checked_at: string | null
+          nas_mounted: boolean | null
           revoked_at: string | null
           token_hash: string
         }
@@ -1793,6 +1795,8 @@ export type Database = {
           last_seen_at?: string | null
           last_version?: string | null
           name: string
+          nas_checked_at?: string | null
+          nas_mounted?: boolean | null
           revoked_at?: string | null
           token_hash: string
         }
@@ -1805,6 +1809,8 @@ export type Database = {
           last_seen_at?: string | null
           last_version?: string | null
           name?: string
+          nas_checked_at?: string | null
+          nas_mounted?: boolean | null
           revoked_at?: string | null
           token_hash?: string
         }
@@ -1819,6 +1825,81 @@ export type Database = {
           {
             foreignKeyName: "helper_devices_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      helper_run_requests: {
+        Row: {
+          company_id: string
+          device_id: string | null
+          finished_at: string | null
+          id: string
+          job_id: string
+          requested_at: string
+          requested_by: string | null
+          started_at: string | null
+          state: string
+          summary: string | null
+        }
+        Insert: {
+          company_id: string
+          device_id?: string | null
+          finished_at?: string | null
+          id?: string
+          job_id: string
+          requested_at?: string
+          requested_by?: string | null
+          started_at?: string | null
+          state?: string
+          summary?: string | null
+        }
+        Update: {
+          company_id?: string
+          device_id?: string | null
+          finished_at?: string | null
+          id?: string
+          job_id?: string
+          requested_at?: string
+          requested_by?: string | null
+          started_at?: string | null
+          state?: string
+          summary?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "helper_run_requests_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "helper_run_requests_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "helper_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "helper_run_requests_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "job_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "helper_run_requests_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "helper_run_requests_requested_by_fkey"
+            columns: ["requested_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -6948,6 +7029,15 @@ export type Database = {
         Returns: string
       }
       field_view: { Args: { p_photo_day: string }; Returns: Json }
+      helper_status: {
+        Args: never
+        Returns: {
+          last_seen_at: string
+          last_version: string
+          nas_checked_at: string
+          nas_mounted: boolean
+        }[]
+      }
       hold_date: {
         Args: {
           p_date: string
