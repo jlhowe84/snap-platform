@@ -121,3 +121,37 @@ describe("offersByDay", () => {
     expect(days.map((d) => d.map((s) => s.id))).toEqual([["a", "c"], ["b"], ["d"]]);
   });
 });
+
+describe("shift times against the photo day", () => {
+  const day = { start_time: "17:45:00", end_time: "20:30:00" };
+  it("treats times with and without seconds as the same", async () => {
+    const { sameTime } = await import("@/lib/staffing/plan");
+    expect(sameTime("17:45", "17:45:00")).toBe(true);
+    expect(sameTime(null, null)).toBe(true);
+    expect(sameTime("17:45", null)).toBe(false);
+  });
+  it("flags a shift made with the day's old times", async () => {
+    const { offDayTimes } = await import("@/lib/staffing/plan");
+    expect(offDayTimes({ status: "filled", start_time: "16:00:00", end_time: "20:00:00" }, day)).toBe(true);
+    expect(offDayTimes({ status: "open", start_time: "17:45:00", end_time: "20:00:00" }, day)).toBe(true);
+    expect(offDayTimes({ status: "filled", start_time: "17:45:00", end_time: "20:30:00" }, day)).toBe(false);
+  });
+  it("leaves alone a shift that follows the day, a cancelled shift, and a day with no times", async () => {
+    const { offDayTimes } = await import("@/lib/staffing/plan");
+    expect(offDayTimes({ status: "open", start_time: null, end_time: null }, day)).toBe(false);
+    expect(offDayTimes({ status: "cancelled", start_time: "16:00", end_time: "20:00" }, day)).toBe(false);
+    expect(offDayTimes({ status: "filled", start_time: "16:00", end_time: "20:00" }, { start_time: null, end_time: "20:30" })).toBe(false);
+  });
+  it("words the notice for a change of times with the new and the old times", async () => {
+    const { crewNotice } = await import("@/lib/staffing/notices");
+    const n = crewNotice({
+      kind: "changed", firstName: "Ann", jobName: "River League", date: "2027-04-17", position: "poser",
+      startTime: "17:45:00", endTime: "20:30:00", wasStartTime: "16:00:00", wasEndTime: "20:00:00",
+      place: "Main Park, Springfield", shiftsUrl: "https://example.com/shifts", companyName: "SNAP",
+    });
+    expect(n.subject).toContain("New times");
+    expect(n.body).toContain("New times: 5:45 PM to 8:30 PM");
+    expect(n.body).toContain("Was: 4:00 PM to 8:00 PM");
+    expect(n.body).not.toContain("{");
+  });
+});

@@ -109,6 +109,27 @@ export function clashingShift<T extends ShiftTime>(offer: ShiftTime, held: T[]):
   );
 }
 
+const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : null);
+
+/** True when two times of day are the same; "17:45" and "17:45:00" are. */
+export function sameTime(a: string | null | undefined, b: string | null | undefined): boolean {
+  return hhmm(a) === hhmm(b);
+}
+
+export type ShiftHours = { status: string; start_time: string | null; end_time: string | null };
+
+/**
+ * A shift whose own times no longer match the photo day's, as happens when the
+ * day's times change after its shifts were made. A shift with no times of its
+ * own follows the day, a cancelled shift is left alone, and a day with no
+ * times has nothing to match.
+ */
+export function offDayTimes(shift: ShiftHours, day: { start_time: string | null; end_time: string | null }): boolean {
+  if (shift.status === "cancelled" || !day.start_time || !day.end_time) return false;
+  if (!shift.start_time && !shift.end_time) return false;
+  return !sameTime(shift.start_time, day.start_time) || !sameTime(shift.end_time, day.end_time);
+}
+
 /** What a crew member's answer means, in words for their phone. */
 export function responseMessage(result: string): { ok: boolean; message: string } {
   switch (result) {

@@ -7,8 +7,9 @@ import { z } from "zod";
 import { OFFICE_ROLES, requireStaff, type Viewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { liveSiteUrl } from "@/lib/site-url";
-import { SHIFT_POSITIONS, nextWave, planShifts } from "@/lib/staffing/plan";
-import { CREW_NOTICE_KEY, crewNotice, firstNameOf } from "@/lib/staffing/notices";
+import { POSITION_LABEL, SHIFT_POSITIONS, clashingShift, nextWave, offDayTimes, planShifts, sameTime } from "@/lib/staffing/plan";
+import { CREW_NOTICE_KEY, crewNotice, firstNameOf, type CrewNoticeKind } from "@/lib/staffing/notices";
+import { formatTime } from "@/lib/dates";
 import { logOfferTexts } from "@/lib/sms/offers";
 import { groupMovedText, groupStartText } from "@/lib/sms/group-text";
 import { closeGroupAtCarrier, openGroup, sendGroupMessages } from "@/lib/sms/groups";
@@ -28,10 +29,17 @@ function refresh(dayId: string) {
 }
 
 /**
- * Queue a note to the crew member the office just put on or took off a shift.
- * It waits in the approval queue; nothing is sent from here.
+ * Queue a note to the crew member the office just put on a shift, took off
+ * one, or whose shift times it changed (`was` is the times before). It waits
+ * in the approval queue; nothing is sent from here. True when one was queued.
  */
-async function queueCrewNotice(viewer: Viewer, shiftId: string, crewMemberId: string, kind: "added" | "removed") {
+async function queueCrewNotice(
+  viewer: Viewer,
+  shiftId: string,
+  crewMemberId: string,
+  kind: CrewNoticeKind,
+  was?: { start_time: string | null; end_time: string | null },
+): Promise<boolean> {
   const supabase = await createClient();
   const [{ data: s }, { data: c }] = await Promise.all([
     supabase
@@ -41,7 +49,7 @@ async function queueCrewNotice(viewer: Viewer, shiftId: string, crewMemberId: st
       .maybeSingle(),
     supabase.from("crew_members").select("full_name, email").eq("id", crewMemberId).maybeSingle(),
   ]);
-  if (!s || !c?.email || !s.photo_days || !s.jobs) return;
+  if (!s || !c?.email || !s.photo_days || !s.jobs) return false;
   // The link goes out in a message, so it opens the live site.
   const base = liveSiteUrl(await headers());
   const draft = crewNotice({
@@ -52,11 +60,13 @@ async function queueCrewNotice(viewer: Viewer, shiftId: string, crewMemberId: st
     position: s.position,
     startTime: s.start_time,
     endTime: s.end_time,
+    wasStartTime: was?.start_time,
+    wasEndTime: was?.end_time,
     place: [s.photo_days.location_name, s.photo_days.city, s.photo_days.state].filter(Boolean).join(", ") || null,
     shiftsUrl: `${base}/shifts`,
     companyName: viewer.companyName,
   }, await savedMessages(supabase));
-  await supabase.from("agent_actions").insert({
+  const { error } = await supabase.from("agent_actions").insert({
     company_id: viewer.companyId!,
     action_type_key: CREW_NOTICE_KEY,
     actor_kind: "person",
@@ -65,6 +75,7 @@ async function queueCrewNotice(viewer: Viewer, shiftId: string, crewMemberId: st
     draft: { to: [c.email], ...draft },
     record_refs: { job_id: s.job_id, photo_day_id: s.photo_day_id, shift_id: s.id, crew_member_id: crewMemberId, kind },
   });
+  return !error;
 }
 
 const Plan = z.object({
@@ -200,6 +211,121 @@ export async function removeAllCancelledShifts(dayId: string) {
   const supabase = await createClient();
   await supabase.from("shifts").delete().eq("photo_day_id", day).eq("status", "cancelled");
   refresh(day);
+}
+
+// ---------------------------------------------------------------------------
+// Changing a shift's times after it was made: one shift by hand, or every
+// shift on the day to the photo day's times. A filled shift cannot move onto
+// another shift its person holds that date (the rule crew are held to when
+// they take a shift), and the person is told through the approval queue.
+// ---------------------------------------------------------------------------
+
+type ShiftForTimes = {
+  id: string;
+  position: string;
+  station: number | null;
+  status: string;
+  start_time: string | null;
+  end_time: string | null;
+  crew_member_id: string | null;
+  crew_members: { full_name: string } | null;
+};
+type Hours = { start_time: string | null; end_time: string | null };
+type TimeChange = { changed: boolean; noticed: boolean; clash: string | null; failed: boolean };
+
+const span = (h: Hours) => [formatTime(h.start_time), formatTime(h.end_time)].filter(Boolean).join(" to ");
+const SHIFT_FOR_TIMES = "id, position, station, status, start_time, end_time, crew_member_id, crew_members!shifts_crew_member_id_fkey(full_name)";
+
+async function changeShiftTimes(viewer: Viewer, date: string, shift: ShiftForTimes, to: Hours): Promise<TimeChange> {
+  const none = { changed: false, noticed: false, clash: null, failed: false };
+  if (sameTime(shift.start_time, to.start_time) && sameTime(shift.end_time, to.end_time)) return none;
+  const supabase = await createClient();
+  if (shift.status === "filled" && shift.crew_member_id) {
+    const { data: held } = await supabase
+      .from("shifts")
+      .select("id, start_time, end_time, photo_days!inner(date), jobs(name)")
+      .eq("crew_member_id", shift.crew_member_id)
+      .eq("status", "filled")
+      .eq("photo_days.date", date)
+      .neq("id", shift.id);
+    const other = clashingShift(
+      { date, ...to },
+      (held ?? []).map((h) => ({ date, start_time: h.start_time, end_time: h.end_time, job: h.jobs?.name ?? "another job" })),
+    );
+    if (other) {
+      const name = shift.crew_members?.full_name ?? "The person on it";
+      return { ...none, clash: `${name} is also on ${other.job}${span(other) ? `, ${span(other)},` : ""} that day` };
+    }
+  }
+  const { data: done } = await supabase
+    .from("shifts")
+    .update({ start_time: to.start_time, end_time: to.end_time })
+    .eq("id", shift.id)
+    .neq("status", "cancelled")
+    .select("id");
+  if (!done?.length) return { ...none, failed: true };
+  const noticed =
+    shift.status === "filled" && shift.crew_member_id
+      ? await queueCrewNotice(viewer, shift.id, shift.crew_member_id, "changed", { start_time: shift.start_time, end_time: shift.end_time })
+      : false;
+  return { changed: true, noticed, clash: null, failed: false };
+}
+
+const noticeLine = (n: number) => (n === 0 ? "" : n === 1 ? " Their notice is waiting in the approval queue." : ` ${n} notices are waiting in the approval queue.`);
+
+/** Change one shift's start and end times. Both blank means it follows the photo day. */
+export async function updateShiftTimes(dayId: string, shiftId: string, _prev: StaffingState, form: FormData): Promise<StaffingState> {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const ids = z.object({ day: id, shift: id }).safeParse({ day: dayId, shift: shiftId });
+  const t = z.object({ start_time: time, end_time: time }).safeParse({ start_time: form.get("start_time") ?? "", end_time: form.get("end_time") ?? "" });
+  if (!ids.success || !t.success) return { ok: false, message: "Check the times." };
+  const to: Hours = { start_time: t.data.start_time ?? null, end_time: t.data.end_time ?? null };
+  if (!to.start_time !== !to.end_time) return { ok: false, message: "Give both a start and an end time, or leave both blank to follow the photo day." };
+  if (to.start_time && to.end_time && to.end_time <= to.start_time) return { ok: false, message: "The end time must be after the start time." };
+  const supabase = await createClient();
+  const [{ data: day }, { data: shift }] = await Promise.all([
+    supabase.from("photo_days").select("id, date").eq("id", ids.data.day).maybeSingle(),
+    supabase.from("shifts").select(SHIFT_FOR_TIMES).eq("id", ids.data.shift).eq("photo_day_id", ids.data.day).maybeSingle(),
+  ]);
+  if (!day || !shift) return { ok: false, message: "That shift was not found." };
+  if (shift.status === "cancelled") return { ok: false, message: "A cancelled shift cannot be changed." };
+  const result = await changeShiftTimes(viewer, day.date, shift, to);
+  if (result.clash) return { ok: false, message: `${result.clash}, and the new times overlap it. Take them off one of the two first.` };
+  if (result.failed) return { ok: false, message: "The times could not be saved." };
+  if (!result.changed) return { ok: true, message: "Those are already the shift's times." };
+  refresh(day.id);
+  return { ok: true, message: `Times saved.${noticeLine(result.noticed ? 1 : 0)}` };
+}
+
+/** Move every shift on the day that has other times to the photo day's current times. */
+export async function matchShiftsToDay(dayId: string, _prev: StaffingState, _form: FormData): Promise<StaffingState> {
+  void _form;
+  const viewer = await requireStaff(OFFICE_ROLES);
+  const parsed = id.safeParse(dayId);
+  if (!parsed.success) return { ok: false, message: "That photo day was not found." };
+  const supabase = await createClient();
+  const [{ data: day }, { data: shifts }] = await Promise.all([
+    supabase.from("photo_days").select("id, date, start_time, end_time").eq("id", parsed.data).maybeSingle(),
+    supabase.from("shifts").select(SHIFT_FOR_TIMES).eq("photo_day_id", parsed.data).neq("status", "cancelled"),
+  ]);
+  if (!day) return { ok: false, message: "That photo day was not found." };
+  if (!day.start_time || !day.end_time) return { ok: false, message: "The photo day has no start and end time yet. Set them on the job first." };
+  const off = (shifts ?? []).filter((s) => offDayTimes(s, day));
+  if (!off.length) return { ok: true, message: "Every shift already has the day's times." };
+  let changed = 0;
+  let noticed = 0;
+  const left: string[] = [];
+  for (const s of off) {
+    const r = await changeShiftTimes(viewer, day.date, s, { start_time: day.start_time, end_time: day.end_time });
+    if (r.changed) changed += 1;
+    if (r.noticed) noticed += 1;
+    if (r.clash) left.push(r.clash);
+    else if (r.failed) left.push(`the ${(POSITION_LABEL[s.position] ?? s.position).toLowerCase()} shift could not be saved`);
+  }
+  refresh(day.id);
+  const done = changed ? `Moved ${changed} shift${changed === 1 ? "" : "s"} to ${span(day)}.${noticeLine(noticed)}` : "No shifts were moved.";
+  if (!left.length) return { ok: true, message: done };
+  return { ok: false, message: `${done} Left as ${left.length === 1 ? "it was" : "they were"}: ${left.join("; ")}. The new times would overlap, so take them off one of the two first.` };
 }
 
 const Direct = z.object({

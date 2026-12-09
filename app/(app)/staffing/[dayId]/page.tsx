@@ -11,6 +11,7 @@ import {
   crewForShift,
   dayNeighbours,
   defaultCounts,
+  offDayTimes,
   staffingSummary,
   waveLabel,
   type CrewChoice,
@@ -19,6 +20,7 @@ import {
 import { assignShift, cancelShift, openNextWave, publishShifts, releaseShift, removeAllCancelledShifts, removeCancelledShift } from "../actions";
 import { AddShifts } from "./add-shifts";
 import { AssignDirect } from "./assign-direct";
+import { MatchDayTimes, ShiftTimes } from "./shift-times";
 import { ConfirmButton } from "@/components/confirm-button";
 import { addKitToDay, checkKitIn, removeKitFromDay, sendKitOut } from "../../gear/actions";
 import { CHECKOUT_LABEL, KIT_STATUS_LABEL } from "@/lib/gear/field";
@@ -145,6 +147,9 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
   const busyIds = new Set((busy ?? []).map((b) => b.crew_member_id).filter((v): v is string => !!v));
   const canWiden = list.some((s) => s.status === "open" && s.open_level != null);
   const choices = (crew ?? []) as CrewChoice[];
+  // Shifts keep the times they were made with, so a later change to the day leaves them behind.
+  const offTimes = list.filter((s) => offDayTimes(s, day));
+  const dayTimes = [formatTime(day.start_time), formatTime(day.end_time)].filter(Boolean).join(" to ");
 
   return (
     <>
@@ -209,6 +214,10 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
         </div>
       )}
 
+      {offTimes.length > 0 && (
+        <MatchDayTimes dayId={day.id} count={offTimes.length} times={dayTimes} filled={offTimes.filter((s) => s.status === "filled").length} />
+      )}
+
       <Card title={list.length ? "Add more shifts" : "Step 1: add shifts"} className="mb-6">
         <AddShifts
           dayId={day.id}
@@ -241,7 +250,21 @@ export default async function StaffingDayPage({ params }: PageProps<"/staffing/[
                       {POSITION_LABEL[s.position] ?? s.position}
                       {s.station != null && <span className="text-muted"> · station {s.station}</span>}
                     </p>
-                    <p className="text-sm text-muted">{[formatTime(s.start_time), formatTime(s.end_time)].filter(Boolean).join(" to ") || "Day's times"}</p>
+                    {status === "cancelled" ? (
+                      <p className="text-sm text-muted">{[formatTime(s.start_time), formatTime(s.end_time)].filter(Boolean).join(" to ") || "Day's times"}</p>
+                    ) : (
+                      <ShiftTimes
+                        key={`${s.start_time}-${s.end_time}`}
+                        dayId={day.id}
+                        shiftId={s.id}
+                        start={s.start_time}
+                        end={s.end_time}
+                        shown={[formatTime(s.start_time), formatTime(s.end_time)].filter(Boolean).join(" to ") || "Day's times"}
+                        off={offDayTimes(s, day)}
+                        name={status === "filled" ? (s.crew_members?.full_name ?? null) : null}
+                        what={`${POSITION_LABEL[s.position] ?? s.position}${s.station != null ? ` station ${s.station}` : ""}`}
+                      />
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Pill tone={STATUS_TONE[status]}>{waveLabel(status, s.open_level)}</Pill>
