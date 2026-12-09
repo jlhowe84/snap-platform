@@ -50,12 +50,14 @@ const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefi
 const Details = z.object({
   assignee_id: z.preprocess(blank, z.uuid().optional()),
   notes: z.preprocess(blank, z.string().trim().max(2000).optional()),
+  // Absent when the form has no date field (a finished step); blank clears the date.
+  due_on: z.preprocess((v) => (v === null ? undefined : typeof v === "string" && v.trim() === "" ? null : v), z.iso.date().nullable().optional()),
 });
 
-/** Who does one step on this job, and a note on it. */
+/** Who does one step on this job, when it is due, and a note on it. */
 export async function saveTaskDetails(jobId: string, taskId: string, form: FormData) {
   await requireStaff(OFFICE_ROLES);
-  const d = Details.safeParse({ assignee_id: form.get("assignee_id"), notes: form.get("notes") });
+  const d = Details.safeParse({ assignee_id: form.get("assignee_id"), notes: form.get("notes"), due_on: form.get("due_on") });
   if (!z.uuid().safeParse(jobId).success || !z.uuid().safeParse(taskId).success || !d.success) return;
   const supabase = await createClient();
   if (d.data.assignee_id) {
@@ -65,7 +67,11 @@ export async function saveTaskDetails(jobId: string, taskId: string, form: FormD
   }
   await supabase
     .from("tasks")
-    .update({ assignee_id: d.data.assignee_id ?? null, notes: d.data.notes ?? null })
+    .update({
+      assignee_id: d.data.assignee_id ?? null,
+      notes: d.data.notes ?? null,
+      ...(d.data.due_on === undefined ? {} : { due_on: d.data.due_on }),
+    })
     .eq("id", taskId)
     .eq("job_id", jobId);
   refresh(jobId);

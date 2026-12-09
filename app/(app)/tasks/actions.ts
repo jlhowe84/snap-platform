@@ -64,3 +64,13 @@ export async function assignTask(taskId: string, form: FormData) {
   await supabase.from("tasks").update({ assignee_id: who.data ?? null }).eq("id", taskId);
   refresh();
 }
+
+/** Move a task's due date, or clear it with an empty date. */
+export async function setTaskDue(taskId: string, form: FormData) {
+  await requireStaff();
+  const due = z.preprocess(blank, z.iso.date().optional()).safeParse(form.get("due_on"));
+  if (!z.uuid().safeParse(taskId).success || !due.success) return;
+  const supabase = await createClient();
+  await supabase.from("tasks").update({ due_on: due.data ?? null }).eq("id", taskId);
+  refresh();
+}

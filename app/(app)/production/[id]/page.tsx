@@ -355,7 +355,7 @@ function StepRow({
           {canWork && (
             <details className="mt-2">
               <summary className="inline-flex min-h-12 cursor-pointer items-center text-xs text-muted hover:text-accent sm:min-h-0">
-                {state === "done" ? "Note" : "Owner and note"}
+                {state === "done" ? "Note" : "Owner, due date and note"}
               </summary>
               <form action={saveTaskDetails.bind(null, jobId, t.id)} className="mt-2 flex max-w-lg flex-col gap-2">
                 <label className="flex flex-col gap-1 text-xs text-muted">
@@ -369,6 +369,12 @@ function StepRow({
                     ))}
                   </select>
                 </label>
+                {state !== "done" && (
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Due date (leave empty for none)
+                    <input type="date" name="due_on" defaultValue={t.due_on ?? ""} className={field + " max-w-48"} />
+                  </label>
+                )}
                 <label className="flex flex-col gap-1 text-xs text-muted">
                   Note
                   <textarea name="notes" rows={2} maxLength={2000} defaultValue={t.notes ?? ""} className={field + " resize-y"} />
