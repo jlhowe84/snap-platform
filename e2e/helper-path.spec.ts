@@ -68,8 +68,12 @@ test("helper makes the job folder, counts images, and the job shows import and N
   await page.goto(`/jobs/${JOB}`);
   const card = page.locator("#folders");
   await expect(card.getByText(/Import done/)).toBeVisible();
-  await expect(card.getByText(/On the NAS/)).toBeVisible();
+  await expect(card.getByText(/^On the NAS [A-Z]/)).toBeVisible();
   await expect(card.getByText("3 images, receipt")).toBeVisible();
+  // The NAS copy's own folders are listed, with every file in each (helper 1.7.0).
+  expect(e?.nas_parts).toEqual([{ name: "Photographer 1", files: 3, subs: [] }]);
+  await expect(card.getByText("On the NAS, PHOTOS")).toBeVisible();
+  await expect(card.getByText("3 files")).toBeVisible();
   expect(JSON.stringify(e)).not.toContain("DSC_");
 
   // 4. A wrong key is refused.
