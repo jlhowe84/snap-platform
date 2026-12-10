@@ -33,6 +33,23 @@ describe("production board", () => {
     expect(b.stages.filter((s) => s.cards.length)).toHaveLength(1);
   });
 
+  it("keeps a job marked Complete with steps still open in its stage column, flagged", () => {
+    const b = buildBoard(
+      [
+        job({ id: "early", status: "complete", production_stage: "qa_marketing", production_started_at: "2027-04-10T15:00:00Z" }),
+        job({ id: "closed", status: "complete", production_stage: "complete", production_started_at: "2027-04-01T15:00:00Z" }),
+        job({ id: "notion", status: "complete", production_stage: "composites", production_started_at: null }),
+      ],
+      [task({ id: "last", job_id: "early", position: 20, title: "Release orders to Lab" })],
+      "2027-04-15",
+    );
+    const cards = b.stages.flatMap((s) => s.cards);
+    expect(cards.map((c) => c.job.id)).toEqual(["early"]);
+    expect(cards[0]).toMatchObject({ closedEarly: true });
+    expect(cards[0].next?.title).toBe("Release orders to Lab");
+    expect(b.stages.find((s) => s.stage === "qa_marketing")!.cards).toHaveLength(1);
+  });
+
   it("lists planning jobs whose photo days are over as ready to start", () => {
     const b = buildBoard(
       [

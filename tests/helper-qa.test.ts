@@ -20,8 +20,9 @@ describe("which jobs get a team folder check", () => {
   const opts = { connectedAt: "2026-11-20T00:00:00Z", today: "2026-11-27" };
 
   it("keeps a job on the list while its QA step is open, though everything else is counted", () => {
-    expect(helperJobs([row], done, opts)).toEqual([]);
-    expect(helperJobs([row], done, { ...opts, qa: new Set(["a"]) })).toEqual([{ id: "a", folder: "26 A", create: false, import: false, upload: false, qa: true, teams: true }]);
+    // In production the folders are still counted, so the job page keeps up; no team check without the open step.
+    expect(helperJobs([row], done, opts)).toEqual([{ id: "a", folder: "26 A", create: false, import: true, upload: true, qa: false, teams: false }]);
+    expect(helperJobs([row], done, { ...opts, qa: new Set(["a"]) })).toEqual([{ id: "a", folder: "26 A", create: false, import: true, upload: true, qa: true, teams: true }]);
   });
 
   it("does not check a job that has left production", () => {

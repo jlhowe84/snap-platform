@@ -113,7 +113,7 @@ describe("which jobs get a teams listing", () => {
   const opts = { connectedAt: "2026-11-20T00:00:00Z", today: "2026-11-27" };
 
   it("lists a job while its Team composites step is open, after QA is ticked", () => {
-    expect(helperJobs([row], done, { ...opts, teams: new Set(["a"]) })).toEqual([{ id: "a", folder: "26 A", create: false, import: false, upload: false, qa: false, teams: true }]);
+    expect(helperJobs([row], done, { ...opts, teams: new Set(["a"]) })).toEqual([{ id: "a", folder: "26 A", create: false, import: true, upload: true, qa: false, teams: true }]);
     expect(helperJobs([{ ...row, status: "at_lab" }], done, { ...opts, teams: new Set(["a"]) })).toEqual([]);
   });
 });
@@ -214,7 +214,7 @@ describe("the helper's teams listing", () => {
     const job = reports[0].job;
     expect(job.teams).toEqual([{ name: "U10 Blue", cutouts: 2 }, { name: "U8 Green", cutouts: 0 }]);
     expect(job.files.map((f) => f.name)).toEqual(["U10 Blue.jpg"]);
-    expect(reports[0].version).toBe("1.6.0");
+    expect(reports[0].version).toBe("1.7.0");
     // A file that is not a picture is listed by name but no picture of it is sent.
     expect(pictures).toHaveLength(0);
   });

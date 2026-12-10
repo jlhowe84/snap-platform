@@ -268,6 +268,19 @@ describe("planning a sync", () => {
   });
 });
 
+describe("a job whose production runs here", () => {
+  it("is never offered a status from Notion", () => {
+    const plan = planNotionSync({
+      today: "2026-11-30",
+      from: "2026-10-16",
+      rows: [row({ page_id: P1, date: "2027-04-10", status: "Complete" })],
+      known: [known()],
+      jobs: [job({ status: "in_production", production_started_at: "2027-04-11T15:00:00Z" })],
+    });
+    expect(plan.changes).toEqual([]);
+  });
+});
+
 describe("Notion status", () => {
   it("maps the lab names to at the lab", () => {
     expect(notionStatus("Marco")).toEqual({ status: "at_lab", lab: "marco" });

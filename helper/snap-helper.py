@@ -18,7 +18,10 @@ Each run asks the platform which jobs to look at, then:
    to match). It never overwrites, moves or deletes anything, and leaves a job
    alone once its folder exists. This takes over job-folders.py.
 2. Counts image files: per part folder in the job folder, in the Capture One
-   session, and in the NAS copy at /Volumes/SNAP Photo/PHOTOS/<YY Job>/.
+   session, and in the NAS copy at /Volumes/SNAP Photo/PHOTOS/<YY Job>/. For
+   the NAS copy it also counts the files in each other folder (TEAMS, MAKEUPS
+   and so on) and in each folder directly inside those (TEAMS/JPEG, TEAMS/PNG,
+   TEAMS/PSD, TEAMS/QA). It keeps counting while the job is in production.
 3. Sends the platform those counts with the folder names, whether the session
    and the NAS folder exist, and whether a verify receipt is there.
 
@@ -91,7 +94,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 LABEL = "com.snapphoto.snap-helper"
 TEAMS_LABEL = "com.snapphoto.snap-helper-teams"
 OLD_LABEL = "com.snapphoto.job-folders"
@@ -102,6 +105,8 @@ IMAGE_EXT = {
     ".nef", ".nrw", ".cr2", ".cr3", ".arw", ".raf", ".dng", ".orf", ".rw2",
     ".jpg", ".jpeg", ".tif", ".tiff", ".png", ".heic",
 }
+# Files macOS and Windows leave in folders; never counted.
+JUNK_FILES = {"Thumbs.db", "desktop.ini", "Icon\r"}
 # Capture One keeps exports, trash and its own cache inside a session; counting
 # them would count the same frame twice.
 SESSION_SKIP = {"output", "trash", "captureone", "selects"}
@@ -332,7 +337,40 @@ def look_at_nas(folder):
         "session_exists": ses is not None,
         "session_images": count_images(ses, SESSION_SKIP) if ses else 0,
         "final_images": count_images(finals) if finals else 0,
+        "parts": nas_parts(d, skip=(ses, finals)),
     }
+
+
+def count_files(root):
+    """Every file under root that is not hidden: images, PSDs, PDFs, spreadsheets, whatever is kept there."""
+    total = 0
+    errors = []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=errors.append):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        total += sum(1 for f in filenames if not f.startswith(".") and f not in JUNK_FILES)
+    if errors:
+        raise Unreadable("%s: %s" % (os.path.basename(root), errors[0].strerror or errors[0]))
+    return total
+
+
+def nas_parts(job_dir, skip=()):
+    """The folders in the NAS copy other than the session and FINAL JPEGS
+    (TEAMS, MAKEUPS, DATA and so on): how many files each holds, counting the
+    folders inside it, and the same for each folder directly inside it, so
+    TEAMS shows JPEG, PNG, PSD and QA apart. Counts only, never a file name."""
+    parts = []
+    for n in sorted(os.listdir(job_dir)):
+        p = os.path.join(job_dir, n)
+        if n.startswith(".") or not os.path.isdir(p) or not safe_name(n) or p in skip:
+            continue
+        subs = []
+        for m in sorted(os.listdir(p)):
+            q = os.path.join(p, m)
+            if m.startswith(".") or not os.path.isdir(q) or not safe_name(m):
+                continue
+            subs.append({"name": m, "files": count_files(q)})
+        parts.append({"name": n, "files": count_files(p), "subs": subs[:30]})
+    return parts[:50]
 
 
 def create_job(root, folder):

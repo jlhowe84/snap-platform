@@ -50,6 +50,15 @@ describe("which jobs the helper looks at", () => {
     expect(jobs.map((j) => [j.id, j.import, j.upload])).toEqual([["lab", false, true]]);
   });
 
+  it("keeps counting a job's folders for as long as it is in production", () => {
+    const jobs = helperJobs(
+      [{ ...base, id: "busy", name: "Busy", status: "in_production", production_started_at: null }],
+      new Map([["busy", { import_done_at: "x", upload_done_at: "y" }]]),
+      opts,
+    );
+    expect(jobs.map((j) => [j.id, j.import, j.upload])).toEqual([["busy", true, true]]);
+  });
+
   it("uses the folder name the office set", () => {
     const [j] = helperJobs([{ id: "a", name: "Long League Name", status: "in_production", nas_folder: "26 Short", production_started_at: null, days: [] }], new Map(), opts);
     expect(j.folder).toBe("26 Short");

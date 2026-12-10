@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { createClient } from "@/lib/supabase/server";
-import { buildBoard, type Board, type BoardJob, type BoardTask } from "./board";
+import { buildBoard, isWorking, type Board, type BoardJob, type BoardTask } from "./board";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
@@ -15,10 +15,11 @@ export async function loadBoard(supabase: Client, today: string): Promise<{ jobs
   const { data: jobRows } = await supabase
     .from("jobs")
     .select("id, name, status, lab, production_stage, production_stage_since, production_started_at, photo_days(date)")
-    .in("status", ["planning", "in_production", "at_lab"])
+    // Also a job marked Delivered or Complete while its stage says steps are still open: it stays on the board, flagged.
+    .or("status.in.(planning,in_production,at_lab),and(status.in.(delivered,complete),production_started_at.not.is.null,production_stage.neq.complete)")
     .limit(2000);
   const jobs: BoardJob[] = (jobRows ?? []).map((j) => ({ ...j, days: (j.photo_days ?? []).map((d) => d.date) }));
-  const working = jobs.filter((j) => j.status === "in_production").map((j) => j.id);
+  const working = jobs.filter(isWorking).map((j) => j.id);
   const { data: taskRows } = working.length
     ? await supabase
         .from("tasks")
