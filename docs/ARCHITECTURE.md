@@ -420,6 +420,44 @@ It reuses the `/ask` box and server action, so roles, the daily cap and the
 question log are the same. The conversation is kept in the layout, so it
 stays while the person moves between pages and is gone on a full reload.
 
+## Morning brief (Owner home)
+
+Each morning the assistant writes a short post at the top of `/owner`: what
+needs the owner, the week's photo days, orders, support, the queue, tasks and
+production, each with a link. Owner and admin read it; it is never emailed or
+sent anywhere.
+
+- **When:** `/api/cron/owner-brief` (Vercel Cron, twice each morning so one
+  run lands just before 6:00 on either side of the clock change).
+  `lib/brief/run.ts` waits for 5 AM company time and the database refuses a
+  second morning brief for the same day, so an extra run does nothing.
+- **Facts first:** `lib/brief/gather.ts` reads a fixed set of figures for one
+  company (every read names the company) into `BriefFacts`, with money and
+  waits already worded and a `link` beside each item. It reuses the Owner
+  home rules (`ownerNeeds`, `riskScore`, `syncProblems`). The model gets
+  those facts and nothing else: one call, no tools (`lib/brief/write.ts`). A
+  day with nothing in it is written without calling the model.
+- **Links are an allowlist:** the facts are stored with the brief, and the
+  page (`lib/brief/blocks.ts`, `app/(app)/owner/brief-text.tsx`) turns
+  `[words](link)` into a link only when that link is in the brief's own facts
+  and is a path inside the platform. The Markdown is read into plain data, so
+  nothing the model wrote reaches the page as HTML.
+- **Style:** `brief.style` picks one of the house styles in
+  `lib/brief/styles.ts`; `brief.direction` is the owner's own note on voice
+  and format, which the prompt says cannot change facts, links or rules;
+  `brief.model` picks the writer (else `agent.model`), and it must have a
+  price in `lib/ask/pricing.ts`. `brief.enabled` is the switch. All four are
+  edited in Settings, Assistant.
+- **Write it again:** an owner or admin can have today's brief written again
+  in a style. It runs as that person, adds a version (six a day at most) and
+  keeps the earlier ones. `/owner/briefs` lists every day and shows each take.
+- **Cost and caps:** every writing is a row in `agent_runs` (trigger
+  `owner_brief`), opened by `owner_brief_begin_server()` or
+  `owner_brief_begin()` and closed by the matching finish function, so it
+  counts against `agent.daily_budget_usd` and `agent.monthly_budget_usd` like
+  Ask SNAP, and writes nothing when no cap is set. Nobody writes
+  `owner_briefs` directly.
+
 ## Support desk (Wave B)
 
 Module 12, the replacement for Hiver. Built so far: the data model, reading

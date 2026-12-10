@@ -4262,6 +4262,76 @@ export type Database = {
           },
         ]
       }
+      owner_briefs: {
+        Row: {
+          asked_by: string | null
+          body: string
+          brief_date: string
+          company_id: string
+          cost_usd: number
+          created_at: string
+          facts: Json
+          headline: string
+          id: string
+          model: string | null
+          run_id: string | null
+          style: string
+          version: number
+        }
+        Insert: {
+          asked_by?: string | null
+          body: string
+          brief_date: string
+          company_id: string
+          cost_usd?: number
+          created_at?: string
+          facts?: Json
+          headline: string
+          id?: string
+          model?: string | null
+          run_id?: string | null
+          style: string
+          version?: number
+        }
+        Update: {
+          asked_by?: string | null
+          body?: string
+          brief_date?: string
+          company_id?: string
+          cost_usd?: number
+          created_at?: string
+          facts?: Json
+          headline?: string
+          id?: string
+          model?: string | null
+          run_id?: string | null
+          style?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owner_briefs_asked_by_fkey"
+            columns: ["asked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owner_briefs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owner_briefs_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "agent_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pay_line_changes: {
         Row: {
           changed_at: string
@@ -7074,6 +7144,16 @@ export type Database = {
           prepay_orders: number
         }[]
       }
+      order_daily_totals_for: {
+        Args: { p_company: string; p_from: string; p_to: string }
+        Returns: {
+          gross: number
+          net_pay: number
+          order_date: string
+          orders: number
+          prepay_orders: number
+        }[]
+      }
       order_gallery_totals: {
         Args: { p_from?: string; p_gallery?: number; p_to?: string }
         Returns: {
@@ -7093,6 +7173,46 @@ export type Database = {
           refunded_orders: number
           title: string
         }[]
+      }
+      owner_brief_begin: { Args: { p_date: string }; Returns: Json }
+      owner_brief_begin_server: {
+        Args: { p_company: string; p_date: string }
+        Returns: Json
+      }
+      owner_brief_finish: {
+        Args: {
+          p_body: string
+          p_cost_usd: number
+          p_date: string
+          p_error: string
+          p_facts: Json
+          p_headline: string
+          p_input_tokens: number
+          p_model: string
+          p_ok: boolean
+          p_output_tokens: number
+          p_run: string
+          p_style: string
+        }
+        Returns: string
+      }
+      owner_brief_finish_server: {
+        Args: {
+          p_body: string
+          p_company: string
+          p_cost_usd: number
+          p_date: string
+          p_error: string
+          p_facts: Json
+          p_headline: string
+          p_input_tokens: number
+          p_model: string
+          p_ok: boolean
+          p_output_tokens: number
+          p_run: string
+          p_style: string
+        }
+        Returns: string
       }
       planning_due: {
         Args: { p_job_id: string }

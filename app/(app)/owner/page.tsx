@@ -7,10 +7,15 @@ import { seasonSortKey } from "@/lib/season";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { shiftDay } from "@/lib/orders/plan";
 import { change, comparisons, type DayTotal } from "@/lib/orders/view";
+import { BriefCard, type BriefRow } from "./brief-card";
+import { DEFAULT_BRIEF_STYLE } from "@/lib/brief/styles";
 import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore, waitLabel, type RiskDay } from "@/lib/owner/view";
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
 const count = (n: number) => n.toLocaleString("en-US");
+
+// "Write it again" calls the model, which can take a little while.
+export const maxDuration = 60;
 
 // The stages a season moves through, in the order the work happens.
 const PIPELINE = ["held", "planning", "in_production", "at_lab", "delivered", "complete"] as const;
@@ -50,6 +55,8 @@ export default async function OwnerHomePage() {
     { count: openTasks },
     { count: lateTasks },
     { data: labReleases },
+    { data: briefs },
+    { data: briefSettings },
   ] = await Promise.all([
     supabase.from("captura_order_sync").select("history_done, last_run_at, last_error").maybeSingle(),
     supabase.rpc("order_daily_totals", { p_from: shiftDay(today, -800), p_to: today }),
@@ -83,7 +90,18 @@ export default async function OwnerHomePage() {
       .lte("due_on", horizon)
       .order("due_on")
       .limit(50),
+    // The newest brief: today's latest take, or the last one written.
+    supabase
+      .from("owner_briefs")
+      .select("id, brief_date, version, style, headline, body, facts, cost_usd, created_at")
+      .order("brief_date", { ascending: false })
+      .order("version", { ascending: false })
+      .limit(6),
+    supabase.from("settings").select("key, value").in("key", ["brief.enabled", "brief.style"]),
   ]);
+  const brief = ((briefs ?? [])[0] ?? null) as BriefRow | null;
+  const briefVersions = brief ? (briefs ?? []).filter((b) => b.brief_date === brief.brief_date).length : 0;
+  const briefFlags = new Map((briefSettings ?? []).map((x) => [x.key, x.value]));
 
   const { data: ready } = coming?.length
     ? await supabase.from("photo_day_readiness").select("photo_day_id, agreement_signed, planning_form, roster, schedule").in("photo_day_id", coming.map((d) => d.id))
@@ -161,6 +179,15 @@ export default async function OwnerHomePage() {
   return (
     <>
       <PageHeader eyebrow={formatDate(today, { weekday: true })} title="Owner home" />
+
+      <BriefCard
+        brief={brief}
+        versions={briefVersions}
+        timeZone={viewer.timeZone}
+        enabled={briefFlags.get("brief.enabled") === true}
+        style={typeof briefFlags.get("brief.style") === "string" ? (briefFlags.get("brief.style") as string) : DEFAULT_BRIEF_STYLE}
+        today={today}
+      />
 
       <Card title="Needs you">
         {needs.length ? (

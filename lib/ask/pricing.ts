@@ -12,6 +12,11 @@ const PRICES: Record<string, Price> = {
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 
+/** Every model with a recorded price, cheapest first. */
+export function pricedModels(): string[] {
+  return Object.keys(PRICES).sort((a, b) => PRICES[a].output - PRICES[b].output);
+}
+
 export function isPricedModel(model: string) {
   return Object.hasOwn(PRICES, model);
 }

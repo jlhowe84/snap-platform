@@ -30,6 +30,9 @@ import { ConnectHelper } from "./helper";
 import { ConfirmButton } from "@/components/confirm-button";
 import { disconnectHelper } from "./helper-actions";
 import { CLEAN_RUN_FOR_AUTO, isPaused, levelName, pauseState } from "@/lib/settings/assistant";
+import { BriefSettingsForm } from "./brief-form";
+import { BRIEF_STYLES, MAX_DIRECTION, briefStyle, cleanDirection } from "@/lib/brief/styles";
+import { briefModelChoices } from "@/lib/brief/models";
 import { LevelSelect, PauseAllForm, PauseOneButton, ResumeButton } from "./assistant-forms";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -268,6 +271,25 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <p className="text-sm text-muted">
             Past conversations with the right answer, and trick emails. Run it before changing a saved reply, a knowledge base article or the model.
           </p>
+        </Card>
+        )}
+
+        {tab === "assistant" && (
+        <Card id="brief" title="Morning brief" className="xl:col-span-2" action={<Link href="/owner/briefs" className="text-sm text-accent hover:underline">Past briefs</Link>}>
+          {(() => {
+            const by = new Map((settings ?? []).map((x) => [x.key, x.value]));
+            return (
+              <BriefSettingsForm
+                enabled={by.get("brief.enabled") === true}
+                style={briefStyle(by.get("brief.style")).key}
+                direction={cleanDirection(by.get("brief.direction"))}
+                model={typeof by.get("brief.model") === "string" ? (by.get("brief.model") as string) : ""}
+                styles={BRIEF_STYLES.map(({ key, name, hint }) => ({ key, name, hint }))}
+                models={briefModelChoices()}
+                maxDirection={MAX_DIRECTION}
+              />
+            );
+          })()}
         </Card>
         )}
 
