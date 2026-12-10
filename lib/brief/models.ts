@@ -3,8 +3,8 @@
 
 import { costUsd, pricedModels } from "@/lib/ask/pricing";
 
-/** A typical brief: the facts and instructions going in, the post coming out. */
-export const TYPICAL_BRIEF = { input_tokens: 2500, output_tokens: 600 };
+/** A typical brief: the facts and instructions going in; a little thinking and the post coming out. */
+export const TYPICAL_BRIEF = { input_tokens: 4500, output_tokens: 1500 };
 
 const NAMES: Record<string, string> = {
   "claude-haiku-5-5": "Fast",

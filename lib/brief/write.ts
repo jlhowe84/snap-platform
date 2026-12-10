@@ -15,6 +15,7 @@ import { briefStyle, cleanDirection } from "./styles";
 // job and an owner's "Write it again".
 
 type Db = SupabaseClient<Database>;
+const MAX_TOKENS = 8000;
 
 export type BriefSettings = { enabled: boolean; style: string; direction: string; model: string };
 
@@ -84,10 +85,14 @@ export async function writeBrief(a: {
     if (isQuietDay(facts)) {
       parsed = quietBrief(facts);
     } else {
-      const client = new Anthropic({ apiKey: a.apiKey, maxRetries: 1, timeout: 40_000 });
+      const client = new Anthropic({ apiKey: a.apiKey, maxRetries: 1, timeout: 50_000 });
       const response = await client.messages.create({
         model: settings.model,
-        max_tokens: 1500,
+        // The model thinks before it writes and that thinking is counted in
+        // max_tokens, so the cap leaves room for both. Low effort keeps the
+        // thinking short: the facts are already gathered and worded.
+        max_tokens: MAX_TOKENS,
+        output_config: { effort: "low" },
         system: briefSystem({ company: facts.company, owner: facts.owner, style, direction: settings.direction }),
         messages: [{ role: "user", content: briefUser(facts) }],
       });
@@ -95,6 +100,8 @@ export async function writeBrief(a: {
       inputTokens = response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) + (response.usage.cache_creation_input_tokens ?? 0);
       outputTokens = response.usage.output_tokens;
       if (response.stop_reason === "refusal") errorNote = "refusal";
+      // A brief that ran out of room is cut off mid-thought: never save it.
+      else if (response.stop_reason === "max_tokens") errorNote = "ran out of room";
       else {
         const text = response.content
           .filter((b): b is Anthropic.TextBlock => b.type === "text")
