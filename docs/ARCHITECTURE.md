@@ -437,6 +437,17 @@ sent anywhere.
   home rules (`ownerNeeds`, `riskScore`, `syncProblems`). The model gets
   those facts and nothing else: one call, no tools (`lib/brief/write.ts`). A
   day with nothing in it is written without calling the model.
+- **What the facts cover:** photo days, orders, the customer support desk
+  (counts, topics, the longest waits), planning mail, where leagues stand
+  (unanswered portal messages, reminder replies to decide, holds lapsing,
+  agreements, forms and rosters since yesterday, money due), production
+  (the board, stuck jobs, prepay orders with no photos, proofs out, makeups),
+  the lab, tasks, crew pay to approve and sync health. A photo day whose job
+  is still planned in Notion and has nothing in the platform is noted as
+  such and not counted as missing pieces, the same rule Today uses.
+- **Room to think:** the models think before they write and that thinking
+  counts against `max_tokens`, so the call allows 8,000 tokens at low effort.
+  An answer that stops at the cap is a failure and is never saved.
 - **Links are an allowlist:** the facts are stored with the brief, and the
   page (`lib/brief/blocks.ts`, `app/(app)/owner/brief-text.tsx`) turns
   `[words](link)` into a link only when that link is in the brief's own facts

@@ -13,7 +13,26 @@ const quiet: BriefFacts = {
   needsYou: [],
   photoDays: { thisWeek: [], thisWeekCount: 0, atRiskNext21Days: 0, link: "/owner#risks" },
   orders: null,
-  support: { open: 0, unassigned: 0, oldestWait: null, link: "/support" },
+  support: { open: 0, unassigned: 0, oldestWait: null, newSinceYesterday: 0, topics: [], unhappy: 0, longestWaiting: [], link: "/support" },
+  planningMail: { open: 0, oldestWait: null, newSinceYesterday: 0, longestWaiting: [], link: "/support?kind=planning" },
+  planning: {
+    portalMessagesWaiting: [],
+    reminderRepliesToDecide: { count: 0, link: "/" },
+    holdsLapsing: [],
+    sinceYesterday: { agreementsSigned: 0, planningFormsIn: 0, rosterFilesReceived: 0, link: "/season" },
+    moneyDue: [],
+  },
+  production: {
+    jobsInProduction: 0,
+    readyToStart: 0,
+    atLab: 0,
+    stuck: [],
+    prepayOrdersWithNoPhotos: { count: 0, link: "/production/no-photos" },
+    proofsWaitingOnCoaches: { count: 0, link: "/production" },
+    makeups: { today: 0, next7Days: 0, link: "/production/makeups" },
+    link: "/production",
+  },
+  crew: { payLinesToApprove: 0, link: "/pay" },
   queue: { drafts: 0, oldestWait: null, link: "/queue" },
   tasks: { open: 0, pastDue: 0, dueInNext3Days: [], link: "/tasks" },
   labReleases: [],
@@ -24,7 +43,7 @@ const busy: BriefFacts = {
   ...quiet,
   needsYou: [{ title: "2 drafts waiting for a decision", detail: "The oldest has waited 3 days.", link: "/queue" }],
   photoDays: {
-    thisWeek: [{ job: "River League Spring", when: "Sat, Mar 13 (in 7 days)", missing: ["roster"], crew: "1 shift open", link: "/jobs/abc-123" }],
+    thisWeek: [{ job: "River League Spring", when: "Sat, Mar 13 (in 7 days)", missing: ["roster"], crew: "1 shift open", note: null, link: "/jobs/abc-123" }],
     thisWeekCount: 1,
     atRiskNext21Days: 1,
     link: "/owner#risks",
@@ -34,7 +53,7 @@ const busy: BriefFacts = {
 
 describe("brief links", () => {
   it("collects every link the facts carry and nothing else", () => {
-    expect([...allowedLinks(busy)].sort()).toEqual(["/jobs/abc-123", "/lab/invoices", "/owner#risks", "/queue", "/support", "/tasks"]);
+    expect([...allowedLinks(busy)].sort()).toEqual(["/", "/jobs/abc-123", "/lab/invoices", "/owner#risks", "/pay", "/production", "/production/makeups", "/production/no-photos", "/queue", "/season", "/support", "/support?kind=planning", "/tasks"]);
     expect(allowedLinks(null).size).toBe(0);
     expect(allowedLinks({ link: "https://example.com", deep: [{ link: "//example.com" }, { link: "/ok" }] })).toEqual(new Set(["/ok"]));
   });
@@ -102,6 +121,12 @@ describe("brief prompt", () => {
     expect(isQuietDay(quiet)).toBe(true);
     expect(isQuietDay(busy)).toBe(false);
     expect(isQuietDay({ ...quiet, problems: [{ text: "Support mail hit an error on its last run.", link: "/support" }] })).toBe(false);
+    // Support, planning mail, planning and production each keep the day from being quiet.
+    expect(isQuietDay({ ...quiet, planningMail: { ...quiet.planningMail, open: 1 } })).toBe(false);
+    expect(isQuietDay({ ...quiet, support: { ...quiet.support, newSinceYesterday: 2 } })).toBe(false);
+    expect(isQuietDay({ ...quiet, planning: { ...quiet.planning, portalMessagesWaiting: [{ job: "River League", wait: "2 days", link: "/jobs/abc-123" }] } })).toBe(false);
+    expect(isQuietDay({ ...quiet, production: { ...quiet.production, jobsInProduction: 3 } })).toBe(false);
+    expect(isQuietDay({ ...quiet, crew: { ...quiet.crew, payLinesToApprove: 4 } })).toBe(false);
     expect(quietBrief(quiet).body).toContain("Good morning, Sam.");
     expect(quietBrief({ ...quiet, owner: null }).body).toContain("Good morning.");
   });
@@ -124,6 +149,6 @@ describe("brief styles and models", () => {
     const choices = briefModelChoices();
     expect(choices.map((c) => c.id)).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
     expect(roughCost("claude-haiku-5-5")).toBe("under 1 cent a brief");
-    expect(choices[1].label).toBe("Balanced (about 1 cent a brief)");
+    expect(choices[1].label).toBe("Balanced (about 2 cents a brief)");
   });
 });

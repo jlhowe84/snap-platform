@@ -80,6 +80,12 @@ export async function rewriteBrief(_prev: RewriteState, form: FormData): Promise
     const message =
       outcome.reason === "no api key" ? "The assistant is not connected yet. It needs its Claude API key added in Vercel."
       : outcome.reason === "model has no recorded price" ? "The brief is set to a model with no recorded price. Pick another in Settings, Assistant, under Morning brief."
+      : outcome.reason === "ran out of room" ? "The assistant ran out of room before it finished, so nothing was saved. Try again, or pick a shorter style."
+      : outcome.reason === "the answer had no headline or no body" ? "The assistant's answer came back without a headline or a body, so nothing was saved. Try again."
+      : outcome.reason === "refusal" ? "The assistant declined to write from today's facts, so nothing was saved. Try again, or change the note in Settings, Assistant, under Morning brief."
+      : outcome.reason === "could not save" ? "The brief was written but could not be saved. Try again."
+      : outcome.reason.startsWith("api 4") && outcome.reason !== "api 429" ? `Claude turned the request down (${outcome.reason.slice(4)}). Nothing was saved. Please tell the person who looks after the platform.`
+      : outcome.reason.startsWith("api") ? "Claude was busy or slow to answer, so nothing was saved. Try again in a minute."
       : "The brief could not be written this time. Try again.";
     return { ok: false, message };
   }
