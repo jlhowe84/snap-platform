@@ -263,6 +263,10 @@ insert into public.kit_checklist_items (company_id, section, name, position, out
 insert into public.camera_bodies (company_id, serial, letter, model, kit_id) values
   ('a0000000-0000-0000-0000-00000000000a', '1111111', 'A', 'Test body', '92000000-0000-0000-0000-0000000000a1');
 
+-- One morning brief for company A.
+insert into public.owner_briefs (company_id, brief_date, style, headline, body) values
+  ('a0000000-0000-0000-0000-00000000000a', '2026-03-01', 'newsletter', 'A quiet Sunday', 'Nothing needs you today.');
+
 -- Posing samples. Company A has a soccer gallery (two samples) and a hockey one; company B has one.
 insert into public.copy_blocks (id, company_id, name, body) values
   ('95000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-00000000000a', 'Gallery welcome message', '<p>Use [COUPONCODE] by [DATE].</p>'),
@@ -365,6 +369,7 @@ declare
     array['kit_checklist_items',   '2','2','2','2','0','0','0','0'],
     array['posing_galleries',      '2','2','2','2','0','0','0','1'],
     array['copy_blocks',           '1','1','1','1','0','0','0','1'],
+    array['owner_briefs',          '1','1','0','0','0','0','0','0'],
     array['posing_samples',        '3','3','3','3','0','0','0','1'],
     array['camera_bodies',         '1','1','1','1','0','0','0','0'],
     array['kit_checkouts',         '1','1','1','1','0','0','0','0'],
@@ -2432,6 +2437,57 @@ select t.works($$update public.copy_blocks set body = '<p>[COUPONCODE] until [DA
 select t.login('owner');
 select t.count_is($$with d as (delete from public.copy_blocks where id = '95000000-0000-0000-0000-0000000000a1' returning 1) select count(*) from d$$, 1, 'the owner removes a copy block');
 select t.count_is($$select count(*) from public.playbook_steps where playbook_id = '50000000-0000-0000-0000-0000000000a2' and name = 'Data entry' and copy_block_id is null$$, 1, 'and the step that showed it lets go');
+reset role;
+-- ---------------------------------------------------------------------------
+-- The owner's morning brief: owner and admin read it, the server writes it,
+-- and an owner or admin may ask for today's to be written again
+-- ---------------------------------------------------------------------------
+select t.login('office');
+select t.fails($$insert into public.owner_briefs (company_id, brief_date, style, headline, body) values ('a0000000-0000-0000-0000-00000000000a', '2026-03-02', 'newsletter', 'Mine', 'x')$$, 'nobody writes a brief into the table by hand');
+select t.fails($$select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'))$$, 'the office cannot ask for a brief');
+select t.fails($$select public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', '2026-03-02')$$, 'a signed-in person cannot call the daily job''s door');
+select t.fails($$select * from public.order_daily_totals_for('a0000000-0000-0000-0000-00000000000a', '2026-01-01', '2026-12-31')$$, 'nor read another door''s order totals');
+select t.login('crew');
+select t.fails($$select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'))$$, 'crew cannot ask for a brief');
+select t.login('coord');
+select t.fails($$select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'))$$, 'a coordinator cannot ask for a brief');
+select t.login('anon');
+select t.fails($$select count(*) from public.owner_briefs$$, 'anonymous visitors cannot read briefs');
+select t.login('admin');
+select t.fails($$update public.owner_briefs set headline = 'Edited'$$, 'an admin cannot edit a brief');
+select t.fails($$delete from public.owner_briefs$$, 'or remove one');
+select t.works($$insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'agent.daily_budget_usd', '50') on conflict (company_id, key) do update set value = excluded.value$$, 'an admin raises the daily cap');
+select t.fails($$select public.owner_brief_begin('2026-03-01')$$, 'only today''s brief can be written again');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+-- The daily job.
+select t.count_is($$select count(*) from (select public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', '2026-03-02') as r) s where r ->> 'stop' = 'off'$$, 1, 'the daily job writes nothing for a company with no brief setting');
+insert into public.settings (company_id, key, value) values ('a0000000-0000-0000-0000-00000000000a', 'brief.enabled', 'false');
+select t.count_is($$select count(*) from (select public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', '2026-03-02') as r) s where r ->> 'stop' = 'off'$$, 1, 'the daily job writes nothing while the brief is switched off');
+update public.settings set value = 'true' where company_id = 'a0000000-0000-0000-0000-00000000000a' and key = 'brief.enabled';
+select t.count_is($$select count(*) from (select public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', '2026-03-01') as r) s where r ->> 'stop' = 'done'$$, 1, 'the daily job does not write a day twice');
+select t.fails($$select public.owner_brief_finish_server('a0000000-0000-0000-0000-00000000000a', (public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) ->> 'run_id')::uuid, true, (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), 'newsletter', 'Hi', 'Body', '{}', 'm', 10, 10, 9, null)$$, 'a brief cannot record an absurd cost');
+select t.works($$select public.owner_brief_finish_server('a0000000-0000-0000-0000-00000000000a', (public.owner_brief_begin_server('a0000000-0000-0000-0000-00000000000a', (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) ->> 'run_id')::uuid, true, (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), 'newsletter', 'Good morning', 'Two things today.', '{"today":"x"}', 'm', 900, 300, 0.002, null)$$, 'the daily job writes today''s brief');
+select t.count_is($$select count(*) from public.owner_briefs where company_id = 'a0000000-0000-0000-0000-00000000000a' and brief_date = (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a') and version = 1 and asked_by is null and cost_usd = 0.002$$, 1, 'it is version 1, with its cost');
+select t.count_is($$select count(*) from public.agent_runs where company_id = 'a0000000-0000-0000-0000-00000000000a' and trigger = 'owner_brief' and status = 'succeeded' and cost_usd = 0.002$$, 1, 'and its run counts toward the spending cap');
+-- Writing it again.
+select t.login('owner');
+select t.count_is($$select count(*) from (select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) as r) s where r ->> 'run_id' is not null$$, 1, 'the owner asks for today''s brief again');
+select t.count_is($$select count(*) from (select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) as r) s where r ->> 'stop' = 'busy'$$, 1, 'one writing at a time');
+select t.login('admin');
+select t.fails($$select public.owner_brief_finish((select id from public.agent_runs where trigger = 'owner_brief' and status = 'running'), true, (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), 'bullets', 'Not mine', 'x', '{}', 'm', 1, 1, 0.001, null)$$, 'an admin cannot close the owner''s writing');
+select t.login('owner');
+select t.works($$select public.owner_brief_finish((select id from public.agent_runs where trigger = 'owner_brief' and status = 'running'), true, (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), 'bullets', 'Quick hits', '- One thing', '{}', 'm', 900, 200, 0.001, null)$$, 'the owner''s second version is saved');
+select t.count_is($$select count(*) from public.owner_briefs where brief_date = (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a') and version = 2 and style = 'bullets' and asked_by = '10000000-0000-0000-0000-000000000001'$$, 1, 'as version 2, and the first is kept');
+select t.works($$select public.owner_brief_finish((public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) ->> 'run_id')::uuid, false, (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), 'bullets', null, null, null, 'm', 0, 0, 0, 'api 500')$$, 'a failed writing is recorded and saves no brief');
+select t.count_is($$select count(*) from public.owner_briefs where brief_date = (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')$$, 2, 'so the day still has two versions');
+reset role;
+insert into public.owner_briefs (company_id, brief_date, version, style, headline, body)
+select 'a0000000-0000-0000-0000-00000000000a', (select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a'), g, 'newsletter', 'v', 'b' from generate_series(3, 6) g;
+select t.login('owner');
+select t.count_is($$select count(*) from (select public.owner_brief_begin((select (now() at time zone time_zone)::date from public.companies where id = 'a0000000-0000-0000-0000-00000000000a')) as r) s where r ->> 'stop' = 'limit'$$, 1, 'a day holds six versions and no more');
+select t.login('owner_b');
+select t.count_is($$select count(*) from public.owner_briefs$$, 0, 'another company''s owner sees none of them');
 reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

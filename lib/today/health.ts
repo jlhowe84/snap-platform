@@ -29,6 +29,14 @@ export const STALE_AFTER: Record<"gmail" | "captura" | "google_drive" | "notion_
   notion_sync: 14, // five times between morning and evening
 };
 
+/** The settings that switch each background sync on, by the name its runs are recorded under. */
+export const SYNCS: { key: keyof typeof STALE_AFTER; setting: string; name: string; href: string; officeOnly: boolean }[] = [
+  { key: "gmail", setting: "support.sync_enabled", name: "Support mail", href: "/support", officeOnly: false },
+  { key: "captura", setting: "orders.sync_enabled", name: "The order sync", href: "/orders", officeOnly: true },
+  { key: "google_drive", setting: "lab.invoices_enabled", name: "Lab invoice pickup", href: "/lab", officeOnly: true },
+  { key: "notion_sync", setting: "notion.sync_enabled", name: "The Notion job sync", href: "/jobs/notion", officeOnly: true },
+];
+
 export function syncProblems(facts: SyncFact[], now: Date): Problem[] {
   const out: Problem[] = [];
   for (const f of facts) {

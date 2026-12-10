@@ -14,7 +14,7 @@ import { INVITE_QUIET_DAYS, quietInvites } from "@/lib/portal/invite";
 import { ReplyList } from "./chase/reply-list";
 import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore } from "@/lib/owner/view";
 import { dayBefore, daysOutLabel, deadlines, focusFor, groupDays, oldestLabel, sectionOrder, type Section } from "@/lib/today/view";
-import { STALE_AFTER, helperProblems, syncProblems, type SyncFact } from "@/lib/today/health";
+import { STALE_AFTER, SYNCS, helperProblems, syncProblems, type SyncFact } from "@/lib/today/health";
 import { loadBoard } from "@/lib/production/load";
 import { folderProblems } from "@/lib/production/folder";
 import { CASE_WAITING } from "@/lib/production/no-photos";
@@ -25,13 +25,6 @@ import type { DayTotal } from "@/lib/orders/view";
 
 const OPEN_TASKS = ["todo", "in_progress", "waiting"] as const;
 const QUIET = "rounded-lg border border-line px-2.5 py-1 hover:border-accent hover:text-accent";
-/** The settings that switch each background sync on, by the name its runs are recorded under. */
-const SYNCS: { key: keyof typeof STALE_AFTER; setting: string; name: string; href: string; officeOnly: boolean }[] = [
-  { key: "gmail", setting: "support.sync_enabled", name: "Support mail", href: "/support", officeOnly: false },
-  { key: "captura", setting: "orders.sync_enabled", name: "The order sync", href: "/orders", officeOnly: true },
-  { key: "google_drive", setting: "lab.invoices_enabled", name: "Lab invoice pickup", href: "/lab", officeOnly: true },
-  { key: "notion_sync", setting: "notion.sync_enabled", name: "The Notion job sync", href: "/jobs/notion", officeOnly: true },
-];
 /** How many coming photo days the list shows before it points at the full page. */
 const DAYS_SHOWN = 12;
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
