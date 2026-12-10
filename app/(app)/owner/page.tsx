@@ -10,7 +10,7 @@ import { shiftDay } from "@/lib/orders/plan";
 import { change, comparisons, type DayTotal } from "@/lib/orders/view";
 import { BriefCard, type BriefRow } from "./brief-card";
 import { DEFAULT_BRIEF_STYLE } from "@/lib/brief/styles";
-import { briefArchive, briefChanges, briefGlance } from "@/lib/brief/side";
+import { briefArchive, briefChanges, briefDue, briefGlance, briefWaiting, briefWeek } from "@/lib/brief/side";
 import { hoursBetween, missingFor, ownerNeeds, pickNeeds, riskScore, waitLabel, type RiskDay } from "@/lib/owner/view";
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n >= 1000 ? 0 : 2 });
@@ -117,6 +117,9 @@ export default async function OwnerHomePage({ searchParams }: PageProps<"/owner"
     : { data: null };
   const briefSide = {
     glance: brief ? briefGlance(brief.facts) : [],
+    week: brief ? briefWeek(brief.facts) : [],
+    waiting: brief ? briefWaiting(brief.facts) : [],
+    due: brief ? briefDue(brief.facts) : [],
     changes: brief && briefBefore ? briefChanges(brief.facts, briefBefore.facts) : [],
     comparedWith: briefBefore?.brief_date ?? null,
     archive: briefArchive(briefDays ?? []),

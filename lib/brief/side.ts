@@ -159,3 +159,83 @@ export function monthGrid(key: string): (string | null)[][] {
   while (cells.length % 7) cells.push(null);
   return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
 }
+
+// The three lists below are the brief's own facts laid out to scan: the same
+// people, leagues and dates the brief talks about, each with its page.
+
+const rows = (facts: unknown, path: string): unknown[] => {
+  const x = at(facts, path);
+  return Array.isArray(x) ? x : [];
+};
+const href = (row: unknown): string | null => {
+  const x = at(row, "link");
+  return typeof x === "string" && isInternalPath(x) ? x : null;
+};
+
+export type WeekRow = { job: string; when: string; crew: string | null; missing: string[]; note: string | null; href: string; tone: "worse" | "same" | "better" };
+
+/** This week's photo days as the brief saw them, soonest first. */
+export function briefWeek(facts: unknown, max = 8): WeekRow[] {
+  return rows(facts, "photoDays.thisWeek")
+    .flatMap((r): WeekRow[] => {
+      const job = str(r, "job");
+      const when = str(r, "when");
+      const link = href(r);
+      if (!job || !when || !link) return [];
+      const m = at(r, "missing");
+      const missing = Array.isArray(m) ? m.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 30)) : [];
+      const crew = str(r, "crew");
+      const short = !!crew && crew !== "fully staffed";
+      return [{ job, when, crew, missing, note: str(r, "note"), href: link, tone: missing.length ? "worse" : short ? "same" : "better" }];
+    })
+    .slice(0, max);
+}
+
+export type WaitRow = { who: string; what: string; wait: string; desk: string; href: string };
+
+/** The people and leagues who have waited longest for an answer, across support, planning mail and the portal. */
+export function briefWaiting(facts: unknown, max = 7): WaitRow[] {
+  const mail = (path: string, desk: string) =>
+    rows(facts, path).flatMap((r): WaitRow[] => {
+      const wait = str(r, "wait");
+      const link = href(r);
+      const subject = str(r, "subject");
+      if (!wait || !link || !subject) return [];
+      return [{ who: str(r, "from") ?? "Someone", what: subject, wait, desk, href: link }];
+    });
+  const portal = rows(facts, "planning.portalMessagesWaiting").flatMap((r): WaitRow[] => {
+    const job = str(r, "job");
+    const wait = str(r, "wait");
+    const link = href(r);
+    return job && wait && link ? [{ who: job, what: "Portal message with no answer", wait, desk: "Portal", href: link }] : [];
+  });
+  // Each list arrives longest wait first; take from each in turn so no desk crowds out another.
+  const lists = [mail("planningMail.longestWaiting", "Planning mail"), portal, mail("support.longestWaiting", "Support")];
+  const out: WaitRow[] = [];
+  for (let i = 0; out.length < max && lists.some((l) => l[i]); i++) for (const l of lists) if (l[i] && out.length < max) out.push(l[i]);
+  return out;
+}
+
+export type DueRow = { what: string; job: string | null; due: string; kind: string; href: string };
+
+/** What comes due soon: tasks, lab releases, money owed and held dates about to lapse. */
+export function briefDue(facts: unknown, max = 8): DueRow[] {
+  const take = (path: string, kind: string, what: (r: unknown) => string | null, due: string): DueRow[] =>
+    rows(facts, path).flatMap((r) => {
+      const w = what(r);
+      const d = str(r, due);
+      const link = href(r);
+      return w && d && link ? [{ what: w, job: str(r, "job"), due: d, kind, href: link }] : [];
+    });
+  const money = (r: unknown) => {
+    const title = str(r, "title");
+    const amount = str(r, "amount");
+    return title ? (amount ? `${title}, ${amount}` : title) : null;
+  };
+  return [
+    ...take("labReleases", "Lab release", () => "Orders go to the lab", "due"),
+    ...take("planning.holdsLapsing", "Held date", () => "Held date lapses", "lapses"),
+    ...take("planning.moneyDue", "Money", money, "due"),
+    ...take("tasks.dueInNext3Days", "Task", (r) => str(r, "title"), "due"),
+  ].slice(0, max);
+}

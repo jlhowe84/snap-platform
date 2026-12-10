@@ -6,7 +6,7 @@ import { BriefText } from "./brief-text";
 import { RewriteForm } from "./rewrite-form";
 import { BriefSide } from "./brief-side";
 import { BriefHost } from "./brief-host";
-import type { ArchiveYear, Change, Glance } from "@/lib/brief/side";
+import type { ArchiveYear, Change, DueRow, Glance, WaitRow, WeekRow } from "@/lib/brief/side";
 
 export type BriefRow = {
   id: string;
@@ -62,7 +62,7 @@ export function BriefCard({
   today: string;
   /** The past day being read, when the owner picked one. */
   picked: string | null;
-  side: { glance: Glance[]; changes: Change[]; comparedWith: string | null; archive: ArchiveYear[] };
+  side: { glance: Glance[]; changes: Change[]; comparedWith: string | null; week: WeekRow[]; waiting: WaitRow[]; due: DueRow[]; archive: ArchiveYear[] };
   /** True when the brief host trial is connected (its API key is set). */
   host: boolean;
 }) {
@@ -76,7 +76,7 @@ export function BriefCard({
           <Link href="/owner" className="font-medium text-accent hover:underline">Back to today</Link>
         </p>
       )}
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]">
+      <div className="grid gap-8 2xl:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]">
       <div className="min-w-0">
       {brief ? (
         <BriefPost brief={brief} timeZone={timeZone} versions={isToday ? versions : undefined} />

@@ -462,8 +462,10 @@ sent anywhere.
 - **Beside the brief:** on a wide screen the card has a column to the right
   (below the brief on a phone), built by `lib/brief/side.ts` from saved
   briefs alone: the day's figures at a glance, what moved since the brief
-  before (counts compared, leagues still missing the same pieces), and past
-  briefs by year, month and day. A day opens in place at `/owner?brief=<date>`.
+  before (counts compared, leagues still missing the same pieces), the
+  week's photo days, who has waited longest across support, planning mail
+  and the portal, what comes due, and past briefs by year, month and day.
+  The column sits beside the brief from 1536px and splits in two from 1800px. A day opens in place at `/owner?brief=<date>`.
   Stored facts are read defensively, since older briefs saved fewer fields.
 - **Write it again:** an owner or admin can have today's brief written again
   in a style. It runs as that person, adds a version (six a day at most) and
