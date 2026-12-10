@@ -43,6 +43,8 @@ export type BoardCard = {
   late: number;
   /** Whole days since the job reached its stage, when the platform saw it happen. */
   daysInStage: number | null;
+  /** The job was marked Delivered or Complete with production steps still open. */
+  closedEarly: boolean;
 };
 
 export type Board = {
@@ -53,6 +55,21 @@ export type Board = {
 };
 
 const OPEN = new Set(["todo", "in_progress", "waiting"]);
+
+/**
+ * A job whose production was started here, marked Delivered or Complete by
+ * hand (or from Notion) while its stage says steps are still open. It stays
+ * on the board, flagged, so it cannot drop out of sight (Flyers Youth,
+ * 2026-12-10).
+ */
+export function closedEarly(j: Pick<BoardJob, "status" | "production_stage" | "production_started_at">): boolean {
+  return (j.status === "delivered" || j.status === "complete") && !!j.production_started_at && !!j.production_stage && j.production_stage !== "complete";
+}
+
+/** Jobs whose production steps the board shows. */
+export function isWorking(j: Pick<BoardJob, "status" | "production_stage" | "production_started_at">): boolean {
+  return j.status === "in_production" || closedEarly(j);
+}
 export const WORK_STAGES = STAGES.filter((s) => s !== "complete");
 
 function card(job: BoardJob, tasks: BoardTask[], today: string): BoardCard {
@@ -67,6 +84,7 @@ function card(job: BoardJob, tasks: BoardTask[], today: string): BoardCard {
     next: open[0] ?? null,
     late: open.filter((t) => t.due_on && t.due_on < today).length,
     daysInStage: job.production_stage_since ? Math.max(0, daysBetween(job.production_stage_since.slice(0, 10), today)) : null,
+    closedEarly: closedEarly(job),
   };
 }
 
@@ -82,7 +100,7 @@ export function buildBoard(jobs: BoardJob[], tasks: BoardTask[], today: string):
   const ready = cards
     .filter((c) => c.job.status === "planning" && c.lastDay !== null && c.lastDay <= today)
     .sort((a, b) => a.lastDay!.localeCompare(b.lastDay!));
-  const working = cards.filter((c) => c.job.status === "in_production");
+  const working = cards.filter((c) => isWorking(c.job));
   const stages = WORK_STAGES.map((stage) => ({
     stage,
     // A job in production with no stage yet waits at the first one.

@@ -59,9 +59,9 @@ const DAY = 86_400_000;
 /**
  * What the helper is told each run. Folders are made only for jobs in
  * production that started after this computer was connected, so folders made
- * by hand under other names are never doubled. A job is watched for its
- * import while in production and for its upload until the NAS copy is seen,
- * for up to 60 days after its last photo day. Its team cut-out folders are
+ * by hand under other names are never doubled. A job's folders are counted
+ * while it is in production, and afterwards until the NAS copy is seen, for
+ * up to 60 days after its last photo day. Its team cut-out folders are
  * checked while its team QA step is open, and listed for the Teams board while
  * that step or its Team composites step is open.
  */
@@ -79,8 +79,12 @@ export function helperJobs(
     const e = evidence.get(j.id);
     const inProduction = j.status === "in_production";
     const create = inProduction && !!j.production_started_at && j.production_started_at >= opts.connectedAt;
-    const watchImport = inProduction && !e?.import_done_at;
-    const watchUpload = ["in_production", "at_lab", "delivered"].includes(j.status) && !e?.upload_done_at;
+    // Counted for as long as the job is in production, so the job page's
+    // folder panel keeps up after the import and the NAS copy are seen (it
+    // used to stop there, and showed TEAMS as empty for good). After that,
+    // only until the NAS copy is seen.
+    const watchImport = inProduction;
+    const watchUpload = inProduction || (["at_lab", "delivered"].includes(j.status) && !e?.upload_done_at);
     // While the job's team QA step is open, whatever else is finished.
     const qa = inProduction && !!opts.qa?.has(j.id);
     // While its QA or Team composites step is open: the board shows cut-outs from the first and composites from the second.
@@ -101,6 +105,14 @@ export function helperJobs(
 
 const Count = z.number().int().min(0).max(10_000_000);
 const FolderName = z.string().min(1).max(200).refine((s) => !/[/:]/.test(s) && !s.startsWith("."), "not a folder name");
+
+/** A folder in the NAS copy: every file in it and below, and the same for each folder directly inside it. */
+const NasPart = z.object({
+  name: FolderName,
+  files: Count,
+  subs: z.array(z.object({ name: FolderName, files: Count })).max(30).optional(),
+});
+export type NasPart = z.infer<typeof NasPart>;
 
 export const HelperReport = z.object({
   version: z.string().max(40),
@@ -131,6 +143,8 @@ export const HelperReport = z.object({
             session_exists: z.boolean().optional(),
             session_images: Count.optional(),
             final_images: Count.optional(),
+            // From helper 1.7.0: the other folders in the NAS copy (TEAMS, MAKEUPS and so on), with the folders inside each.
+            parts: z.array(NasPart).max(50).optional(),
           })
           .nullable()
           .optional(),

@@ -38,7 +38,7 @@ type Admin = ReturnType<typeof createAdminClient>;
 async function loadState(admin: Admin, companyId: string) {
   const [known, jobs, days, orgs] = await Promise.all([
     admin.from("notion_job_rows").select("notion_page_id, job_id, photo_day_id, seen, missing_since").eq("company_id", companyId).limit(10000),
-    admin.from("jobs").select("id, org_id, name, status, lab").eq("company_id", companyId).limit(10000),
+    admin.from("jobs").select("id, org_id, name, status, lab, production_started_at").eq("company_id", companyId).limit(10000),
     admin
       .from("photo_days")
       .select("id, job_id, date, start_time, end_time, location_name, address, city, state, zip")
@@ -51,7 +51,7 @@ async function loadState(admin: Admin, companyId: string) {
   const pageOfOrg = new Map((orgs.data ?? []).map((o) => [o.id, o.notion_page_id]));
   const byJob = new Map<string, KnownJob>();
   for (const j of jobs.data ?? []) {
-    byJob.set(j.id, { id: j.id, org_id: j.org_id, org_page_id: j.org_id ? (pageOfOrg.get(j.org_id) ?? null) : null, name: j.name, status: j.status, lab: j.lab, days: [] });
+    byJob.set(j.id, { id: j.id, org_id: j.org_id, org_page_id: j.org_id ? (pageOfOrg.get(j.org_id) ?? null) : null, name: j.name, status: j.status, lab: j.lab, production_started_at: j.production_started_at, days: [] });
   }
   for (const d of days.data ?? []) byJob.get(d.job_id)?.days.push(d);
   const knownRows: KnownRow[] = (known.data ?? []).map((k) => ({
@@ -185,6 +185,10 @@ export async function runNotionSync(onlyCompanyId?: string, budgetMs = BUDGET_MS
 
       // Rows already here: list what changed, then remember what was read.
       const now = new Date().toISOString();
+      // A status change still waiting for a job whose production has since
+      // started here is withdrawn: the production board owns that status now.
+      const started = state.jobs.filter((j) => j.production_started_at).map((j) => j.id);
+      if (started.length) await admin.from("notion_changes").delete().eq("company_id", company.id).eq("field", "status").eq("status", "pending").in("job_id", started);
       for (const c of plan.changes) {
         await admin.from("notion_changes").delete().eq("company_id", company.id).eq("notion_page_id", c.page_id).eq("field", c.field).eq("status", "pending");
         const { error: e } = await admin.from("notion_changes").insert({ company_id: company.id, notion_page_id: c.page_id, job_id: c.job_id, photo_day_id: c.photo_day_id, field: c.field, old_value: c.old_value, new_value: c.new_value });

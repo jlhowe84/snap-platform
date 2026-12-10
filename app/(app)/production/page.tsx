@@ -455,6 +455,7 @@ function StageCard({
       )}
       <div className="mt-2 flex flex-wrap gap-2">
         {c.daysInStage !== null && <Pill tone={stuck ? "warn" : "muted"}>{c.daysInStage === 0 ? "Here since today" : `Here ${c.daysInStage} ${c.daysInStage === 1 ? "day" : "days"}`}</Pill>}
+        {c.closedEarly && <Pill tone="risk">Marked {c.job.status === "delivered" ? "Delivered" : "Complete"}, steps still open</Pill>}
         {c.late > 0 && <Pill tone="risk">{c.late} past due</Pill>}
         {folder?.kind === "made" && !seen?.import_done_at && <Pill tone="ok">Folder made</Pill>}
         {folder?.kind === "waiting" &&

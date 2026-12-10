@@ -37,6 +37,8 @@ export type KnownJob = {
   name: string;
   status: string;
   lab: string | null;
+  /** When production was started here. From then on the production board owns the job's status. */
+  production_started_at?: string | null;
   days: KnownDay[];
 };
 export type KnownDay = {
@@ -109,6 +111,10 @@ function sameSeasonJob(jobs: KnownJob[], row: NotionJobRow): KnownJob | null {
 function platformHas(field: SeenField, value: string | null, job: KnownJob | null, day: KnownDay | null): boolean {
   if (field === "status") {
     if (!job) return false;
+    // Once production is started here, the status follows the production
+    // steps. A status typed in Notion would take the job off the board with
+    // steps still open (Flyers Youth, 2026-12-08), so it is never offered.
+    if (job.production_started_at) return true;
     const want = notionStatus(value);
     // Planning in Notion says nothing about held, offered or booked here.
     if (want.status === "planning") return true;

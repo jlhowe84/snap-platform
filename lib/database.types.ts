@@ -2063,6 +2063,7 @@ export type Database = {
           import_parts: Json
           job_id: string
           nas_final_images: number | null
+          nas_parts: Json | null
           nas_session_exists: boolean | null
           nas_session_images: number | null
           reported_at: string
@@ -2086,6 +2087,7 @@ export type Database = {
           import_parts?: Json
           job_id: string
           nas_final_images?: number | null
+          nas_parts?: Json | null
           nas_session_exists?: boolean | null
           nas_session_images?: number | null
           reported_at?: string
@@ -2109,6 +2111,7 @@ export type Database = {
           import_parts?: Json
           job_id?: string
           nas_final_images?: number | null
+          nas_parts?: Json | null
           nas_session_exists?: boolean | null
           nas_session_images?: number | null
           reported_at?: string
