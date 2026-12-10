@@ -4,6 +4,8 @@ import { BRIEF_STYLES, briefStyle } from "@/lib/brief/styles";
 import { formatDate } from "@/lib/dates";
 import { BriefText } from "./brief-text";
 import { RewriteForm } from "./rewrite-form";
+import { BriefSide } from "./brief-side";
+import type { ArchiveYear, Change, Glance } from "@/lib/brief/side";
 
 export type BriefRow = {
   id: string;
@@ -47,6 +49,8 @@ export function BriefCard({
   enabled,
   style,
   today,
+  picked,
+  side,
 }: {
   brief: BriefRow | null;
   versions: number;
@@ -54,11 +58,22 @@ export function BriefCard({
   enabled: boolean;
   style: string;
   today: string;
+  /** The past day being read, when the owner picked one. */
+  picked: string | null;
+  side: { glance: Glance[]; changes: Change[]; comparedWith: string | null; archive: ArchiveYear[] };
 }) {
   const styles = BRIEF_STYLES.map((s) => ({ key: s.key, name: s.name }));
   const isToday = brief?.brief_date === today;
   return (
     <section className="mb-6 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+      {picked && picked !== today && (
+        <p className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-accent/10 px-4 py-2.5 text-sm">
+          <span>{brief ? `You are reading the brief from ${formatDate(picked, { weekday: true })}.` : `No brief was written for ${formatDate(picked, { weekday: true })}.`}</span>
+          <Link href="/owner" className="font-medium text-accent hover:underline">Back to today</Link>
+        </p>
+      )}
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]">
+      <div className="min-w-0">
       {brief ? (
         <BriefPost brief={brief} timeZone={timeZone} versions={isToday ? versions : undefined} />
       ) : (
@@ -72,11 +87,14 @@ export function BriefCard({
           </p>
         </div>
       )}
-      {brief && !isToday && (
+      {brief && !isToday && !picked && (
         <p className="mt-3 text-sm text-warn">This is the latest brief on file. Today&apos;s has not been written yet.</p>
       )}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-        <RewriteForm styles={styles} current={isToday && brief ? brief.style : style} first={!isToday} />
+      </div>
+      <BriefSide {...side} shown={brief?.brief_date ?? picked} today={today} />
+      </div>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        {picked && picked !== today ? <span className="text-sm text-muted">Writing again is for today&apos;s brief.</span> : <RewriteForm styles={styles} current={isToday && brief ? brief.style : style} first={!isToday} />}
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <Link href="/owner/briefs" className="text-muted hover:text-accent">Past briefs</Link>
           <Link href="/settings?tab=assistant#brief" className="text-muted hover:text-accent">Style and settings</Link>

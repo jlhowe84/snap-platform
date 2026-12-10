@@ -8,6 +8,12 @@ import { admin, COMPANY_ID } from "./helpers";
 test.use({ storageState: "e2e/.auth/owner.json", ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}) });
 
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+// The day before, by the calendar, for the brief the changes are measured from.
+const BEFORE = new Date(Date.parse(`${DAY}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+const FACTS_BEFORE = {
+  queue: { drafts: 2, oldestWait: "2 days", link: "/queue" },
+  support: { open: 1, unassigned: 0, oldestWait: "3 hours", link: "/support" },
+};
 const FACTS = {
   queue: { drafts: 2, oldestWait: "3 days", link: "/queue" },
   support: { open: 4, unassigned: 1, oldestWait: "26 hours", link: "/support" },
@@ -28,6 +34,7 @@ test.beforeAll(async () => {
   const db = admin();
   await db.from("owner_briefs").delete().eq("company_id", COMPANY_ID);
   const { error } = await db.from("owner_briefs").insert([
+    { company_id: COMPANY_ID, brief_date: BEFORE, version: 1, style: "newsletter", headline: "Yesterday was calmer", body: "Only one conversation was open in [support](/support).", facts: FACTS_BEFORE, cost_usd: 0.0005 },
     { company_id: COMPANY_ID, brief_date: DAY, version: 1, style: "bullets", headline: "The first take", body: "- An earlier take, kept for comparison.", facts: FACTS, cost_usd: 0.0004 },
     { company_id: COMPANY_ID, brief_date: DAY, version: 2, style: "newsletter", headline: "Two drafts and a quiet inbox", body: BODY, facts: FACTS, cost_usd: 0.0007 },
   ]);
@@ -67,6 +74,33 @@ test("the owner reads today's brief, follows its links, and looks back at past t
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-past.png`, fullPage: false });
 });
 
+test("beside the brief: the day's figures, what moved, and past briefs by day", async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await page.goto("/owner");
+  const side = page.getByRole("complementary", { name: "Beside the brief" });
+  await expect(side.getByRole("link", { name: /Support open\s*4\s*oldest 26 hours/ })).toHaveAttribute("href", "/support");
+  await expect(side.getByRole("link", { name: "Open support went from 1 to 4." })).toHaveAttribute("href", "/support");
+  await expect(side).toContainText("Compared with the brief of");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side.png`, fullPage: false });
+
+  // A day on the calendar opens that brief in place, and today is one press back.
+  await side.getByRole("link", { name: /Yesterday was calmer/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/owner\\?brief=${BEFORE}$`));
+  await expect(page.getByRole("heading", { name: "Yesterday was calmer" })).toBeVisible();
+  await expect(page.getByText("You are reading the brief from")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Write it again" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to today" }).click();
+  await expect(page).toHaveURL(/\/owner$/);
+  await expect(page.getByRole("heading", { name: "Two drafts and a quiet inbox" })).toBeVisible();
+
+  // On a phone the column sits below the brief.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const post = await page.locator("article").first().boundingBox();
+  const below = await side.boundingBox();
+  expect(below!.y).toBeGreaterThan(post!.y + post!.height - 1);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side-phone.png`, fullPage: true });
+});
+
 test("the owner picks a style and writes a note in Settings", async ({ page }) => {
   await page.goto("/settings?tab=assistant");
   const card = page.locator("#brief");
@@ -91,7 +125,7 @@ test("with no Claude key, Write it again says so and saves nothing", async ({ pa
   await expect(page.getByText("The assistant is not connected yet.")).toBeVisible();
   const db = admin();
   const { count } = await db.from("owner_briefs").select("id", { count: "exact", head: true }).eq("company_id", COMPANY_ID);
-  expect(count).toBe(2);
+  expect(count).toBe(3);
 });
 
 test.describe("someone in the office", () => {
