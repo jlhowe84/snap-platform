@@ -16,9 +16,36 @@ const FACTS_BEFORE = {
 };
 const FACTS = {
   queue: { drafts: 2, oldestWait: "3 days", link: "/queue" },
-  support: { open: 4, unassigned: 1, oldestWait: "26 hours", link: "/support" },
-  orders: { link: "/orders" },
-  photoDays: { link: "/owner#risks" },
+  support: {
+    open: 4,
+    unassigned: 1,
+    oldestWait: "26 hours",
+    longestWaiting: [
+      { subject: "Where is my order?", from: "Pat Sample", about: "Orders", wait: "26 hours", link: "/support/00000000-0000-4000-8000-000000000001" },
+      { subject: "Gallery code not working", from: "Lee Sample", about: "Gallery access", wait: "9 hours", link: "/support/00000000-0000-4000-8000-000000000002" },
+    ],
+    link: "/support",
+  },
+  planningMail: { open: 1, oldestWait: "6 days", longestWaiting: [{ subject: "Can we move to field 2?", from: "Coach Sample", about: null, wait: "6 days", link: "/support/00000000-0000-4000-8000-000000000003" }], link: "/support?kind=planning" },
+  planning: {
+    portalMessagesWaiting: [{ job: "Sample River League", wait: "3 days", link: "/jobs/00000000-0000-4000-8000-00000000000a" }],
+    holdsLapsing: [{ job: "Sample Hill Club", lapses: "Mon, Dec 14 (in 4 days)", link: "/jobs/00000000-0000-4000-8000-00000000000b" }],
+    moneyDue: [],
+  },
+  orders: { yesterday: { orders: 36, gross: "$1,625" }, last7Days: { orders: 134, gross: "$6,526" }, versusLastYear: "up 12%", link: "/orders" },
+  photoDays: {
+    thisWeekCount: 3,
+    atRiskNext21Days: 2,
+    thisWeek: [
+      { job: "Sample River League", when: "Sat, Dec 12 (in 2 days)", missing: ["roster", "schedule"], crew: "1 shift open", note: null, link: "/jobs/00000000-0000-4000-8000-00000000000a" },
+      { job: "Sample Hill Club", when: "Tue, Dec 15 (in 5 days)", missing: [], crew: "2 shifts open", note: "still planned in Notion, so the platform has nothing to check yet", link: "/jobs/00000000-0000-4000-8000-00000000000b" },
+      { job: "Sample Lake Club", when: "Wed, Dec 16 (in 6 days)", missing: [], crew: "fully staffed", note: null, link: "/jobs/00000000-0000-4000-8000-00000000000c" },
+    ],
+    link: "/owner#risks",
+  },
+  production: { jobsInProduction: 1, atLab: 80, link: "/production" },
+  tasks: { open: 20, pastDue: 0, dueInNext3Days: [{ title: "Import photos", job: "Sample Lake Club", due: "Thu, Dec 10 (today)", link: "/production/00000000-0000-4000-8000-00000000000c" }], link: "/tasks" },
+  labReleases: [{ job: "Sample Lake Club", due: "Fri, Dec 11 (tomorrow)", link: "/production/00000000-0000-4000-8000-00000000000c" }],
 };
 const BODY = [
   "Good morning, Olive. Two things want you before lunch, and the rest of the week looks steady.",
@@ -78,12 +105,25 @@ test("the owner reads today's brief, follows its links, and looks back at past t
 
 test("beside the brief: the day's figures, what moved, and past briefs by day", async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1000 });
+  if (process.env.E2E_SHOTS) await page.context().addCookies([{ name: "theme", value: "light", url: page.url() === "about:blank" ? "http://localhost:3100" : page.url() }]);
   await page.goto("/owner");
   const side = page.getByRole("complementary", { name: "Beside the brief" });
   await expect(side.getByRole("link", { name: /Support open\s*4\s*oldest 26 hours/ })).toHaveAttribute("href", "/support");
   await expect(side.getByRole("link", { name: "Open support went from 1 to 4." })).toHaveAttribute("href", "/support");
   await expect(side).toContainText("Compared with the brief of");
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side.png`, fullPage: false });
+  // The week, the waits and what is due are the brief's own facts, each a link.
+  await expect(side.getByRole("link", { name: /Sample River League.*Missing roster, schedule/ })).toHaveAttribute("href", "/jobs/00000000-0000-4000-8000-00000000000a");
+  await expect(side.getByRole("link", { name: /Can we move to field 2\?.*6 days/ })).toBeVisible();
+  await expect(side.getByRole("link", { name: /Orders go to the lab.*Sample Lake Club/ })).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.setViewportSize({ width: 2010, height: 1100 });
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side.png`, fullPage: false });
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side-1600.png`, fullPage: false });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief-side-laptop.png`, fullPage: true });
+    await page.setViewportSize({ width: 1700, height: 1000 });
+  }
 
   // A day on the calendar opens that brief in place, and today is one press back.
   await side.getByRole("link", { name: /Yesterday was calmer/ }).click();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { briefArchive, briefChanges, briefGlance, monthGrid } from "@/lib/brief/side";
+import { briefArchive, briefChanges, briefDue, briefGlance, briefWaiting, briefWeek, monthGrid } from "@/lib/brief/side";
 
 const before = {
   orders: { yesterday: { orders: 20, gross: "$900" }, last7Days: { orders: 100, gross: "$5,000" }, versusLastYear: "up 12%", link: "/orders" },
@@ -82,5 +82,44 @@ describe("beside the brief", () => {
     expect(dec[0]).toEqual([null, null, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
     expect(dec.at(-1)).toEqual(["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", null, null]);
     expect(monthGrid("2027-02").flat().filter(Boolean)).toHaveLength(28);
+  });
+
+  it("lists the week's photo days, who has waited longest and what comes due, from the brief's own facts", () => {
+    const facts = {
+      photoDays: {
+        thisWeek: [
+          { job: "River League", when: "Sat, Dec 12 (in 2 days)", missing: ["roster"], crew: "1 shift open", note: null, link: "/jobs/a" },
+          { job: "Hill Club", when: "Tue, Dec 15 (in 5 days)", missing: [], crew: "2 shifts open", note: "still planned in Notion, so the platform has nothing to check yet", link: "/jobs/b" },
+          { job: "Lake Club", when: "Wed, Dec 16 (in 6 days)", missing: [], crew: "fully staffed", note: null, link: "/jobs/c" },
+          { job: "No link", when: "Wed", missing: [], crew: "", link: "https://evil.example" },
+        ],
+      },
+      support: { longestWaiting: [{ subject: "Where is my order", from: "Pat Lee", about: "Orders", wait: "2 days", link: "/support/1" }, { subject: "Gallery code", from: null, about: null, wait: "1 day", link: "/support/2" }] },
+      planningMail: { longestWaiting: [{ subject: "Field change", from: "Coach Kim", about: null, wait: "6 days", link: "/support/3" }] },
+      planning: {
+        portalMessagesWaiting: [{ job: "River League", wait: "3 days", link: "/jobs/a" }],
+        holdsLapsing: [{ job: "Hill Club", lapses: "Mon, Dec 14 (in 4 days)", link: "/jobs/b" }],
+        moneyDue: [{ title: "Rebate", job: "Lake Club", due: "was due Dec 1, 2026", amount: "$420", direction: "out", link: "/obligations" }],
+      },
+      labReleases: [{ job: "Lake Club", due: "Fri, Dec 11 (tomorrow)", link: "/production/c" }],
+      tasks: { dueInNext3Days: [{ title: "Import photos", job: "Lake Club", due: "Thu, Dec 10 (today)", link: "/production/c" }] },
+    };
+    expect(briefWeek(facts).map((d) => [d.job, d.tone, d.missing.length, !!d.note])).toEqual([["River League", "worse", 1, false], ["Hill Club", "same", 0, true], ["Lake Club", "better", 0, false]]);
+    // One from each desk in turn, so support does not crowd out a league.
+    expect(briefWaiting(facts).map((w) => [w.desk, w.who, w.wait])).toEqual([
+      ["Planning mail", "Coach Kim", "6 days"],
+      ["Portal", "River League", "3 days"],
+      ["Support", "Pat Lee", "2 days"],
+      ["Support", "Someone", "1 day"],
+    ]);
+    expect(briefWaiting(facts, 2)).toHaveLength(2);
+    expect(briefDue(facts).map((d) => [d.kind, d.what, d.job])).toEqual([
+      ["Lab release", "Orders go to the lab", "Lake Club"],
+      ["Held date", "Held date lapses", "Hill Club"],
+      ["Money", "Rebate, $420", "Lake Club"],
+      ["Task", "Import photos", "Lake Club"],
+    ]);
+    // A brief saved before these facts existed has nothing to list.
+    expect([briefWeek({}), briefWaiting(null), briefDue({ tasks: {} })]).toEqual([[], [], []]);
   });
 });
