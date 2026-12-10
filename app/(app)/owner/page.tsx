@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { serverEnv } from "@/lib/env";
 import { Card, Empty, PageHeader, Pill, Stat, StatusDot } from "@/components/ui";
 import { daysBetween, formatDate, todayIn } from "@/lib/dates";
 import { seasonSortKey } from "@/lib/season";
@@ -207,6 +208,7 @@ export default async function OwnerHomePage({ searchParams }: PageProps<"/owner"
         today={today}
         picked={pickedBrief}
         side={briefSide}
+        host={!!serverEnv().NUANCE_API_KEY}
       />
 
       <Card title="Needs you">

@@ -61,6 +61,8 @@ test("the owner reads today's brief, follows its links, and looks back at past t
   await expect(post.getByRole("link", { name: "this one" })).toHaveCount(0);
   await expect(post.getByRole("link", { name: "that page" })).toHaveCount(0);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/owner-brief.png`, fullPage: false });
+  // The brief host trial stays out of sight until its API key is set.
+  if (!process.env.NUANCE_API_KEY) await expect(page.getByRole("button", { name: /Hear it from a host/ })).toHaveCount(0);
 
   await post.getByRole("link", { name: "the approval queue" }).click();
   await expect(page).toHaveURL(/\/queue$/);

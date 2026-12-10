@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/dates";
 import { BriefText } from "./brief-text";
 import { RewriteForm } from "./rewrite-form";
 import { BriefSide } from "./brief-side";
+import { BriefHost } from "./brief-host";
 import type { ArchiveYear, Change, Glance } from "@/lib/brief/side";
 
 export type BriefRow = {
@@ -51,6 +52,7 @@ export function BriefCard({
   today,
   picked,
   side,
+  host,
 }: {
   brief: BriefRow | null;
   versions: number;
@@ -61,6 +63,8 @@ export function BriefCard({
   /** The past day being read, when the owner picked one. */
   picked: string | null;
   side: { glance: Glance[]; changes: Change[]; comparedWith: string | null; archive: ArchiveYear[] };
+  /** True when the brief host trial is connected (its API key is set). */
+  host: boolean;
 }) {
   const styles = BRIEF_STYLES.map((s) => ({ key: s.key, name: s.name }));
   const isToday = brief?.brief_date === today;
@@ -93,6 +97,11 @@ export function BriefCard({
       </div>
       <BriefSide {...side} shown={brief?.brief_date ?? picked} today={today} />
       </div>
+      {host && brief && !(picked && picked !== today) && (
+        <div className="mt-6">
+          <BriefHost />
+        </div>
+      )}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
         {picked && picked !== today ? <span className="text-sm text-muted">Writing again is for today&apos;s brief.</span> : <RewriteForm styles={styles} current={isToday && brief ? brief.style : style} first={!isToday} />}
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

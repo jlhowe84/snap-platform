@@ -475,6 +475,34 @@ sent anywhere.
   Ask SNAP, and writes nothing when no cap is set. Nobody writes
   `owner_briefs` directly.
 
+
+### Brief host (trial)
+
+A pilot: the owner can hear the brief from a talking AI face and ask about it
+out loud. The face is Nuance Live (nuancelabs.ai), an outside service in
+preview, so this is a trial and nothing else depends on it.
+
+- **Switch:** it shows only when `NUANCE_API_KEY` is set in the environment
+  (`lib/env.ts`). There is no setting and no migration. Owner and admin only.
+- **Flow:** the page asks `startBriefHost` (`app/(app)/owner/host-actions.ts`)
+  for a one-call token; the key never leaves the server. The browser then
+  calls Nuance directly with `@nuancelabs/js-sdk`, loaded only when the host
+  is opened (`brief-host.tsx`, `brief-host-call.tsx`).
+- **What it knows:** one tool, `get_morning_brief`, answered by `briefForHost`
+  with the newest saved brief and its saved figures, links removed
+  (`lib/brief/host.ts`). It reads as the signed-in person, gathers nothing
+  fresh and can change nothing.
+- **The prompt never changes** with the day or the company. Nuance reviews
+  each new prompt and tool list and limits reviews per day, so figures come
+  from the tool, never the prompt.
+- **Limits kept:** microphone only, camera off and not recorded; each call
+  ends after `HOST_MAX_SECONDS`; Nuance gets a hash of the person's id, never
+  a name or email. The beta plan gives a small daily credit allowance (a
+  credit is about a minute), shown under the host.
+- **Known gaps:** Nuance records calls on its side; the host runs on Nuance's
+  own model and can misspeak a figure, so the written brief stays the record;
+  calls are not saved in the platform or counted in `agent_runs`.
+
 ## Support desk (Wave B)
 
 Module 12, the replacement for Hiver. Built so far: the data model, reading
