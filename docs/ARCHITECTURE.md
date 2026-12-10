@@ -459,6 +459,12 @@ sent anywhere.
   `brief.model` picks the writer (else `agent.model`), and it must have a
   price in `lib/ask/pricing.ts`. `brief.enabled` is the switch. All four are
   edited in Settings, Assistant.
+- **Beside the brief:** on a wide screen the card has a column to the right
+  (below the brief on a phone), built by `lib/brief/side.ts` from saved
+  briefs alone: the day's figures at a glance, what moved since the brief
+  before (counts compared, leagues still missing the same pieces), and past
+  briefs by year, month and day. A day opens in place at `/owner?brief=<date>`.
+  Stored facts are read defensively, since older briefs saved fewer fields.
 - **Write it again:** an owner or admin can have today's brief written again
   in a style. It runs as that person, adds a version (six a day at most) and
   keeps the earlier ones. `/owner/briefs` lists every day and shows each take.

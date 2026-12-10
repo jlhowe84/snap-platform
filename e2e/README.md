@@ -21,7 +21,7 @@ Needs Docker and `psql`. `scripts/e2e-db.sh` starts Supabase from
 | `crew-signin-path` | The office invites a crew member; they choose a password on the emailed link, then sign in with it, with an emailed code, and after Forgot password; a stranger's address gets nothing |
 | `text-wording-path` | The owner rewords a crew text on the Messages page: fixed opening and ending, too-long wording refused, saved, then back to the original |
 | `copy-block-path` | The owner writes the gallery welcome message as a copy block and chooses it for a production step; the job's step shows it filled in and copies only once the coupon code and expiry date are set |
-| `owner-brief-path` | A saved morning brief shows on Owner home with only its own links live; past takes are kept; the owner picks a style and writes a note in Settings; with no Claude key Write it again says so |
+| `owner-brief-path` | A saved morning brief shows on Owner home with only its own links live; past takes are kept; the column beside it shows the day's figures, what moved since the brief before and a calendar that opens a past day in place; the owner picks a style and writes a note in Settings; with no Claude key Write it again says so |
 | `help-path` | A parent books a makeup on a phone, gets the confirmation, cancels |
 | `test-set` | A finished support conversation is added to the agent test set; a run refuses cleanly with no Claude key |
 | `shortcuts` | Control and a letter opens each main page on a Mac (Ctrl, Alt and the letter elsewhere); nothing happens while typing or for a page outside the person's menu |
