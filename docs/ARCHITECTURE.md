@@ -490,7 +490,8 @@ service in preview, so this is a trial and nothing else depends on it.
   app layout, so a call carries on while the person moves between pages. The
   "Hear it from a host" button on Owner home opens it with a window event. The
   call itself (`host-call.tsx`) is a small round video in the corner, above
-  the Ask SNAP button, loaded only when opened.
+  the Ask SNAP button, loaded only when opened. The owner can drag it
+  anywhere and step it through three sizes; both are remembered on the device.
 - **Flow:** the popup asks `startBriefHost` (`app/(app)/host/host-actions.ts`)
   for a one-call token; the key never leaves the server. The browser then
   calls Nuance directly with `@nuancelabs/js-sdk`.
