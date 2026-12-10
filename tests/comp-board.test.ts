@@ -162,7 +162,7 @@ describe("the helper's teams listing", () => {
           pictures.push({ url: new URL(req.url, "http://x"), type: req.headers["content-type"], bytes: Buffer.concat(chunks) });
           return res.end("{}");
         }
-        if (req.url === "/api/helper/jobs") {
+        if (req.url?.startsWith("/api/helper/jobs")) {
           return res.end(JSON.stringify({ jobs: [
             { id: JOB, folder: "26 Test League", create: false, import: false, upload: false, qa: false, teams: true },
             { id: "22222222-2222-4222-8222-222222222222", folder: "26 Not Asked", create: false, import: false, upload: true, qa: false, teams: false },
@@ -214,7 +214,7 @@ describe("the helper's teams listing", () => {
     const job = reports[0].job;
     expect(job.teams).toEqual([{ name: "U10 Blue", cutouts: 2 }, { name: "U8 Green", cutouts: 0 }]);
     expect(job.files.map((f) => f.name)).toEqual(["U10 Blue.jpg"]);
-    expect(reports[0].version).toBe("1.5.0");
+    expect(reports[0].version).toBe("1.6.0");
     // A file that is not a picture is listed by name but no picture of it is sent.
     expect(pictures).toHaveLength(0);
   });

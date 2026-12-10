@@ -11,6 +11,7 @@ import { countsAreStale, refreshCompCounts } from "@/lib/production/comp-refresh
 import { daysSetting, PROOF_LINK_DAYS, PROOF_LINK_DAYS_SETTING, PROOF_QUIET_DAYS, PROOF_QUIET_DAYS_SETTING, PROOF_STATE_LABEL, proofIsQuiet, proofState, type ProofState } from "@/lib/production/proofs";
 import { refreshTeamCounts, revokeProof, saveTeamFields, sendProof, setTeamDone } from "../../actions";
 import { ProofForm } from "./proof-form";
+import { TeamCheck } from "../team-check";
 import { AutoRefresh, CompositePicture, CopyName, PrintButton, TeamFields } from "./parts";
 
 export const metadata: Metadata = { title: "Teams" };
@@ -146,6 +147,11 @@ export default async function TeamsBoardPage({ params, searchParams }: PageProps
         {" · "}
         {board?.folder_at ? `Folder checked by the iMac ${when(board.folder_at)}` : "The iMac has not listed this job's TEAMS folder yet"}
       </p>
+      {office && job.status === "in_production" && (
+        <div className="-mt-3 mb-5">
+          <TeamCheck jobId={id} timeZone={viewer.timeZone} canWork />
+        </div>
+      )}
       {board?.captura_problem && <p className="mb-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">{board.captura_problem} Then press Refresh counts.</p>}
 
       <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">

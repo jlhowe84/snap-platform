@@ -253,6 +253,7 @@ export default async function JobProductionPage({ params }: PageProps<"/producti
                         nameOf={nameOf}
                         when={when}
                         canWork={working || job.status === "at_lab"}
+                        timeZone={viewer.timeZone}
                         qa={r.task.panel === "team_qa" ? { check: qaCheck ?? null, findings: qaRows ?? [] } : null}
                         comp={r.task.panel === "comp_board" ? comp : null}
                         noPhotos={r.task.panel === "no_photos" ? noPhotos : null}
@@ -313,6 +314,7 @@ function StepRow({
   nameOf,
   when,
   canWork,
+  timeZone,
   qa,
   comp,
   copyBlock,
@@ -325,6 +327,7 @@ function StepRow({
   nameOf: Map<string, string>;
   when: (iso: string) => string;
   canWork: boolean;
+  timeZone: string;
   /** The team folder check, on the step it belongs to. */
   qa: { check: TeamQaCheck | null; findings: TeamQaFinding[] } | null;
   /** The Teams board's summary, on the step it belongs to. */
@@ -379,7 +382,7 @@ function StepRow({
           {noPhotos && <NoPhotosPanel jobId={jobId} data={noPhotos} canWork={canWork} />}
           {comp && <CompPanel jobId={jobId} data={comp} when={when} />}
           {copyBlock && <CopyBlockPanel jobId={jobId} data={copyBlock} open={state !== "done"} canWork={canWork} />}
-          {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} />}
+          {qa && (qa.check || state !== "done") && <TeamQa jobId={jobId} check={qa.check} findings={qa.findings} nameOf={nameOf} when={when} canWork={canWork} timeZone={timeZone} />}
           {canWork && (
             <details className="mt-2">
               <summary className="inline-flex min-h-12 cursor-pointer items-center text-xs text-muted hover:text-accent sm:min-h-0">

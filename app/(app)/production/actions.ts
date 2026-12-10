@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { DESK_ROLES, OFFICE_ROLES, requireStaff } from "@/lib/auth";
+import { canAskForRun } from "@/lib/helper/run";
 import { refreshCompCounts } from "@/lib/production/comp-refresh";
 import { createClient } from "@/lib/supabase/server";
 
@@ -229,4 +230,29 @@ export async function revokeProof(jobId: string, proofId: string) {
   await supabase.from("comp_proofs").update({ revoked_at: new Date().toISOString(), revoked_by: viewer.id }).eq("id", proofId).eq("job_id", jobId).is("revoked_at", null);
   revalidatePath(`/production/${jobId}/teams`);
   revalidatePath(`/production/${jobId}`);
+}
+
+/**
+ * Ask the iMac helper to check one job's team folders now. Nothing is added
+ * while an earlier request is still on its way, so pressing twice asks once.
+ */
+export async function requestTeamCheck(jobId: string) {
+  const viewer = await requireStaff(OFFICE_ROLES);
+  if (!z.uuid().safeParse(jobId).success) return;
+  const supabase = await createClient();
+  const [{ data: last }, { data: helper }] = await Promise.all([
+    supabase
+      .from("helper_run_requests")
+      .select("state, requested_at, started_at, finished_at, summary")
+      .eq("job_id", jobId)
+      .order("requested_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.rpc("helper_status"),
+  ]);
+  if (canAskForRun(last ?? null, helper?.[0] ?? null, Date.now())) {
+    await supabase.from("helper_run_requests").insert({ company_id: viewer.companyId, job_id: jobId, requested_by: viewer.id });
+  }
+  revalidatePath(`/production/${jobId}`);
+  revalidatePath(`/production/${jobId}/teams`);
 }

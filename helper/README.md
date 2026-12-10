@@ -147,3 +147,33 @@ press Disconnect next to it in Settings; its key stops working at once.
 
 Tested end to end against the app in `e2e/helper-path.spec.ts` with temporary
 folders. Not yet run on the iMac, the real templates or NASTY.
+
+## Check now (from version 1.6.0)
+
+The team folder QA waits until a job's cut-outs look the same at two checks
+five minutes apart, so a person who has just finished a download waits up to
+ten minutes. From 1.6.0 the office can press **Check now** under the QA step
+on `/production/<job>` (or at the top of the job's Teams board):
+
+1. The button adds a request. The one-minute run (`teams-run`) sees it the
+   next time it asks the platform which jobs to list.
+2. The helper tells the platform it has **started**, then checks that job's
+   team folders at once. In place of the five-minute second look it looks
+   twice 8 seconds apart (`SNAP_HELPER_SETTLE`); if files are still arriving
+   after six looks it stops and says so.
+3. It tells the platform how it ended: **finished** with one line of counts
+   ("213 cut-outs in 13 teams, 0 to look into, ...") or **did not finish** with
+   the reason (NAS not mounted, no `TEAMS/PNG` folder, files still arriving).
+
+The page shows each stage and asks for news every 5 seconds while a request
+is on its way. A request nobody picked up in 30 minutes is dropped. The Teams
+board listing waits while an asked-for check runs, and the scheduled QA and an
+asked-for one never work the same folders at once (`qa.lock` beside
+`state.json`).
+
+The one-minute run also tells the platform whether the NAS is mounted, every
+minute, so the page can say "The NAS is not mounted on the iMac" instead of
+the QA quietly doing nothing.
+
+Updating from 1.4.0 or 1.5.0 needs only the new script in place; the scheduled
+runs stay as they are (no `install`).
