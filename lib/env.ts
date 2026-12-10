@@ -17,11 +17,14 @@ export function publicEnv() {
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(10).optional(),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
+  // The brief host trial (Nuance Live). The host shows only when this is set.
+  NUANCE_API_KEY: z.string().min(10).optional(),
 });
 
 export function serverEnv() {
   return serverSchema.parse({
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || undefined,
+    NUANCE_API_KEY: process.env.NUANCE_API_KEY || undefined,
   });
 }
