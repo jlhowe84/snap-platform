@@ -97,13 +97,11 @@ export function BriefCard({
       </div>
       <BriefSide {...side} shown={brief?.brief_date ?? picked} today={today} />
       </div>
-      {host && brief && !(picked && picked !== today) && (
-        <div className="mt-6">
-          <BriefHost />
-        </div>
-      )}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-        {picked && picked !== today ? <span className="text-sm text-muted">Writing again is for today&apos;s brief.</span> : <RewriteForm styles={styles} current={isToday && brief ? brief.style : style} first={!isToday} />}
+        <div className="flex flex-wrap items-center gap-2">
+          {picked && picked !== today ? <span className="text-sm text-muted">Writing again is for today&apos;s brief.</span> : <RewriteForm styles={styles} current={isToday && brief ? brief.style : style} first={!isToday} />}
+          {host && <BriefHost />}
+        </div>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <Link href="/owner/briefs" className="text-muted hover:text-accent">Past briefs</Link>
           <Link href="/settings?tab=assistant#brief" className="text-muted hover:text-accent">Style and settings</Link>
