@@ -11,6 +11,22 @@ type Phase = "idle" | "starting" | "preparing" | "live" | "ended";
 class HostStartError extends Error {}
 
 export const HOST_PERSONA_KEY = "snap.briefHost.persona";
+const HOST_LAYOUT_KEY = "snap.briefHost.layout";
+
+/** Circle sizes in pixels: small, medium, large. Capped to the window when drawn. */
+const SIZES = [176, 256, 368] as const;
+type Layout = { x: number; y: number; size: number };
+
+/** Where the owner last left the circle and how big, kept on this device. */
+function savedLayout(): Layout {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(HOST_LAYOUT_KEY) ?? "null") as Partial<Layout> | null;
+    if (raw && Number.isFinite(raw.x) && Number.isFinite(raw.y) && Number.isInteger(raw.size) && raw.size! >= 0 && raw.size! < SIZES.length) {
+      return { x: raw.x!, y: raw.y!, size: raw.size! };
+    }
+  } catch {}
+  return { x: 0, y: 0, size: 0 };
+}
 
 function startFailure(e: unknown): string {
   if (e instanceof HostStartError) return e.message;
@@ -44,7 +60,9 @@ const icon = (path: string) => (
  * The host as a small popup in the corner of the window. It lives in the app
  * layout, so the call carries on while the owner moves from page to page.
  * Before a call it is a small card (who, Start, what a call shares); during
- * a call it is a round video with two buttons and the host's words beside it.
+ * a call it is a round video with its buttons and the host's words beside it.
+ * The owner can drag it anywhere and step it through three sizes; both are
+ * remembered on the device.
  * Loaded only when the owner opens it.
  */
 export default function HostCall({ initialPersona, onClose }: { initialPersona: HostPersonaId; onClose: () => void }) {
@@ -58,6 +76,78 @@ export default function HostCall({ initialPersona, onClose }: { initialPersona: 
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const callRef = useRef<Conversation | null>(null);
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ px: number; py: number; x: number; y: number; minX: number; maxX: number; minY: number; maxY: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(HOST_LAYOUT_KEY, JSON.stringify(layout));
+    } catch {}
+  }, [layout]);
+
+  // Pull the popup back inside the window after a resize, a size change or a new line of words.
+  const keepInside = useCallback(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    let dx = 0;
+    let dy = 0;
+    if (r.left < 4) dx = 4 - r.left;
+    else if (r.right > window.innerWidth - 4) dx = window.innerWidth - 4 - r.right;
+    if (r.top < 4) dy = 4 - r.top;
+    else if (r.bottom > window.innerHeight - 4) dy = window.innerHeight - 4 - r.bottom;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) setLayout((l) => ({ ...l, x: l.x + dx, y: l.y + dy }));
+  }, []);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const watch = new ResizeObserver(keepInside);
+    watch.observe(el);
+    window.addEventListener("resize", keepInside);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", keepInside);
+    };
+  }, [keepInside]);
+
+  // Drag the circle (or the card's title) to move the popup anywhere in the window.
+  const dragStart = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || !rootRef.current) return;
+    const r = rootRef.current.getBoundingClientRect();
+    dragRef.current = {
+      px: e.clientX,
+      py: e.clientY,
+      x: layout.x,
+      y: layout.y,
+      minX: layout.x - r.left + 4,
+      maxX: layout.x + (window.innerWidth - r.right) - 4,
+      minY: layout.y - r.top + 4,
+      maxY: layout.y + (window.innerHeight - r.bottom) - 4,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const dragMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const x = Math.min(Math.max(d.x + e.clientX - d.px, d.minX), Math.max(d.minX, d.maxX));
+    const y = Math.min(Math.max(d.y + e.clientY - d.py, d.minY), Math.max(d.minY, d.maxY));
+    setLayout((l) => ({ ...l, x, y }));
+  };
+  const dragEnd = () => {
+    dragRef.current = null;
+  };
+  const drag = { onPointerDown: dragStart, onPointerMove: dragMove, onPointerUp: dragEnd, onPointerCancel: dragEnd };
+  // Arrow keys move it too, for anyone not using a mouse.
+  const nudge = (e: React.KeyboardEvent) => {
+    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setLayout((l) => ({ ...l, x: l.x + step[0], y: l.y + step[1] }));
+    window.requestAnimationFrame(keepInside);
+  };
+  const resize = () => setLayout((l) => ({ ...l, size: (l.size + 1) % SIZES.length }));
+  const px = SIZES[layout.size];
 
   // Credits left today, read when the host opens and again after each call.
   const readCredits = useCallback(() => {
@@ -174,7 +264,13 @@ export default function HostCall({ initialPersona, onClose }: { initialPersona: 
   const round = "flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface shadow hover:text-accent";
 
   return (
-    <div className="fixed bottom-36 right-4 z-40 flex flex-col items-end gap-2 print:hidden md:bottom-24 md:right-5" role="region" aria-label="Brief host">
+    <div
+      ref={rootRef}
+      style={{ transform: `translate(${layout.x}px, ${layout.y}px)` }}
+      className="fixed bottom-36 right-4 z-40 flex flex-col items-end gap-2 print:hidden md:bottom-24 md:right-5"
+      role="region"
+      aria-label="Brief host"
+    >
       {/* During a call: the host's words, then the round video with its buttons. */}
       {live && captions && caption && (
         <p className="max-w-[18rem] rounded-2xl border border-line bg-surface px-3 py-2 text-sm shadow-lg" aria-live="polite">{caption}</p>
@@ -189,12 +285,24 @@ export default function HostCall({ initialPersona, onClose }: { initialPersona: 
               CC
             </button>
           )}
+          <button type="button" onClick={resize} title={layout.size === SIZES.length - 1 ? "Make it small again" : "Make it bigger"} aria-label="Change the size" className={`${round} text-muted`}>
+            {icon(layout.size === SIZES.length - 1 ? "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" : "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7")}
+          </button>
           <button type="button" onClick={end} title="Hang up" aria-label="Hang up" className={`${round} hover:border-risk hover:text-risk`}>
             {icon("M6 6l12 12M18 6L6 18")}
           </button>
         </div>
-        <div className="relative h-40 w-40 overflow-hidden rounded-full border-2 border-accent bg-black shadow-2xl sm:h-44 sm:w-44">
-          <video ref={videoRef} autoPlay playsInline className={live ? "h-full w-full object-cover" : "h-full w-full object-cover opacity-0"} />
+        <div
+          {...drag}
+          onKeyDown={nudge}
+          tabIndex={0}
+          role="group"
+          aria-label="The host. Drag it, or use the arrow keys, to move it."
+          title="Drag to move"
+          style={{ width: `min(${px}px, calc(100vw - 5rem), calc(100vh - 8rem))`, aspectRatio: "1" }}
+          className="relative cursor-grab touch-none select-none overflow-hidden rounded-full border-2 border-accent bg-black shadow-2xl active:cursor-grabbing"
+        >
+          <video ref={videoRef} autoPlay playsInline className={`pointer-events-none h-full w-full object-cover ${live ? "" : "opacity-0"}`} />
           {busy && (
             <p className="absolute inset-0 flex items-center justify-center px-5 text-center text-xs text-white/85" role="status">
               {phase === "preparing" ? `${name} is getting ready. Up to half a minute.` : "Connecting"}
@@ -209,7 +317,7 @@ export default function HostCall({ initialPersona, onClose }: { initialPersona: 
       {!onCall && (
         <div className="w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-4 text-sm shadow-2xl">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">
+            <p {...drag} title="Drag to move" className="flex-1 cursor-grab touch-none select-none font-medium active:cursor-grabbing">
               Brief host <span className="ml-1 rounded-full border border-line px-2 py-0.5 text-xs font-normal text-muted">Trial</span>
             </p>
             <button type="button" onClick={close} title="Close" aria-label="Close the host" className="-m-1 flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:text-text">
