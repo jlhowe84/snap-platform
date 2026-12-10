@@ -25,7 +25,7 @@ Needs Docker and `psql`. `scripts/e2e-db.sh` starts Supabase from
 | `help-path` | A parent books a makeup on a phone, gets the confirmation, cancels |
 | `test-set` | A finished support conversation is added to the agent test set; a run refuses cleanly with no Claude key |
 | `shortcuts` | Control and a letter opens each main page on a Mac (Ctrl, Alt and the letter elsewhere); nothing happens while typing or for a page outside the person's menu |
-| `tasks-grouping` | Tasks of one job sit under that job's heading with a count and late flag; a closed heading stays closed after a reload and after another task is finished |
+| `tasks-grouping` | Tasks of one job sit under that job's heading with a count, late flag, Open the job and Production links and step progress; a closed heading stays closed; the box at the left finishes a task and Undo brings it back; a whole job's dates move together and its tasks are handed over; the list reads by due day; a new task is tied to a job |
 | `smoke` | Signed-out visitors go to sign in; the main staff pages load |
 
 **Mail.** `fake-gmail.ts` stands in for Google on 127.0.0.1:3199. Setup stores

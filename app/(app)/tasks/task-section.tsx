@@ -15,15 +15,18 @@ function readClosed(): string[] {
 }
 
 /**
- * One job's tasks on the Tasks page, under a heading that opens and closes.
- * Sections start open; a section someone closes stays closed in that browser
- * until they open it again.
+ * One group of tasks on the Tasks page (a job, or a due day), under a heading
+ * that opens and closes. Sections start open; one that someone closes stays
+ * closed in that browser until they open it again.
  */
-export function JobSection({ id, title, summary, href, late, children }: {
+export function TaskSection({ id, title, summary, links = [], progress, late, children }: {
   id: string;
   title: string;
   summary: string;
-  href?: string;
+  /** Shown at the right of the heading, such as Open the job and Production. */
+  links?: { href: string; label: string }[];
+  /** Production steps finished out of all of the job's steps. */
+  progress?: { done: number; total: number };
   late?: boolean;
   children: ReactNode;
 }) {
@@ -54,11 +57,28 @@ export function JobSection({ id, title, summary, href, late, children }: {
         </svg>
         <span className="font-semibold">{title}</span>
         <span className={late ? "text-sm text-risk" : "text-sm text-muted"}>{summary}</span>
-        {href && (
-          <Link href={href} className="ml-auto text-xs text-accent hover:underline">
-            Open the job
-          </Link>
-        )}
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {progress && progress.total > 0 && (
+            <span className="flex items-center gap-2 text-xs text-muted" title="Production steps finished">
+              <span
+                role="progressbar"
+                aria-label="Production steps finished"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.done}
+                className="h-1.5 w-24 overflow-hidden rounded-full bg-line"
+              >
+                <span className="block h-full rounded-full bg-ok" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+              </span>
+              {progress.done} of {progress.total} steps
+            </span>
+          )}
+          {links.map((l) => (
+            <Link key={l.href} href={l.href} className="rounded-lg border border-line px-2.5 py-1 text-xs hover:border-accent hover:text-accent">
+              {l.label}
+            </Link>
+          ))}
+        </span>
       </summary>
       <div className="border-t border-line px-3">{children}</div>
     </details>
