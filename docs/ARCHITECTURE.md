@@ -480,23 +480,33 @@ sent anywhere.
 
 ### Brief host (trial)
 
-A pilot: the owner can hear the brief from a talking AI face and ask about it
-out loud. The face is Nuance Live (nuancelabs.ai), an outside service in
-preview, so this is a trial and nothing else depends on it.
+A pilot: the owner can talk with an AI face about the morning brief and the
+state of the business. The face is Nuance Live (nuancelabs.ai), an outside
+service in preview, so this is a trial and nothing else depends on it.
 
 - **Switch:** it shows only when `NUANCE_API_KEY` is set in the environment
   (`lib/env.ts`). There is no setting and no migration. Owner and admin only.
-- **Flow:** the page asks `startBriefHost` (`app/(app)/owner/host-actions.ts`)
+- **Where it lives:** `HostDock` (`app/(app)/host/host-dock.tsx`) sits in the
+  app layout, so a call carries on while the person moves between pages. The
+  "Hear it from a host" button on Owner home opens it with a window event. The
+  call itself (`host-call.tsx`) is a small round video in the corner, above
+  the Ask SNAP button, loaded only when opened.
+- **Flow:** the popup asks `startBriefHost` (`app/(app)/host/host-actions.ts`)
   for a one-call token; the key never leaves the server. The browser then
-  calls Nuance directly with `@nuancelabs/js-sdk`, loaded only when the host
-  is opened (`brief-host.tsx`, `brief-host-call.tsx`).
-- **What it knows:** one tool, `get_morning_brief`, answered by `briefForHost`
-  with the newest saved brief and its saved figures, links removed
-  (`lib/brief/host.ts`). It reads as the signed-in person, gathers nothing
-  fresh and can change nothing.
+  calls Nuance directly with `@nuancelabs/js-sdk`.
+- **What it knows:** seven read-only tools, all answered by `hostLookup` as
+  the signed-in person, so RLS decides what comes back. `get_morning_brief`
+  returns the newest saved brief (`lib/brief/host.ts`). The rest are in
+  `lib/brief/host-lookups.ts`: `find_jobs`, `get_job`, `calendar`,
+  `production_status`, `makeups` and `staffing`. None of them can change
+  anything.
+- **What leaves the platform:** job and league names, dates, places, counts,
+  production steps and crew names with their positions. Never phone numbers,
+  emails, street addresses, parent or player names, or pay. Phone-shaped
+  numbers are blanked (`withoutPhones`) because Nuance ends a call on one.
 - **The prompt never changes** with the day or the company. Nuance reviews
   each new prompt and tool list and limits reviews per day, so figures come
-  from the tool, never the prompt.
+  from the tools, and today's date is passed as a note when the call starts.
 - **Limits kept:** microphone only, camera off and not recorded; each call
   ends after `HOST_MAX_SECONDS`; Nuance gets a hash of the person's id, never
   a name or email. The beta plan gives a small daily credit allowance (a

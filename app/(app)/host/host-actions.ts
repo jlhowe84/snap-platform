@@ -4,11 +4,13 @@ import { createHash } from "node:crypto";
 import { ADMIN_ROLES, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { serverEnv } from "@/lib/env";
-import { hostBriefResult, hostRefusal, hostTokenRequest, isHostPersona, DEFAULT_HOST_PERSONA, type HostBrief } from "@/lib/brief/host";
+import { formatDate, todayIn } from "@/lib/dates";
+import { HOST_TOOL_NAME, hostBriefResult, hostRefusal, hostTokenRequest, isHostPersona, DEFAULT_HOST_PERSONA } from "@/lib/brief/host";
+import { runHostLookup } from "@/lib/brief/host-lookups";
 
 const NUANCE_API = "https://api.nuancelabs.ai";
 
-export type HostStart = { ok: true; token: string } | { ok: false; message: string };
+export type HostStart = { ok: true; token: string; today: string } | { ok: false; message: string };
 
 /**
  * Mints the one-call token for the brief host. Owner and admin only. The API
@@ -37,28 +39,34 @@ export async function startBriefHost(persona: string): Promise<HostStart> {
     const data = (await res.json()) as { token?: unknown; warnings?: unknown };
     if (Array.isArray(data.warnings) && data.warnings.length) console.warn("brief host: token warnings", data.warnings);
     if (typeof data.token !== "string") return { ok: false, message: hostRefusal(502, null) };
-    return { ok: true, token: data.token };
+    const today = todayIn(viewer.timeZone);
+    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(new Date(`${today}T00:00:00Z`));
+    return { ok: true, token: data.token, today: `${weekday}, ${formatDate(today)} (${today})` };
   } catch {
     return { ok: false, message: "Nuance did not answer. Try again in a minute." };
   }
 }
 
 /**
- * What the host's one tool returns: the newest saved brief and its saved
- * figures, read as the signed-in person so RLS decides. Nothing is gathered
- * fresh and nothing is written.
+ * Answers one of the host's tool calls: the newest saved brief, or one of the
+ * read-only lookups. Owner and admin only, read as the signed-in person so
+ * RLS decides, and nothing is written. The result goes to Nuance to be
+ * spoken, so the lookups leave out contact details and family names.
  */
-export async function briefForHost(): Promise<HostBrief> {
-  await requireStaff(ADMIN_ROLES);
+export async function hostLookup(name: string, args: unknown): Promise<Record<string, unknown>> {
+  const viewer = await requireStaff(ADMIN_ROLES);
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("owner_briefs")
-    .select("brief_date, headline, body, facts")
-    .order("brief_date", { ascending: false })
-    .order("version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return hostBriefResult(data ?? null);
+  if (name === HOST_TOOL_NAME) {
+    const { data } = await supabase
+      .from("owner_briefs")
+      .select("brief_date, headline, body, facts")
+      .order("brief_date", { ascending: false })
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return { ...hostBriefResult(data ?? null) };
+  }
+  return runHostLookup(name, args, { supabase, today: todayIn(viewer.timeZone) });
 }
 
 export type HostCredits = { used: number; left: number } | null;

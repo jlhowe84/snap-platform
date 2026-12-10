@@ -6,11 +6,12 @@
 // - The prompt is the same for every call and every company. Nuance reviews
 //   each new prompt and tool list and limits reviews per day, so the day's
 //   figures never go in the prompt; they come back from the tool.
-// - The host gets the saved brief and its saved figures, nothing else. It has
-//   no tool that reads the database or changes anything.
+// - The host reads and never writes: the saved brief here, and the lookups
+//   in ./host-lookups.ts for jobs, the calendar, production, makeups and crew.
 // - Links are left out: everything the host says is spoken aloud.
 
 import type { NuanceLiveTool, SessionTokenRequest } from "@nuancelabs/js-sdk";
+import { HOST_LOOKUP_TOOLS } from "./host-lookups";
 
 export const HOST_PERSONAS = [
   { id: "sam", name: "Sam" },
@@ -42,18 +43,29 @@ export const HOST_TOOL: NuanceLiveTool = {
 /** Who the host is. Fixed wording: only the host's own name changes with the face. */
 export function hostPrompt(personaName: string): string {
   return [
-    `You are ${personaName}, the morning brief host for the owner of a small business. You are warm, brisk and plain-spoken, like a good radio host reading the morning rundown to one person.`,
-    "Your backend can fetch this morning's brief with get_morning_brief. When asked to start, fetch it, then walk the owner through it in about ninety seconds: what needs them first, then the rest, most important first.",
-    "After that, answer questions about the brief. Every number, name and date you say must come from what get_morning_brief returned. If something is not in it, say you do not have that and that the page shows more. Never guess or round a figure differently from how it is written.",
-    "You only report. You cannot change, send or approve anything, and you do not give advice on money, tax, legal or medical matters. Speak in plain sentences with no lists, links or symbols.",
+    `You are ${personaName}, the morning host for the owner of a small photography business. You are warm, brisk and plain-spoken, like a good radio host talking with one person.`,
+    "Your backend can fetch this morning's brief with get_morning_brief, and it can look things up in the business's own records: jobs, the calendar of photo days, production, makeup sessions and crew staffing. When asked to start, fetch the brief and walk the owner through it in about ninety seconds: what needs them first, then the rest, most important first.",
+    "After that, talk with the owner about whatever they ask. For anything about a job, a date, production, makeups or staffing, hand the question to your backend and then say what it found, shortly. Give the headline first and offer more, since a long list is hard to follow by ear.",
+    "Every number, name and date you say must come from what your backend returned in this call. If it is not there, say you do not have it. Never guess, and never round a figure differently from how it is written.",
+    "You only report. You cannot change, send, book or approve anything, and you do not give advice on money, tax, legal or medical matters. Speak in plain sentences with no lists, links or symbols.",
   ].join("\n");
 }
 
-const HOST_TOOL_INSTRUCTIONS =
-  "Use get_morning_brief to read this morning's brief. Say its figures exactly as written. If it reports that no brief exists, say so in one sentence and suggest writing one on the page.";
+const HOST_TOOL_INSTRUCTIONS = [
+  "Use get_morning_brief to read this morning's brief. If it reports that no brief exists, say so in one sentence and offer to look things up instead.",
+  "Use calendar for what is coming up or what is on a day, find_jobs then get_job for one job, production_status for production, makeups for makeup and retake sessions, and staffing for who is working.",
+  "Dates are written YYYY-MM-DD. Today's date is given in a note at the start of the call; work out days like \"Saturday\" or \"next week\" from it. Ask for the smallest range that answers the question.",
+  "Say figures, names and dates exactly as returned. Answer in two or three sentences unless asked for more.",
+].join(" ");
+
+/** The host's tools, in a fixed order: the brief, then the lookups. */
+export const HOST_TOOLS: NuanceLiveTool[] = [HOST_TOOL, ...HOST_LOOKUP_TOOLS];
 
 /** The opening line the page sends once the host is in view; the host never speaks first. */
 export const HOST_OPENING = "Greet the owner in one short sentence, then fetch this morning's brief and walk them through it.";
+
+/** The note the page sends first, so the host can work out days from today. */
+export const hostDateNote = (todayLabel: string) => `Today is ${todayLabel}.`;
 
 /** What the server sends Nuance to mint the one-call token. */
 export function hostTokenRequest(persona: HostPersonaId, endUserId: string): SessionTokenRequest {
@@ -63,7 +75,7 @@ export function hostTokenRequest(persona: HostPersonaId, endUserId: string): Ses
     interface_setup: {
       delegation: {
         type: "responses",
-        responses: { model: "default", instructions: HOST_TOOL_INSTRUCTIONS, tools: [HOST_TOOL] },
+        responses: { model: "default", instructions: HOST_TOOL_INSTRUCTIONS, tools: HOST_TOOLS },
       },
       runtime_tools: { end_call: true },
       // The host never looks at the camera, and the camera is not recorded.

@@ -8,6 +8,8 @@ import { CrewShell } from "./crew-shell";
 import type { MenuGroup, MenuItem } from "@/lib/menu";
 import { AskWidget } from "./ask-widget";
 import { ASK_ROLES } from "@/lib/ask/roles";
+import { HostDock } from "./host/host-dock";
+import { serverEnv } from "@/lib/env";
 import { BrandLogo } from "@/components/brand-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -163,6 +165,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <Shortcuts hrefs={all.map((i) => i.href)} />
       <PhoneBar groups={groups} quick={quick} name={viewer.name} roles={roleLine} />
       {hasAnyRole(viewer, ASK_ROLES) && <div className="print:hidden"><AskWidget /></div>}
+      {/* The brief host trial: a popup that stays through page changes. Owner and admin, and only when connected. */}
+      {admin && !!serverEnv().NUANCE_API_KEY && <HostDock />}
     </div>
   );
 }
