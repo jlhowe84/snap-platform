@@ -67,12 +67,12 @@ test("an empty job gets its league's main contact, then a new person who is list
 
   const db = admin();
   const { data: onJob } = await db.from("job_contacts").select("role, is_primary, gets_email, contacts(full_name)").eq("job_id", JOB);
-  const dana = onJob?.find((r) => (r.contacts as { full_name: string } | null)?.full_name === "Dana Dayof");
+  const dana = onJob?.find((r) => (r.contacts as unknown as { full_name: string } | null)?.full_name === "Dana Dayof");
   expect(dana).toMatchObject({ role: "day-of contact", is_primary: false, gets_email: false });
   expect(onJob?.filter((r) => r.is_primary)).toHaveLength(1);
   // The new person joined the league too.
   const { data: onLeague } = await db.from("organization_contacts").select("contacts(full_name)").eq("org_id", ORG);
-  expect(onLeague?.map((r) => (r.contacts as { full_name: string } | null)?.full_name).sort()).toEqual(["Dana Dayof", "Morgan Main"]);
+  expect(onLeague?.map((r) => (r.contacts as unknown as { full_name: string } | null)?.full_name).sort()).toEqual(["Dana Dayof", "Morgan Main"]);
 
   // The same address again is the same person: refused, with their name.
   await card.getByRole("button", { name: "Add a contact" }).click();
