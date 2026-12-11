@@ -53,6 +53,16 @@ test.describe("tasks grouped by job", () => {
       await expect(valley.getByText("Grouping: Import photos", { exact: true })).toHaveCount(0);
       await expect(ridge.getByText("Grouping: Import photos")).toBeVisible();
       await expect(loose.getByText("Grouping: Send the donation check")).toBeVisible();
+      // On a phone the name keeps the line to itself and the date sits under it.
+      const full = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      const phoneRow = valley.locator("li", { hasText: "Grouping: Editing" });
+      const nameBox = (await phoneRow.getByText("Grouping: Editing", { exact: true }).boundingBox())!;
+      const dateBox = (await phoneRow.getByLabel("Due date").boundingBox())!;
+      expect(nameBox.width).toBeGreaterThan(200);
+      expect(dateBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+      await page.setViewportSize(full);
+
       // Both links on the heading, and production progress for a job that has started.
       await expect(heading.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", `/jobs/${JOB_A}`);
       await expect(heading.getByRole("link", { name: "Production" })).toHaveAttribute("href", `/production/${JOB_A}`);
