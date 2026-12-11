@@ -20,6 +20,9 @@ type View = keyof typeof VIEWS;
 const STATUS: Record<string, string> = { todo: "To do", in_progress: "In progress", waiting: "Waiting", done: "Done", cancelled: "Cancelled" };
 const quiet = "rounded-lg border border-line px-2.5 py-1 text-sm hover:border-accent hover:text-accent";
 const box = "rounded-lg border bg-surface px-2 py-1 text-sm";
+// On a phone the date and the person share one line, half each.
+const half = "min-w-[7.5rem] flex-1 sm:min-w-0 sm:flex-none";
+const wide = "w-full sm:w-auto";
 
 type JobBit = { name: string; production_started_at: string | null } | null;
 
@@ -99,8 +102,14 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
     return (
       <li key={t.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
         {!done && <DoneCheck id={t.id} title={t.title} />}
-        <div className="min-w-0 flex-1">
-          <p className={cx("font-medium", done && "text-muted line-through")}>{t.title}</p>
+        {/* On a phone the name takes the whole line beside the box, and the
+            date and person sit on a line of their own under it. */}
+        <div className="min-w-0 flex-1 basis-[calc(100%-2.25rem)] sm:basis-0">
+          <p className={cx("font-medium", done && "text-muted line-through")}>
+            {t.title}
+            {/* On a phone Late sits by the name, so the date keeps its room. */}
+            {late && <span className="ml-2 text-xs font-semibold text-risk sm:hidden">Late</span>}
+          </p>
           {(jobLink || under) && (
             <p className="text-muted">
               {jobLink && <Link href={jobLink.href} title="Open the job" className="hover:text-accent hover:underline">{jobLink.name}</Link>}
@@ -110,7 +119,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
           )}
           {t.support_conversation_id && <Link href={`/support/${t.support_conversation_id}`} className="text-xs text-accent hover:underline">Open the conversation</Link>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={"flex w-full flex-wrap items-center gap-2 sm:w-auto"}>
           {!done && t.status !== "todo" && <Pill>{STATUS[t.status]}</Pill>}
           {done ? (
             <>
@@ -119,19 +128,19 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
             </>
           ) : (
             <>
-              {late && <span className="text-xs font-semibold text-risk">Late</span>}
-              <form action={setTaskDue.bind(null, t.id)}>
+              {late && <span className="hidden text-xs font-semibold text-risk sm:inline">Late</span>}
+              <form action={setTaskDue.bind(null, t.id)} className={half}>
                 <AutoDate
                   key={String(t.due_on ?? "")}
                   name="due_on"
                   defaultValue={t.due_on ?? ""}
                   aria-label={late ? "Due date, late" : "Due date"}
                   title={late ? `Was due ${formatDate(t.due_on)}. Saves when you pick a day.` : "Due date: saves when you pick a day"}
-                  className={cx(box, late ? "border-risk text-risk" : "border-line")}
+                  className={cx(box, wide, late ? "border-risk text-risk" : "border-line")}
                 />
               </form>
-              <form action={assignTask.bind(null, t.id)}>
-                <AutoSelect key={String(t.assignee_id ?? "")} name="assignee_id" defaultValue={t.assignee_id ?? ""} aria-label="Assigned to" title="Assigned to: saves when you choose" className={cx(box, "border-line")}>
+              <form action={assignTask.bind(null, t.id)} className={half}>
+                <AutoSelect key={String(t.assignee_id ?? "")} name="assignee_id" defaultValue={t.assignee_id ?? ""} aria-label="Assigned to" title="Assigned to: saves when you choose" className={cx(box, wide, "border-line")}>
                   <option value="">Nobody yet</option>
                   {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </AutoSelect>
