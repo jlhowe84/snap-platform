@@ -21,8 +21,12 @@ const STATUS: Record<string, string> = { todo: "To do", in_progress: "In progres
 const quiet = "rounded-lg border border-line px-2.5 py-1 text-sm hover:border-accent hover:text-accent";
 const box = "rounded-lg border bg-surface px-2 py-1 text-sm";
 // On a phone the date and the person share one line, half each.
-const half = "min-w-[7.5rem] flex-1 sm:min-w-0 sm:flex-none";
-const wide = "w-full sm:w-auto";
+const half = "min-w-0 flex-1 basis-0 sm:flex-none sm:basis-auto";
+// iPhone Safari gives a date box a width and height of its own, which pushed
+// it under the person box. Plain appearance, no minimum width and one fixed
+// height keep both boxes inside their half and the same size.
+const wide = "block h-9 w-full min-w-0 max-w-full sm:inline-block sm:h-auto sm:w-auto";
+const plain = "appearance-none text-left sm:appearance-auto";
 
 type JobBit = { name: string; production_started_at: string | null } | null;
 
@@ -136,7 +140,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                   defaultValue={t.due_on ?? ""}
                   aria-label={late ? "Due date, late" : "Due date"}
                   title={late ? `Was due ${formatDate(t.due_on)}. Saves when you pick a day.` : "Due date: saves when you pick a day"}
-                  className={cx(box, wide, late ? "border-risk text-risk" : "border-line")}
+                  className={cx(box, wide, plain, late ? "border-risk text-risk" : "border-line")}
                 />
               </form>
               <form action={assignTask.bind(null, t.id)} className={half}>
