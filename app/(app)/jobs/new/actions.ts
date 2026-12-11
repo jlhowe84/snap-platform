@@ -78,7 +78,7 @@ export async function createJob(_prev: NewJobState, form: FormData): Promise<New
     .order("is_primary", { ascending: false })
     .limit(1);
   if (primary?.[0]) {
-    await supabase.from("job_contacts").insert({ job_id: job.id, contact_id: primary[0].contact_id, company_id: viewer.companyId, role: "coordinator" });
+    await supabase.from("job_contacts").insert({ job_id: job.id, contact_id: primary[0].contact_id, company_id: viewer.companyId, role: "coordinator", is_primary: true });
   }
 
   revalidatePath("/jobs");

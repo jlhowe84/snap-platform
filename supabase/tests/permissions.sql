@@ -2522,5 +2522,37 @@ select t.count_is($$select count(*) from (select public.owner_brief_begin((selec
 select t.login('owner_b');
 select t.count_is($$select count(*) from public.owner_briefs$$, 0, 'another company''s owner sees none of them');
 reset role;
+-- Contacts on jobs and merging two records of one person.
+insert into public.contacts (id, company_id, full_name, email, phone, notion_page_id) values
+  ('3f000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-00000000000a', 'Pat Keeper', null, '215-555-0100', 'notion-keep'),
+  ('3f000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000a', 'Patricia Keeper', 'pat@test.invalid', '(215) 555-0100', 'notion-other');
+insert into public.organization_contacts (company_id, org_id, contact_id, role, is_primary, ended_on) values
+  ('a0000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-0000000000a1', '3f000000-0000-0000-0000-000000000001', null, false, '2026-01-01'),
+  ('a0000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-0000000000a1', '3f000000-0000-0000-0000-000000000002', 'President', false, null);
+insert into public.job_contacts (job_id, contact_id, company_id, is_primary, gets_email) values
+  ('40000000-0000-0000-0000-0000000000a1', '3f000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-00000000000a', false, false),
+  ('40000000-0000-0000-0000-0000000000a1', '3f000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000a', false, true),
+  ('40000000-0000-0000-0000-0000000000a2', '3f000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000a', true, true);
+insert into public.portal_links (company_id, job_id, contact_id, token_hash, expires_at) values
+  ('a0000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2', '3f000000-0000-0000-0000-000000000002', 'hash-merge', now() + interval '30 days');
+select t.login('support');
+select t.fails($$select public.merge_contacts('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000002')$$, 'support cannot merge contacts');
+update public.job_contacts set gets_email = false where contact_id = '3f000000-0000-0000-0000-000000000002';
+select t.count_is($$select count(*) from public.job_contacts where contact_id = '3f000000-0000-0000-0000-000000000002' and gets_email$$, 2, 'support cannot change who a job emails');
+select t.login('coord');
+select t.fails($$select public.merge_contacts('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000002')$$, 'a coordinator cannot merge contacts');
+select t.login('owner_b');
+select t.fails($$select public.merge_contacts('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000002')$$, 'another company cannot merge these contacts');
+select t.login('office');
+select t.fails($$select public.merge_contacts('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000001')$$, 'a contact cannot be merged with itself');
+select t.works($$update public.job_contacts set role = 'president', is_primary = true where job_id = '40000000-0000-0000-0000-0000000000a1' and contact_id = '3f000000-0000-0000-0000-000000000002'$$, 'office sets a job contact''s role and main contact');
+select t.works($$select public.merge_contacts('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000002')$$, 'office merges two contacts');
+select t.count_is($$select count(*) from public.contacts where id = '3f000000-0000-0000-0000-000000000002'$$, 0, 'the other record is gone');
+select t.count_is($$select count(*) from public.contacts where id = '3f000000-0000-0000-0000-000000000001' and email = 'pat@test.invalid' and phone = '215-555-0100' and notion_page_id = 'notion-keep' and merged_notion_page_ids = array['notion-other'] and notes like '%name Patricia Keeper%' and notes not like '%phone%'$$, 1, 'the kept record takes what it lacked and notes the rest');
+select t.count_is($$select count(*) from public.organization_contacts where contact_id = '3f000000-0000-0000-0000-000000000001' and role = 'President' and ended_on is null$$, 1, 'one league link is left, still active');
+select t.count_is($$select count(*) from public.job_contacts where contact_id = '3f000000-0000-0000-0000-000000000001'$$, 2, 'the kept record is on both jobs once');
+select t.count_is($$select count(*) from public.job_contacts where contact_id = '3f000000-0000-0000-0000-000000000001' and job_id = '40000000-0000-0000-0000-0000000000a1' and is_primary and gets_email$$, 1, 'a shared job keeps main contact and emails from either record');
+select t.count_is($$select count(*) from public.portal_links where token_hash = 'hash-merge' and contact_id = '3f000000-0000-0000-0000-000000000001'$$, 1, 'portal links follow the kept record');
+reset role;
 do $$ begin raise notice 'ALL PERMISSION TESTS PASSED'; end $$;
 rollback;

@@ -136,7 +136,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
           {contacts.map((c) => {
             const org = c.organization_contacts[0];
             const job = c.job_contacts[0];
-            const href = org ? `/leagues/${org.org_id}` : job ? `/jobs/${job.job_id}` : `/support?q=${encodeURIComponent(c.email ?? c.full_name)}`;
+            const href = `/contacts/${c.id}`;
             const where = org?.organizations?.name ?? job?.jobs?.name;
             return <Hit key={c.id} href={href} title={c.full_name} detail={[c.role_title, where, c.email, c.phone].filter(Boolean).join(" · ")} />;
           })}

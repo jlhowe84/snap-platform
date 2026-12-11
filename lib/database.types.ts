@@ -1105,6 +1105,7 @@ export type Database = {
           email: string | null
           full_name: string
           id: string
+          merged_notion_page_ids: string[]
           notes: string | null
           notion_page_id: string | null
           phone: string | null
@@ -1120,6 +1121,7 @@ export type Database = {
           email?: string | null
           full_name: string
           id?: string
+          merged_notion_page_ids?: string[]
           notes?: string | null
           notion_page_id?: string | null
           phone?: string | null
@@ -1135,6 +1137,7 @@ export type Database = {
           email?: string | null
           full_name?: string
           id?: string
+          merged_notion_page_ids?: string[]
           notes?: string | null
           notion_page_id?: string | null
           phone?: string | null
@@ -1954,18 +1957,24 @@ export type Database = {
         Row: {
           company_id: string
           contact_id: string
+          gets_email: boolean
+          is_primary: boolean
           job_id: string
           role: string
         }
         Insert: {
           company_id: string
           contact_id: string
+          gets_email?: boolean
+          is_primary?: boolean
           job_id: string
           role?: string
         }
         Update: {
           company_id?: string
           contact_id?: string
+          gets_email?: boolean
+          is_primary?: boolean
           job_id?: string
           role?: string
         }
@@ -7215,6 +7224,10 @@ export type Database = {
       makeup_reminders: {
         Args: { p_company: string; p_today: string }
         Returns: number
+      }
+      merge_contacts: {
+        Args: { p_keep: string; p_other: string }
+        Returns: undefined
       }
       my_crew_details: { Args: never; Returns: Json }
       my_text_consent: { Args: never; Returns: Json }
