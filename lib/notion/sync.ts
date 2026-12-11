@@ -83,6 +83,9 @@ async function bringPeople(admin: Admin, notion: NotionClient, companyId: string
   const { data: have, error } = await admin.from("contacts").select("notion_page_id").eq("company_id", companyId).in("notion_page_id", contactPages);
   if (error) throw new Error(`Could not read contacts: ${error.message}`);
   const haveSet = new Set((have ?? []).map((c) => c.notion_page_id));
+  // A Notion contact that was merged into another record here is not added again.
+  const { data: merged } = await admin.from("contacts").select("merged_notion_page_ids").eq("company_id", companyId).overlaps("merged_notion_page_ids", contactPages);
+  for (const m of merged ?? []) for (const pageId of m.merged_notion_page_ids ?? []) haveSet.add(pageId);
   for (const pageId of contactPages) {
     if (haveSet.has(pageId)) continue;
     if (lookups >= MAX_LOOKUPS || Date.now() >= deadline) break;

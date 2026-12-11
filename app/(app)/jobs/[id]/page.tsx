@@ -30,6 +30,8 @@ import { FreshLink, PortalLinkForm } from "./portal-link-form";
 import { inviteStatus } from "@/lib/portal/invite";
 import { StandardRosterUpload } from "./standard-roster";
 import { revokeContactLinks, revokePortalLink } from "./portal-actions";
+import { JobContacts, type JobContact } from "./contacts-card";
+import type { PickPerson } from "@/components/contact-picker";
 import { DeleteDay } from "./delete-day";
 import { DayPageForm } from "./day-page-form";
 import { AssignDirect } from "../../staffing/[dayId]/assign-direct";
@@ -93,7 +95,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const [{ data: days }, { data: links }, { data: contacts }, { data: tasks }] = await Promise.all([
     supabase.from("photo_days").select("*").eq("job_id", id).order("date").order("start_time"),
     supabase.from("job_links").select("*").eq("job_id", id).maybeSingle(),
-    supabase.from("job_contacts").select("role, contacts(id, full_name, email, phone)").eq("job_id", id),
+    supabase.from("job_contacts").select("role, is_primary, gets_email, contacts(id, full_name, email, phone)").eq("job_id", id).order("is_primary", { ascending: false }),
     supabase.from("tasks").select("id, title, status, due_on, playbook_step_id, completed_at").eq("job_id", id).order("due_on"),
   ]);
   const [{ data: setupSteps }, { data: welcomeSetting }] = await Promise.all([
@@ -211,6 +213,34 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     .map((c) => c.contacts as { id: string; full_name: string; email: string | null } | null)
     .filter((c): c is { id: string; full_name: string; email: string } => !!c?.email)
     .map((c) => ({ id: c.id, name: c.full_name, email: c.email }));
+  // The Contacts card: who is on the job, and for the office the people who
+  // could be added, this league's first.
+  const jobContacts: JobContact[] = (contacts ?? []).flatMap((c) => {
+    const p = c.contacts as { id: string; full_name: string; email: string | null; phone: string | null } | null;
+    return p ? [{ id: p.id, fullName: p.full_name, email: p.email, phone: p.phone, role: c.role, isPrimary: c.is_primary, getsEmail: c.gets_email }] : [];
+  });
+  const { data: bookRows } = office
+    ? await supabase
+        .from("contacts")
+        .select("id, full_name, email, phone, organization_contacts(org_id, is_primary, ended_on, organizations(name))")
+        .order("full_name")
+        .limit(5000)
+    : { data: null };
+  const onJob = new Set(jobContacts.map((c) => c.id));
+  const here = (r: NonNullable<typeof bookRows>[number]) => r.organization_contacts.find((o) => o.org_id === job.org_id && !o.ended_on);
+  const contactBook = (bookRows ?? [])
+    .filter((r) => !onJob.has(r.id))
+    .map((r) => ({
+      id: r.id,
+      name: r.full_name,
+      detail: [r.email, r.phone].filter(Boolean).join(" · "),
+      group: here(r) ? "This league" : (r.organization_contacts.find((o) => !o.ended_on)?.organizations as { name: string } | null)?.name,
+      rank: here(r)?.is_primary ? 0 : here(r) ? 1 : 2,
+    }))
+    .sort((a, b) => a.rank - b.rank)
+    .map((p): PickPerson => ({ id: p.id, name: p.name, detail: p.detail, group: p.group }));
+  const leagueMainRow = (bookRows ?? []).filter((r) => here(r)).sort((a, b) => Number(!!here(b)?.is_primary) - Number(!!here(a)?.is_primary))[0];
+  const leagueMain = leagueMainRow?.full_name ?? null;
   const nowIso = new Date().toISOString();
   const minPlayers = typeof minSetting?.value === "number" ? minSetting.value : 50;
 
@@ -1078,22 +1108,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
 
           {office && ["in_production", "at_lab", "delivered", "complete"].includes(job.status) && <DeliveryCard job={job} timeZone={viewer.timeZone} />}
 
-          <Card id="contacts" title="Contacts">
-            {contacts?.length ? (
-              <ul className="space-y-3 text-sm">
-                {contacts.map((c) => {
-                  const p = c.contacts as { id: string; full_name: string; email: string | null; phone: string | null } | null;
-                  return (
-                    <li key={p?.id ?? c.role}>
-                      <p className="font-medium">{p?.full_name}</p>
-                      <p className="text-muted">{[c.role, p?.email, p?.phone].filter(Boolean).join(" · ")}</p>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <Empty>No contacts linked yet.</Empty>
-            )}
+          <Card id="contacts" title="Contacts" action={<Link href="/contacts" className="text-sm text-accent hover:underline">Contact book</Link>}>
+            <JobContacts jobId={id} contacts={jobContacts} book={contactBook} leagueMain={jobContacts.length ? null : leagueMain} canEdit={office} />
           </Card>
 
           {office && siblings.length > 0 && (

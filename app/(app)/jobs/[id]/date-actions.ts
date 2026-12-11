@@ -44,7 +44,7 @@ export async function changePhotoDay(jobId: string, photoDayId: string, _prev: D
   const [{ data: day }, { data: job }, { data: people }] = await Promise.all([
     supabase.from("photo_days").select("date").eq("id", d.photoDayId).eq("job_id", d.jobId).maybeSingle(),
     supabase.from("jobs").select("name, organizations(name)").eq("id", d.jobId).maybeSingle(),
-    supabase.from("job_contacts").select("contacts(full_name, email)").eq("job_id", d.jobId),
+    supabase.from("job_contacts").select("contacts(full_name, email)").eq("job_id", d.jobId).eq("gets_email", true).order("is_primary", { ascending: false }),
   ]);
   if (!day || !job) return { ok: false, message: "That photo day could not be found." };
 

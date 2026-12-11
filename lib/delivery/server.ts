@@ -118,9 +118,14 @@ export async function computeJobObligations(
   return { listed, updated, noGallery: !galleryId, sharedGallery: shared };
 }
 
-/** The job's coordinators with an email, for a delivery draft. */
+/** The job's contacts who get its emails, main contact first, for a delivery draft. */
 export async function jobRecipients(client: Client, jobId: string) {
-  const { data: people } = await client.from("job_contacts").select("contacts(full_name, email)").eq("job_id", jobId);
+  const { data: people } = await client
+    .from("job_contacts")
+    .select("contacts(full_name, email)")
+    .eq("job_id", jobId)
+    .eq("gets_email", true)
+    .order("is_primary", { ascending: false });
   const contacts = (people ?? [])
     .map((p) => p.contacts as { full_name: string; email: string | null } | null)
     .filter((c): c is { full_name: string; email: string } => !!c?.email);

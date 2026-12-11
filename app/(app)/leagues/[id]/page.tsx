@@ -35,7 +35,7 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
       .order("first_date", { ascending: false, nullsFirst: true }),
     supabase
       .from("organization_contacts")
-      .select("id, role, is_primary, contacts(full_name, email, phone, preferred_channel)")
+      .select("id, role, is_primary, contacts(id, full_name, email, phone, preferred_channel)")
       .eq("org_id", id)
       .is("ended_on", null)
       .order("is_primary", { ascending: false })
@@ -250,11 +250,11 @@ export default async function LeaguePage({ params }: PageProps<"/leagues/[id]">)
             {people?.length ? (
               <ul className="space-y-3 text-sm">
                 {people.map((p) => {
-                  const c = p.contacts as { full_name: string; email: string | null; phone: string | null; preferred_channel: string | null } | null;
+                  const c = p.contacts as { id: string; full_name: string; email: string | null; phone: string | null; preferred_channel: string | null } | null;
                   const shown = (
                     <>
                       <p className="font-medium">
-                        {c?.full_name} {p.is_primary && <Pill tone="accent">Primary</Pill>}
+                        {c ? <Link href={`/contacts/${c.id}`} className="hover:text-accent hover:underline">{c.full_name}</Link> : null} {p.is_primary && <Pill tone="accent">Primary</Pill>}
                       </p>
                       <p className="text-muted [overflow-wrap:anywhere]">{[p.role, c?.email, c?.phone].filter(Boolean).join(" · ")}</p>
                     </>

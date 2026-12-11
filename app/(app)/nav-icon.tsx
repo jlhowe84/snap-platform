@@ -80,6 +80,14 @@ const ICONS: Record<string, ReactNode> = {
   "/season": <path d="M4 20V11M10 20V4M16 20v-7M21 20H3" />,
   // Leagues: a shield
   "/leagues": <path d="M12 3l8 3v6c0 4.5-3.3 7.8-8 9-4.7-1.2-8-4.5-8-9V6z" />,
+  // Contacts: a person on a card
+  "/contacts": (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <circle cx="9" cy="10.5" r="2.2" />
+      <path d="M5.5 16c.6-1.8 1.9-2.7 3.5-2.7s2.9.9 3.5 2.7M15 9.5h3.5M15 13h3.5" />
+    </>
+  ),
   // Knowledge: an open book
   "/knowledge": (
     <>

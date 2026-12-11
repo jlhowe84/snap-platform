@@ -91,7 +91,7 @@ export async function runClock(onlyCompanyId?: string): Promise<ClockResult[]> {
       }
       const [{ data: job }, { data: people }, { data: days }] = await Promise.all([
         admin.from("jobs").select("name, organizations(name)").eq("id", item.job_id).maybeSingle(),
-        admin.from("job_contacts").select("contacts(full_name, email)").eq("job_id", item.job_id),
+        admin.from("job_contacts").select("contacts(full_name, email)").eq("job_id", item.job_id).eq("gets_email", true).order("is_primary", { ascending: false }),
         admin.from("photo_days").select("date").eq("job_id", item.job_id).order("date").limit(1),
       ]);
       const contacts = (people ?? [])
